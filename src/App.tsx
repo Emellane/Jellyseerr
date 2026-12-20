@@ -1813,7 +1813,7 @@ export default function App() {
                 <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest font-mono">Recherche catalogue TMDB & médiathèque</span>
                 <h2 className="text-xl font-bold text-white tracking-tight">Que souhaitez-vous regarder aujourd'hui ?</h2>
                 <p className="text-xs text-zinc-400 leading-relaxed">
-                  Saisissez un titre, un acteur ou décrivez simplement le média recherché en français (par ex. <span className="text-zinc-200 italic">"un thriller d'espace sombre des années 2010"</span>).
+                  Saisissez le titre d'un film, d'une série ou d'une saga pour le rechercher instantanément sur TMDB et dans votre médiathèque.
                 </p>
               </div>
 
