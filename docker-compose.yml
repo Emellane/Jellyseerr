@@ -4,8 +4,17 @@ services:
     container_name: jellyseerr-custom
     restart: unless-stopped
     ports:
-      - "3000:3000"
+      # PORT in .env picks the port on the host; the container always listens on 3000
+      - "${PORT:-3000}:3000"
     env_file:
       - .env
+    environment:
+      PORT: 3000
+    # The check itself is defined in the Dockerfile
+    healthcheck:
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
     volumes:
       - ./data:/app/data

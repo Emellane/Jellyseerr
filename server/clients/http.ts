@@ -25,9 +25,12 @@ export async function requestWithTimeout<T = any>(
 
   let attempt = 0;
   let lastError: string = "Unknown error";
+  // HTTP status of the last attempt, or 0 when the server could not be reached
+  let lastStatus = 0;
 
   while (attempt <= retries) {
     attempt++;
+    lastStatus = 0;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -56,6 +59,7 @@ export async function requestWithTimeout<T = any>(
       });
 
       clearTimeout(timer);
+      lastStatus = response.status;
 
       if (response.ok) {
         // Handle 204 No Content
@@ -89,5 +93,5 @@ export async function requestWithTimeout<T = any>(
     }
   }
 
-  return { ok: false, status: 0, error: lastError };
+  return { ok: false, status: lastStatus, error: lastError };
 }
