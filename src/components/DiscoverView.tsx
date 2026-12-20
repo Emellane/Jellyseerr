@@ -537,7 +537,7 @@ export default function DiscoverView({
     const displayTitle = sectionTitleMap[title] || title;
 
     return (
-      <div className="flex items-center justify-between mb-3.5 px-1">
+      <div className="flex items-center justify-between mb-2 px-1">
         <div 
           className="flex items-center gap-2 group cursor-pointer" 
           onClick={handleHeaderClick}
@@ -660,7 +660,7 @@ export default function DiscoverView({
     .filter(item => recentFilter === 'all' || item.type === recentFilter);
 
   return (
-    <div className="space-y-8 pb-16 text-zinc-100 font-sans">
+    <div className="space-y-5 pb-12 text-zinc-100 font-sans">
       {/* ========================================================= */}
       {/* 0. STYLE CINÉMA – IMMERSIF HERO (TENDANCES ONLY - TOP 10) */}
       {/* ========================================================= */}
@@ -908,7 +908,7 @@ export default function DiscoverView({
         ) : (
           <div 
             ref={carouselRefs.recentlyAdded}
-            className="flex gap-4 overflow-x-auto pb-4 pt-1 px-1 scroll-smooth no-scrollbar"
+            className="flex gap-4 overflow-x-auto pb-1.5 pt-1 px-1 scroll-smooth no-scrollbar"
           >
             {filteredRecentlyAdded.map((item) => renderMediaCard(item))}
           </div>
@@ -923,7 +923,7 @@ export default function DiscoverView({
           {renderSectionHeader(t('discover.recentRequests'), carouselRefs.requests)}
           <div 
             ref={carouselRefs.requests}
-            className="flex gap-4 overflow-x-auto pb-4 pt-1 px-1 scroll-smooth no-scrollbar"
+            className="flex gap-4 overflow-x-auto pb-1.5 pt-1 px-1 scroll-smooth no-scrollbar"
           >
             {requests.slice(0, 15).map((req) => (
               <div
@@ -982,7 +982,7 @@ export default function DiscoverView({
           {renderSectionHeader(t('discover.watchlist'), carouselRefs.watchlist)}
           <div 
             ref={carouselRefs.watchlist}
-            className="flex gap-4 overflow-x-auto pb-4 pt-1 px-1 scroll-smooth no-scrollbar"
+            className="flex gap-4 overflow-x-auto pb-1.5 pt-1 px-1 scroll-smooth no-scrollbar"
           >
             {watchlist.map((item) => renderMediaCard(item))}
           </div>
@@ -999,7 +999,7 @@ export default function DiscoverView({
         ) : (
           <div 
             ref={carouselRefs.trending}
-            className="flex gap-4 overflow-x-auto pb-4 pt-1 px-1 scroll-smooth no-scrollbar"
+            className="flex gap-4 overflow-x-auto pb-1.5 pt-1 px-1 scroll-smooth no-scrollbar"
           >
             {trending.length > 0 
               ? trending.map((item) => renderMediaCard(item))
@@ -1018,7 +1018,7 @@ export default function DiscoverView({
         ) : (
           <div 
             ref={carouselRefs.popularMovies}
-            className="flex gap-4 overflow-x-auto pb-4 pt-1 px-1 scroll-smooth no-scrollbar"
+            className="flex gap-4 overflow-x-auto pb-1.5 pt-1 px-1 scroll-smooth no-scrollbar"
           >
             {popularMovies.map((item) => renderMediaCard(item))}
           </div>
@@ -1074,7 +1074,7 @@ export default function DiscoverView({
         ) : (
           <div 
             ref={carouselRefs.upcomingMovies}
-            className="flex gap-4 overflow-x-auto pb-4 pt-1 px-1 scroll-smooth no-scrollbar"
+            className="flex gap-4 overflow-x-auto pb-1.5 pt-1 px-1 scroll-smooth no-scrollbar"
           >
             {upcomingMovies.map((item) => renderMediaCard(item))}
           </div>
@@ -1117,7 +1117,7 @@ export default function DiscoverView({
         ) : (
           <div 
             ref={carouselRefs.popularSeries}
-            className="flex gap-4 overflow-x-auto pb-4 pt-1 px-1 scroll-smooth no-scrollbar"
+            className="flex gap-4 overflow-x-auto pb-1.5 pt-1 px-1 scroll-smooth no-scrollbar"
           >
             {popularSeries.map((item) => renderMediaCard(item))}
           </div>
@@ -1173,7 +1173,7 @@ export default function DiscoverView({
         ) : (
           <div 
             ref={carouselRefs.upcomingSeries}
-            className="flex gap-4 overflow-x-auto pb-4 pt-1 px-1 scroll-smooth no-scrollbar"
+            className="flex gap-4 overflow-x-auto pb-1.5 pt-1 px-1 scroll-smooth no-scrollbar"
           >
             {upcomingSeries.map((item) => renderMediaCard(item))}
           </div>
