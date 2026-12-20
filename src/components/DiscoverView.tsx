@@ -567,17 +567,17 @@ export default function DiscoverView({
         <div className="flex items-center gap-1.5">
           <button
             onClick={() => scrollContainer(ref, 'left')}
-            className="w-8 h-8 rounded-xl bg-zinc-800/80 hover:bg-zinc-700/90 text-zinc-200 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+            className="w-6 h-6 rounded-lg bg-zinc-800/80 hover:bg-zinc-700/90 text-zinc-200 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
             title={t('detail.previous')}
           >
-            <ChevronLeft size={16} strokeWidth={2.5} />
+            <ChevronLeft size={13} strokeWidth={2.5} />
           </button>
           <button
             onClick={() => scrollContainer(ref, 'right')}
-            className="w-8 h-8 rounded-xl bg-zinc-800/80 hover:bg-zinc-700/90 text-zinc-200 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+            className="w-6 h-6 rounded-lg bg-zinc-800/80 hover:bg-zinc-700/90 text-zinc-200 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
             title={t('detail.next')}
           >
-            <ChevronRight size={16} strokeWidth={2.5} />
+            <ChevronRight size={13} strokeWidth={2.5} />
           </button>
         </div>
       </div>
@@ -816,20 +816,20 @@ export default function DiscoverView({
                   onClick={() =>
                     setHeroIndex((prev) => (prev - 1 + effectiveHeroCandidates.length) % effectiveHeroCandidates.length)
                   }
-                  className="w-8 h-8 rounded-xl bg-zinc-800/80 hover:bg-zinc-700/90 text-zinc-200 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                  className="w-6 h-6 rounded-lg bg-zinc-800/80 hover:bg-zinc-700/90 text-zinc-200 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
                   title={t('detail.previous')}
                 >
-                  <ChevronLeft size={16} strokeWidth={2.5} />
+                  <ChevronLeft size={13} strokeWidth={2.5} />
                 </button>
                 <button
                   type="button"
                   onClick={() =>
                     setHeroIndex((prev) => (prev + 1) % effectiveHeroCandidates.length)
                   }
-                  className="w-8 h-8 rounded-xl bg-zinc-800/80 hover:bg-zinc-700/90 text-zinc-200 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                  className="w-6 h-6 rounded-lg bg-zinc-800/80 hover:bg-zinc-700/90 text-zinc-200 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
                   title={t('detail.next')}
                 >
-                  <ChevronRight size={16} strokeWidth={2.5} />
+                  <ChevronRight size={13} strokeWidth={2.5} />
                 </button>
               </div>
             )}
@@ -901,17 +901,17 @@ export default function DiscoverView({
           <div className="flex items-center gap-1.5">
             <button
               onClick={() => scrollContainer(carouselRefs.recentlyAdded, 'left')}
-              className="w-8 h-8 rounded-xl bg-zinc-800/80 hover:bg-zinc-700/90 text-zinc-200 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+              className="w-6 h-6 rounded-lg bg-zinc-800/80 hover:bg-zinc-700/90 text-zinc-200 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
               title={t('detail.previous')}
             >
-              <ChevronLeft size={16} strokeWidth={2.5} />
+              <ChevronLeft size={13} strokeWidth={2.5} />
             </button>
             <button
               onClick={() => scrollContainer(carouselRefs.recentlyAdded, 'right')}
-              className="w-8 h-8 rounded-xl bg-zinc-800/80 hover:bg-zinc-700/90 text-zinc-200 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+              className="w-6 h-6 rounded-lg bg-zinc-800/80 hover:bg-zinc-700/90 text-zinc-200 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
               title={t('detail.next')}
             >
-              <ChevronRight size={16} strokeWidth={2.5} />
+              <ChevronRight size={13} strokeWidth={2.5} />
             </button>
           </div>
         </div>
