@@ -916,7 +916,7 @@ export default function MediaDetailView({
 
                 {media.tagline && (
                   <p className="text-sm sm:text-base italic text-zinc-300/85 font-medium">
-                    « {media.tagline} »
+                    {lang === 'en' ? `"${media.tagline}"` : `« ${media.tagline} »`}
                   </p>
                 )}
               </div>

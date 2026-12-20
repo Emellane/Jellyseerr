@@ -880,20 +880,25 @@ export default function App() {
     setRequestFolder(defaultFolder);
 
     try {
-      const cleanId = media.id.replace('movie_', '').replace('tv_', '').replace('jellyfin_', '');
-      const res = await fetch(`/api/media/details?type=${media.type}&id=${cleanId}&title=${encodeURIComponent(media.originalTitle || media.title)}&lang=${lang}`);
+      const lookupId = media.tmdbId
+        ? String(media.tmdbId)
+        : media.id.replace('movie_', '').replace('tv_', '').replace('jellyfin_', '');
+      const res = await fetch(`/api/media/details?type=${media.type}&id=${lookupId}&title=${encodeURIComponent(media.originalTitle || media.title)}&lang=${lang}`);
       if (res.ok) {
         const details = await res.json();
 
         setSelectedMedia(prev => {
-          if (prev && prev.id === media.id) {
+          if (prev && (prev.id === media.id || (prev.tmdbId && String(prev.tmdbId) === String(details.tmdbId)))) {
             const isSimulated = details.isSimulated || details.title === "Média simulé" || details.title === "Simulated Media";
 
             const normalize = (str: string) => (str || '').toLowerCase().replace(/[\(\[\)\]:.\-\s]/g, '');
             const pNorm = normalize(prev.title || '');
             const dNorm = normalize(details.title || '');
-            const sameTmdbId = Boolean(details.tmdbId && (String(details.tmdbId) === String(cleanId) || String(details.tmdbId) === String(prev.tmdbId)));
-            const isTitleMatch = sameTmdbId || !pNorm || !dNorm || pNorm === dNorm || pNorm.includes(dNorm) || dNorm.includes(pNorm);
+            const pOrig = normalize(prev.originalTitle || '');
+            const dOrig = normalize(details.originalTitle || '');
+            const sameTmdbId = Boolean(details.tmdbId && (String(details.tmdbId) === String(lookupId) || String(details.tmdbId) === String(prev.tmdbId)));
+            const sameOrigTitle = Boolean(pOrig && dOrig && pOrig === dOrig);
+            const isTitleMatch = sameTmdbId || sameOrigTitle || !pNorm || !dNorm || pNorm === dNorm || pNorm.includes(dNorm) || dNorm.includes(pNorm);
 
             if (isSimulated || !isTitleMatch) {
               return {
