@@ -436,15 +436,15 @@ export const CollectionView: React.FC<CollectionViewProps> = ({
                 <div
                   key={item.id}
                   onClick={() => onSelectMedia(item)}
-                  className="group relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-zinc-900 border border-zinc-800 hover:border-zinc-500 shadow-md transition-transform duration-150 ease-out hover:scale-[1.02] active:scale-[0.98] will-change-transform cursor-pointer text-left"
+                  className="group relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-zinc-900 border border-zinc-800 hover:border-zinc-500 shadow-md transition-colors duration-150 cursor-pointer text-left"
                 >
                   <img
-                    src={item.posterUrl ? item.posterUrl.replace('/t/p/w500/', '/t/p/w342/') : item.posterUrl}
+                    src={item.posterUrl}
                     alt={item.title}
                     loading="lazy"
                     decoding="async"
                     referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                    className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300 ease-out"
                   />
 
                   <span className="absolute top-2 left-2 z-20 px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-black/80 backdrop-blur-md text-zinc-100 border border-zinc-700 uppercase">

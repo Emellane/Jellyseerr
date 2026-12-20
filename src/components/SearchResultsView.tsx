@@ -220,21 +220,21 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
               <div
                 key={item.id}
                 onClick={() => onSelectMedia(item)}
-                className="cv-poster-card group cursor-pointer transition-transform duration-150 ease-out hover:scale-[1.02] active:scale-[0.98] will-change-transform text-left"
+                className="cv-poster-card group cursor-pointer text-left"
               >
                 {/* Poster Container (matching Discover / Movies / Series cards) */}
-                <div className="relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-zinc-900 border border-zinc-800 shadow-md group-hover:border-zinc-500 transition-all duration-150">
+                <div className="relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-zinc-900 border border-zinc-800 shadow-md group-hover:border-zinc-500 transition-colors duration-150">
                   <img
-                    src={item.posterUrl ? getTmdbPosterSrc(item.posterUrl, 'w342') : 'https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=400&auto=format&fit=crop&q=80'}
+                    src={item.posterUrl ? getTmdbPosterSrc(item.posterUrl, 'w500') : 'https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=400&auto=format&fit=crop&q=80'}
                     srcSet={getTmdbPosterSrcSet(item.posterUrl)}
                     sizes={POSTER_SIZES}
-                    width={342}
-                    height={513}
+                    width={500}
+                    height={750}
                     alt={item.title}
                     loading="lazy"
                     decoding="async"
                     referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200 ease-out"
+                    className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300 ease-out"
                   />
 
                   {/* Top-left Media Type Badge */}

@@ -693,15 +693,15 @@ export default function MediaDetailView({
                       setShowFullRecommendations(false);
                       if (onSelectMedia) onSelectMedia(simItem);
                     }}
-                    className="group relative aspect-[2/3] rounded-xl overflow-hidden bg-zinc-900 border border-zinc-800 hover:border-zinc-500 shadow-md transition-transform duration-150 ease-out hover:scale-[1.02] active:scale-[0.98] will-change-transform cursor-pointer text-left"
+                    className="group relative aspect-[2/3] rounded-xl overflow-hidden bg-zinc-900 border border-zinc-800 hover:border-zinc-500 shadow-md transition-colors duration-150 cursor-pointer text-left"
                   >
                     <img
-                      src={simItem.posterUrl ? simItem.posterUrl.replace('/t/p/w500/', '/t/p/w342/') : simItem.posterUrl}
+                      src={simItem.posterUrl}
                       alt={simItem.title}
                       loading="lazy"
                       decoding="async"
                       referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300 ease-out"
                     />
 
                     <span className="absolute top-2 left-2 z-20 px-1.5 py-0.5 rounded text-[9px] uppercase font-mono font-bold bg-black/80 backdrop-blur-md text-zinc-100 border border-zinc-700">
@@ -1316,18 +1316,18 @@ export default function MediaDetailView({
                                   });
                                 }
                               }}
-                              className={`group relative aspect-[2/3] rounded-xl overflow-hidden bg-zinc-900 border transition-transform duration-150 ease-out will-change-transform ${
+                              className={`group relative aspect-[2/3] rounded-xl overflow-hidden bg-zinc-900 border transition-colors duration-150 ${
                                 isCurrent
                                   ? 'border-white/70 shadow-lg shadow-black/50 ring-1 ring-white/30'
-                                  : 'border-zinc-800 hover:border-zinc-500 cursor-pointer hover:scale-[1.02] active:scale-[0.98]'
+                                  : 'border-zinc-800 hover:border-zinc-500 cursor-pointer'
                               }`}
                             >
                               <img
-                                src={part.posterUrl ? part.posterUrl.replace('/t/p/w500/', '/t/p/w342/') : 'https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=300'}
+                                src={part.posterUrl || 'https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=300'}
                                 alt={part.title}
                                 loading="lazy"
                                 decoding="async"
-                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                                className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300 ease-out"
                               />
 
                               <div className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-black/85 backdrop-blur-md text-[9px] font-black text-zinc-100 font-mono border border-zinc-700 z-20">
@@ -1788,15 +1788,15 @@ export default function MediaDetailView({
                     <div
                       key={simItem.id}
                       onClick={() => (onSelectMedia ? onSelectMedia(simItem) : null)}
-                      className="shrink-0 w-[calc((100%-16px)/2)] sm:w-[calc((100%-32px)/3)] md:w-[calc((100%-48px)/4)] lg:w-[calc((100%-80px)/6)] group relative aspect-[2/3] rounded-xl overflow-hidden bg-zinc-900 border border-zinc-800 hover:border-zinc-500 shadow-md transition-transform duration-150 ease-out hover:scale-[1.02] active:scale-[0.98] will-change-transform cursor-pointer text-left"
+                      className="shrink-0 w-[calc((100%-16px)/2)] sm:w-[calc((100%-32px)/3)] md:w-[calc((100%-48px)/4)] lg:w-[calc((100%-80px)/6)] group relative aspect-[2/3] rounded-xl overflow-hidden bg-zinc-900 border border-zinc-800 hover:border-zinc-500 shadow-md transition-colors duration-150 cursor-pointer text-left"
                     >
                       <img
-                        src={simItem.posterUrl ? simItem.posterUrl.replace('/t/p/w500/', '/t/p/w342/') : simItem.posterUrl}
+                        src={simItem.posterUrl}
                         alt={simItem.title}
                         loading="lazy"
                         decoding="async"
                         referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300 ease-out"
                       />
                       <span className="absolute top-2 left-2 z-20 px-1.5 py-0.5 rounded text-[9px] uppercase font-mono font-bold bg-black/80 backdrop-blur-md text-zinc-100 border border-zinc-700">
                         {simItem.type === 'movie' ? t('common.movieUpper') : t('common.seriesUpper')}

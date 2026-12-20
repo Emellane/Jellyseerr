@@ -1989,17 +1989,17 @@ export default function App() {
                   <div
                     key={item.id}
                     onClick={() => openRequestModal(item)}
-                    className="cv-poster-card group cursor-pointer transition-transform duration-150 ease-out hover:scale-[1.02] active:scale-[0.98] will-change-transform text-left"
+                    className="cv-poster-card group cursor-pointer text-left"
                   >
-                    <div className="relative aspect-[2/3] w-full bg-[#111113] border border-zinc-800 group-hover:border-zinc-500 rounded-xl overflow-hidden shadow-md transition-all duration-150">
-                      {/* Poster Image with responsive srcset, explicit dimensions & obsidian fallback */}
+                    <div className="relative aspect-[2/3] w-full bg-[#111113] border border-zinc-800 group-hover:border-zinc-500 rounded-xl overflow-hidden shadow-md transition-colors duration-150">
+                      {/* Poster Image with crisp responsive srcset, explicit dimensions & obsidian fallback */}
                       {item.posterUrl ? (
                         <img
-                          src={getTmdbPosterSrc(item.posterUrl, 'w342')}
+                          src={getTmdbPosterSrc(item.posterUrl, 'w500')}
                           srcSet={getTmdbPosterSrcSet(item.posterUrl)}
                           sizes={POSTER_SIZES}
-                          width={342}
-                          height={513}
+                          width={500}
+                          height={750}
                           alt={item.title}
                           referrerPolicy="no-referrer"
                           loading={idx < 6 ? 'eager' : 'lazy'}
@@ -2012,7 +2012,7 @@ export default function App() {
                             const safeTitle = (item.title || 'Media').slice(0, 26).replace(/[&<>'"]/g, '');
                             target.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='300' height='450' viewBox='0 0 300 450'><rect width='300' height='450' fill='#111113'/><text x='150' y='225' fill='#71717a' font-family='sans-serif' font-size='16' font-weight='bold' text-anchor='middle'>${safeTitle}</text></svg>`)}`;
                           }}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-all duration-300"
+                          className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300 ease-out"
                         />
                       ) : (
                         <div className="w-full h-full flex flex-col items-center justify-center gap-2 bg-[#111113] text-zinc-500 p-4 text-center">

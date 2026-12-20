@@ -591,17 +591,17 @@ export default function DiscoverView({
     <div
       key={item.id}
       onClick={() => openRequestModal(item)}
-      className="flex-shrink-0 w-[calc((100%-16px)/2)] sm:w-[calc((100%-32px)/3)] md:w-[calc((100%-48px)/4)] lg:w-[calc((100%-80px)/6)] group cursor-pointer transition-transform duration-150 ease-out hover:scale-[1.02] active:scale-[0.98] will-change-transform"
+      className="flex-shrink-0 w-[calc((100%-16px)/2)] sm:w-[calc((100%-32px)/3)] md:w-[calc((100%-48px)/4)] lg:w-[calc((100%-80px)/6)] group cursor-pointer"
     >
-      <div className="relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-[#111113] border border-zinc-800 shadow-md group-hover:shadow-black/40 group-hover:border-zinc-500 transition-all duration-150">
+      <div className="relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-[#111113] border border-zinc-800 shadow-md group-hover:shadow-black/40 group-hover:border-zinc-500 transition-colors duration-150">
         <img 
-          src={item.posterUrl ? getTmdbPosterSrc(item.posterUrl, 'w342') : 'https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=400'} 
+          src={item.posterUrl ? getTmdbPosterSrc(item.posterUrl, 'w500') : 'https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=400'} 
           srcSet={getTmdbPosterSrcSet(item.posterUrl)}
           sizes={POSTER_SIZES}
-          width={342}
-          height={513}
+          width={500}
+          height={750}
           alt={item.title}
-          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200 ease-out"
+          className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300 ease-out"
           loading="lazy"
           decoding="async"
           onError={(e) => {
@@ -995,13 +995,17 @@ export default function DiscoverView({
                   };
                   openRequestModal(matchedMedia);
                 }}
-                className="flex-shrink-0 w-[calc((100%-16px)/2)] sm:w-[calc((100%-32px)/3)] md:w-[calc((100%-48px)/4)] lg:w-[calc((100%-80px)/6)] group cursor-pointer transition-transform duration-150 ease-out hover:scale-[1.02] active:scale-[0.98] will-change-transform"
+                className="flex-shrink-0 w-[calc((100%-16px)/2)] sm:w-[calc((100%-32px)/3)] md:w-[calc((100%-48px)/4)] lg:w-[calc((100%-80px)/6)] group cursor-pointer"
               >
-                <div className="relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-zinc-900 border border-zinc-800 shadow-md group-hover:border-zinc-500 transition-all duration-150">
+                <div className="relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-zinc-900 border border-zinc-800 shadow-md group-hover:border-zinc-500 transition-colors duration-150">
                   <img 
-                    src={req.posterUrl ? req.posterUrl.replace('/t/p/w500/', '/t/p/w342/') : 'https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=400'} 
+                    src={req.posterUrl ? getTmdbPosterSrc(req.posterUrl, 'w500') : 'https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=400'} 
+                    srcSet={getTmdbPosterSrcSet(req.posterUrl)}
+                    sizes={POSTER_SIZES}
+                    width={500}
+                    height={750}
                     alt={req.title}
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200 ease-out"
+                    className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300 ease-out"
                     loading="lazy"
                     decoding="async"
                   />

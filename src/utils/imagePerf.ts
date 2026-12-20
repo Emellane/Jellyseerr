@@ -1,13 +1,13 @@
 /**
- * Image performance helpers for responsive TMDB srcset/sizes and idle next-batch prefetching.
+ * Image performance helpers for sharp responsive TMDB srcset/sizes and idle next-batch prefetching.
  */
 
-export const POSTER_SIZES = '(max-width: 640px) 46vw, (max-width: 1024px) 23vw, 16vw';
-export const BACKDROP_SIZES = '(max-width: 768px) 100vw, 1280px';
+export const POSTER_SIZES = '(max-width: 640px) 50vw, (max-width: 1024px) 25vw, 260px';
+export const BACKDROP_SIZES = '(max-width: 768px) 100vw, 1440px';
 
 const TMDB_SIZE_RE = /\/t\/p\/(w\d+|original)\//;
 
-export function getTmdbPosterSrc(url?: string, preferred: 'w185' | 'w342' | 'w500' = 'w342'): string {
+export function getTmdbPosterSrc(url?: string, preferred: 'w342' | 'w500' = 'w500'): string {
   if (!url) return '';
   if (url.includes('image.tmdb.org/t/p/')) {
     return url.replace(TMDB_SIZE_RE, `/t/p/${preferred}/`);
@@ -17,10 +17,9 @@ export function getTmdbPosterSrc(url?: string, preferred: 'w185' | 'w342' | 'w50
 
 export function getTmdbPosterSrcSet(url?: string): string | undefined {
   if (!url || !url.includes('image.tmdb.org/t/p/')) return undefined;
-  const w185 = url.replace(TMDB_SIZE_RE, '/t/p/w185/');
   const w342 = url.replace(TMDB_SIZE_RE, '/t/p/w342/');
   const w500 = url.replace(TMDB_SIZE_RE, '/t/p/w500/');
-  return `${w185} 185w, ${w342} 342w, ${w500} 500w`;
+  return `${w342} 342w, ${w500} 500w`;
 }
 
 export function getTmdbBackdropSrcSet(url?: string): string | undefined {
@@ -37,7 +36,7 @@ const prefetchedUrls = new Set<string>();
  */
 export function prefetchPosters(urls: Array<string | undefined | null>, limit = 12): void {
   if (typeof window === 'undefined') return;
-  const targetSize: 'w185' | 'w342' = window.innerWidth < 640 ? 'w185' : 'w342';
+  const targetSize: 'w342' | 'w500' = window.innerWidth < 640 ? 'w342' : 'w500';
   const queue = urls
     .filter((u): u is string => Boolean(u && u.includes('image.tmdb.org/t/p/')))
     .map((u) => getTmdbPosterSrc(u, targetSize))
