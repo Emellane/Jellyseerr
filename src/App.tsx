@@ -75,10 +75,11 @@ const DownloadsView = lazy(() => import('./components/DownloadsView').then(m => 
 const RequestsView = lazy(() => import('./components/RequestsView').then(m => ({ default: m.RequestsView })));
 const SearchResultsView = lazy(() => import('./components/SearchResultsView').then(m => ({ default: m.SearchResultsView })));
 const CacheSettingsView = lazy(() => import('./components/CacheSettingsView').then(m => ({ default: m.CacheSettingsView })));
+const ProfileView = lazy(() => import('./components/ProfileView').then(m => ({ default: m.ProfileView })));
 
 export default function App() {
   const { lang, toggleLang, t } = useI18n();
-  const [activeTab, setActiveTab] = useState<'discover' | 'movies' | 'series' | 'requests' | 'downloads' | 'settings' | 'logs' | 'users' | 'jobs'>('discover');
+  const [activeTab, setActiveTab] = useState<'discover' | 'movies' | 'series' | 'requests' | 'downloads' | 'settings' | 'logs' | 'users' | 'jobs' | 'profile'>('discover');
   const [settingsSubTab, setSettingsSubTab] = useState<'general' | 'cache'>('general');
   const [selectedCollectionId, setSelectedCollectionId] = useState<number | null>(null);
   const [selectedPersonId, setSelectedPersonId] = useState<number | null>(null);
@@ -139,7 +140,13 @@ export default function App() {
     setManageMediaItem(media);
     setIsManageModalOpen(true);
   };
-  const [requestQuality, setRequestQuality] = useState('HD-1080p');
+  const [requestQuality, setRequestQuality] = useState(() => {
+    try {
+      return localStorage.getItem('jellyseerr_default_quality') || 'HD-1080p';
+    } catch {
+      return 'HD-1080p';
+    }
+  });
   const [requestFolder, setRequestFolder] = useState('/media/movies');
   const [movieFolders, setMovieFolders] = useState<any[]>([]);
   const [tvFolders, setTvFolders] = useState<any[]>([]);
@@ -1602,8 +1609,18 @@ export default function App() {
               {/* Bottom user profile, language toggle & logout info */}
               <div className="border-t border-zinc-800/80 pt-4 flex flex-col gap-2.5">
                 <div className="flex items-center justify-between gap-2.5">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="h-8 w-8 rounded-full bg-zinc-800/80 text-zinc-200 border border-zinc-700 flex items-center justify-center font-bold text-sm uppercase shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleTabSelect('profile');
+                      setMobileSidebarOpen(false);
+                    }}
+                    className="flex items-center gap-2.5 min-w-0 text-left hover:opacity-90 transition-opacity cursor-pointer"
+                    title={t('profile.title')}
+                  >
+                    <div className={`h-8 w-8 rounded-full border flex items-center justify-center font-bold text-sm uppercase shrink-0 ${
+                      activeTab === 'profile' ? 'bg-white text-zinc-950 border-white' : 'bg-zinc-800/80 text-zinc-200 border-zinc-700'
+                    }`}>
                       {currentUser.username[0]}
                     </div>
                     <div className="text-left min-w-0">
@@ -1612,7 +1629,7 @@ export default function App() {
                         {currentUser.role === 'admin' ? t('nav.admin') : t('nav.member')}
                       </span>
                     </div>
-                  </div>
+                  </button>
                   <button
                     type="button"
                     onClick={toggleLang}
@@ -1748,15 +1765,27 @@ export default function App() {
               </button>
 
               <div className="hidden sm:flex items-center gap-2 pl-2 border-l border-zinc-800">
-                <div
-                  className="h-7 w-7 rounded-full bg-zinc-800 border border-zinc-700 text-white flex items-center justify-center font-bold text-xs uppercase"
-                  title={`${currentUser.username} (${currentUser.role})`}
+                <button
+                  type="button"
+                  onClick={() => handleTabSelect('profile')}
+                  className={`flex items-center gap-2 px-1.5 py-1 rounded-xl border transition-colors cursor-pointer ${
+                    activeTab === 'profile' && !selectedMedia
+                      ? 'bg-zinc-800 border-zinc-600 text-white'
+                      : 'border-transparent hover:bg-zinc-900 hover:border-zinc-800 text-zinc-300 hover:text-white'
+                  }`}
+                  title={t('profile.title')}
                 >
-                  {currentUser.username[0]}
-                </div>
-                <span className="hidden xl:inline text-xs font-medium text-zinc-300 max-w-[90px] truncate">
-                  {currentUser.username}
-                </span>
+                  <div className={`h-7 w-7 rounded-full border flex items-center justify-center font-bold text-xs uppercase ${
+                    activeTab === 'profile' && !selectedMedia
+                      ? 'bg-white text-zinc-950 border-white'
+                      : 'bg-zinc-800 border-zinc-700 text-white'
+                  }`}>
+                    {currentUser.username[0]}
+                  </div>
+                  <span className="hidden xl:inline text-xs font-medium max-w-[90px] truncate pr-1">
+                    {currentUser.username}
+                  </span>
+                </button>
                 <button
                   onClick={logout}
                   title={t('nav.logout')}
@@ -2158,6 +2187,19 @@ export default function App() {
             </div>
 
           </div>
+        )}
+
+        {/* ---------------- PROFIL UTILISATEUR CONTENT ---------------- */}
+        {activeTab === 'profile' && currentUser && (
+          <ProfileView
+            currentUser={currentUser}
+            requests={requests}
+            defaultQuality={requestQuality}
+            onChangeDefaultQuality={setRequestQuality}
+            onSelectMedia={(mediaItem) => openRequestModal(mediaItem)}
+            onNavigateToRequests={() => handleTabSelect('requests')}
+            onLogout={logout}
+          />
         )}
 
         {/* ---------------- DEMANDES CONTENT ---------------- */}
