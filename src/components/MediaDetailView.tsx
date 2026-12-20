@@ -34,7 +34,7 @@ import { SagaSkeleton, CarouselSkeleton } from './Skeleton';
 import { InteractiveSearchModal } from './InteractiveSearchModal';
 import { useI18n } from '../i18n';
 import { cachedFetchJson } from '../utils/clientCache';
-import { getTmdbBackdropSrc, getTmdbBackdropSrcSet, BACKDROP_SIZES } from '../utils/imagePerf';
+import { getTmdbPosterSrc, getTmdbPosterSrcSet, getTmdbBackdropSrc, getTmdbBackdropSrcSet, POSTER_SIZES, BACKDROP_SIZES } from '../utils/imagePerf';
 
 const WebVideoPlayer = lazy(() =>
   import('./WebVideoPlayer').then((m) => ({ default: m.WebVideoPlayer }))
@@ -1216,8 +1216,10 @@ export default function MediaDetailView({
                     <div className="flex items-center gap-3.5">
                       {activeCollection.posterUrl || collectionDetails?.posterUrl ? (
                         <img
-                          src={collectionDetails?.posterUrl || activeCollection.posterUrl!}
+                          src={getTmdbPosterSrc(collectionDetails?.posterUrl || activeCollection.posterUrl!, 'w154')}
                           alt={activeCollection.name}
+                          loading="lazy"
+                          decoding="async"
                           className="w-12 h-16 sm:w-14 sm:h-20 object-cover rounded-xl shadow-lg border border-zinc-700 shrink-0"
                         />
                       ) : (
@@ -1338,7 +1340,9 @@ export default function MediaDetailView({
                               }`}
                             >
                               <img
-                                src={part.posterUrl || 'https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=300'}
+                                src={part.posterUrl ? getTmdbPosterSrc(part.posterUrl, 'w342') : 'https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=300&q=75&auto=format'}
+                                srcSet={getTmdbPosterSrcSet(part.posterUrl)}
+                                sizes={POSTER_SIZES}
                                 alt={part.title}
                                 loading="lazy"
                                 decoding="async"
@@ -1813,7 +1817,9 @@ export default function MediaDetailView({
                       className="shrink-0 w-[calc((100%-16px)/2)] sm:w-[calc((100%-32px)/3)] md:w-[calc((100%-48px)/4)] lg:w-[calc((100%-80px)/6)] group relative aspect-[2/3] rounded-xl overflow-hidden skeleton-shimmer border border-zinc-800 hover:border-zinc-500 shadow-md transition-colors duration-150 cursor-pointer text-left"
                     >
                       <img
-                        src={simItem.posterUrl}
+                        src={getTmdbPosterSrc(simItem.posterUrl, 'w342')}
+                        srcSet={getTmdbPosterSrcSet(simItem.posterUrl)}
+                        sizes={POSTER_SIZES}
                         alt={simItem.title}
                         loading="lazy"
                         decoding="async"

@@ -2,12 +2,12 @@
  * Image performance helpers for sharp responsive TMDB srcset/sizes and idle next-batch prefetching.
  */
 
-export const POSTER_SIZES = '(max-width: 640px) 50vw, (max-width: 1024px) 25vw, 260px';
-export const BACKDROP_SIZES = '(max-width: 768px) 100vw, 1440px';
+export const POSTER_SIZES = '(max-width: 640px) 170px, (max-width: 1024px) 220px, 215px';
+export const BACKDROP_SIZES = '(max-width: 640px) 400px, (max-width: 1024px) 780px, 1280px';
 
 const TMDB_SIZE_RE = /\/t\/p\/(w\d+|original)\//;
 
-export function getTmdbPosterSrc(url?: string, preferred: 'w342' | 'w500' = 'w500'): string {
+export function getTmdbPosterSrc(url?: string, preferred: 'w154' | 'w185' | 'w342' | 'w500' = 'w342'): string {
   if (!url) return '';
   if (url.includes('image.tmdb.org/t/p/')) {
     return url.replace(TMDB_SIZE_RE, `/t/p/${preferred}/`);
@@ -44,7 +44,7 @@ const prefetchedUrls = new Set<string>();
  */
 export function prefetchPosters(urls: Array<string | undefined | null>, limit = 12): void {
   if (typeof window === 'undefined') return;
-  const targetSize: 'w342' | 'w500' = window.innerWidth < 640 ? 'w342' : 'w500';
+  const targetSize: 'w342' | 'w500' = (window.devicePixelRatio || 1) > 1.5 && window.innerWidth >= 640 ? 'w500' : 'w342';
   const queue = urls
     .filter((u): u is string => Boolean(u && u.includes('image.tmdb.org/t/p/')))
     .map((u) => getTmdbPosterSrc(u, targetSize))

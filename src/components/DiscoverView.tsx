@@ -50,44 +50,44 @@ interface DiscoverViewProps {
 
 // Genre definitions with background artwork and exact color overlays matching Jellyseerr design
 const MOVIE_GENRES = [
-  { id: 28, name: 'Action', overlay: 'bg-red-800/80', backdrop: 'https://images.unsplash.com/photo-1534447677768-be436bb09401?w=600' },
-  { id: 16, name: 'Animation', overlay: 'bg-cyan-600/80', backdrop: 'https://images.unsplash.com/photo-1563089145-599997674d42?w=600' },
-  { id: 12, name: 'Aventure', overlay: 'bg-purple-700/80', backdrop: 'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?w=600' },
-  { id: 35, name: 'Comédie', overlay: 'bg-amber-600/80', backdrop: 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=600' },
-  { id: 80, name: 'Crime', overlay: 'bg-blue-800/80', backdrop: 'https://images.unsplash.com/photo-1478760329108-5c3ed9d495a0?w=600' },
-  { id: 99, name: 'Documentaire', overlay: 'bg-stone-700/80', backdrop: 'https://images.unsplash.com/photo-1470071459604-3b5ec3a7fe05?w=600' },
-  { id: 18, name: 'Drame', overlay: 'bg-lime-900/85', backdrop: 'https://images.unsplash.com/photo-1485846234645-a62644f84728?w=600' },
-  { id: 10751, name: 'Familial', overlay: 'bg-emerald-600/80', backdrop: 'https://images.unsplash.com/photo-1476703993599-0035a21b17a9?w=600' },
-  { id: 14, name: 'Fantastique', overlay: 'bg-sky-600/80', backdrop: 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=600' },
-  { id: 10752, name: 'Guerre', overlay: 'bg-orange-700/85', backdrop: 'https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=600' },
-  { id: 36, name: 'Histoire', overlay: 'bg-amber-900/85', backdrop: 'https://images.unsplash.com/photo-1461360370896-922624d12aa1?w=600' },
-  { id: 27, name: 'Horreur', overlay: 'bg-zinc-950/90', backdrop: 'https://images.unsplash.com/photo-1509248961158-e54f6934749c?w=600' },
-  { id: 10402, name: 'Musique', overlay: 'bg-indigo-700/80', backdrop: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=600' },
-  { id: 9648, name: 'Mystère', overlay: 'bg-violet-900/85', backdrop: 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=600' },
-  { id: 10749, name: 'Romance', overlay: 'bg-pink-700/80', backdrop: 'https://images.unsplash.com/photo-1518199266791-5375a83190b7?w=600' },
-  { id: 878, name: 'Science-Fiction', overlay: 'bg-teal-600/80', backdrop: 'https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=600' },
-  { id: 53, name: 'Thriller', overlay: 'bg-zinc-800/85', backdrop: 'https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=600' },
-  { id: 10770, name: 'Téléfilm', overlay: 'bg-rose-900/85', backdrop: 'https://images.unsplash.com/photo-1522869635100-9f4c5e86aa37?w=600' },
-  { id: 37, name: 'Western', overlay: 'bg-yellow-800/85', backdrop: 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=600' },
+  { id: 28, name: 'Action', overlay: 'bg-red-800/80', backdrop: 'https://images.unsplash.com/photo-1534447677768-be436bb09401?w=360&q=75&auto=format' },
+  { id: 16, name: 'Animation', overlay: 'bg-cyan-600/80', backdrop: 'https://images.unsplash.com/photo-1563089145-599997674d42?w=360&q=75&auto=format' },
+  { id: 12, name: 'Aventure', overlay: 'bg-purple-700/80', backdrop: 'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?w=360&q=75&auto=format' },
+  { id: 35, name: 'Comédie', overlay: 'bg-amber-600/80', backdrop: 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=360&q=75&auto=format' },
+  { id: 80, name: 'Crime', overlay: 'bg-blue-800/80', backdrop: 'https://images.unsplash.com/photo-1478760329108-5c3ed9d495a0?w=360&q=75&auto=format' },
+  { id: 99, name: 'Documentaire', overlay: 'bg-stone-700/80', backdrop: 'https://images.unsplash.com/photo-1470071459604-3b5ec3a7fe05?w=360&q=75&auto=format' },
+  { id: 18, name: 'Drame', overlay: 'bg-lime-900/85', backdrop: 'https://images.unsplash.com/photo-1485846234645-a62644f84728?w=360&q=75&auto=format' },
+  { id: 10751, name: 'Familial', overlay: 'bg-emerald-600/80', backdrop: 'https://images.unsplash.com/photo-1476703993599-0035a21b17a9?w=360&q=75&auto=format' },
+  { id: 14, name: 'Fantastique', overlay: 'bg-sky-600/80', backdrop: 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=360&q=75&auto=format' },
+  { id: 10752, name: 'Guerre', overlay: 'bg-orange-700/85', backdrop: 'https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=360&q=75&auto=format' },
+  { id: 36, name: 'Histoire', overlay: 'bg-amber-900/85', backdrop: 'https://images.unsplash.com/photo-1461360370896-922624d12aa1?w=360&q=75&auto=format' },
+  { id: 27, name: 'Horreur', overlay: 'bg-zinc-950/90', backdrop: 'https://images.unsplash.com/photo-1509248961158-e54f6934749c?w=360&q=75&auto=format' },
+  { id: 10402, name: 'Musique', overlay: 'bg-indigo-700/80', backdrop: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=360&q=75&auto=format' },
+  { id: 9648, name: 'Mystère', overlay: 'bg-violet-900/85', backdrop: 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=360&q=75&auto=format' },
+  { id: 10749, name: 'Romance', overlay: 'bg-pink-700/80', backdrop: 'https://images.unsplash.com/photo-1518199266791-5375a83190b7?w=360&q=75&auto=format' },
+  { id: 878, name: 'Science-Fiction', overlay: 'bg-teal-600/80', backdrop: 'https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=360&q=75&auto=format' },
+  { id: 53, name: 'Thriller', overlay: 'bg-zinc-800/85', backdrop: 'https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=360&q=75&auto=format' },
+  { id: 10770, name: 'Téléfilm', overlay: 'bg-rose-900/85', backdrop: 'https://images.unsplash.com/photo-1522869635100-9f4c5e86aa37?w=360&q=75&auto=format' },
+  { id: 37, name: 'Western', overlay: 'bg-yellow-800/85', backdrop: 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=360&q=75&auto=format' },
 ];
 
 const TV_GENRES = [
-  { id: 10759, name: 'Action & Adventure', overlay: 'bg-purple-800/85', backdrop: 'https://images.unsplash.com/photo-1534447677768-be436bb09401?w=600' },
-  { id: 16, name: 'Animation', overlay: 'bg-cyan-600/85', backdrop: 'https://images.unsplash.com/photo-1563089145-599997674d42?w=600' },
-  { id: 35, name: 'Comédie', overlay: 'bg-amber-600/85', backdrop: 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=600' },
-  { id: 80, name: 'Crime', overlay: 'bg-blue-800/85', backdrop: 'https://images.unsplash.com/photo-1478760329108-5c3ed9d495a0?w=600' },
-  { id: 99, name: 'Documentaire', overlay: 'bg-emerald-700/85', backdrop: 'https://images.unsplash.com/photo-1470071459604-3b5ec3a7fe05?w=600' },
-  { id: 18, name: 'Drame', overlay: 'bg-lime-900/85', backdrop: 'https://images.unsplash.com/photo-1485846234645-a62644f84728?w=600' },
-  { id: 10751, name: 'Familial', overlay: 'bg-emerald-600/85', backdrop: 'https://images.unsplash.com/photo-1476703993599-0035a21b17a9?w=600' },
-  { id: 10762, name: 'Kids', overlay: 'bg-pink-600/85', backdrop: 'https://images.unsplash.com/photo-1563089145-599997674d42?w=600' },
-  { id: 9648, name: 'Mystère', overlay: 'bg-violet-900/85', backdrop: 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=600' },
-  { id: 10763, name: 'News', overlay: 'bg-sky-800/85', backdrop: 'https://images.unsplash.com/photo-1504711434969-e33886168f5c?w=600' },
-  { id: 10764, name: 'Reality', overlay: 'bg-fuchsia-700/85', backdrop: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=600' },
-  { id: 10765, name: 'Science-Fiction & Fantastique', overlay: 'bg-teal-600/85', backdrop: 'https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=600' },
-  { id: 10766, name: 'Soap', overlay: 'bg-amber-900/85', backdrop: 'https://images.unsplash.com/photo-1518199266791-5375a83190b7?w=600' },
-  { id: 10767, name: 'Talk', overlay: 'bg-zinc-900', backdrop: 'https://images.unsplash.com/photo-1522869635100-9f4c5e86aa37?w=600' },
-  { id: 10768, name: 'War & Politics', overlay: 'bg-orange-800/85', backdrop: 'https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=600' },
-  { id: 37, name: 'Western', overlay: 'bg-yellow-800/85', backdrop: 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=600' },
+  { id: 10759, name: 'Action & Adventure', overlay: 'bg-purple-800/85', backdrop: 'https://images.unsplash.com/photo-1534447677768-be436bb09401?w=360&q=75&auto=format' },
+  { id: 16, name: 'Animation', overlay: 'bg-cyan-600/85', backdrop: 'https://images.unsplash.com/photo-1563089145-599997674d42?w=360&q=75&auto=format' },
+  { id: 35, name: 'Comédie', overlay: 'bg-amber-600/85', backdrop: 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=360&q=75&auto=format' },
+  { id: 80, name: 'Crime', overlay: 'bg-blue-800/85', backdrop: 'https://images.unsplash.com/photo-1478760329108-5c3ed9d495a0?w=360&q=75&auto=format' },
+  { id: 99, name: 'Documentaire', overlay: 'bg-emerald-700/85', backdrop: 'https://images.unsplash.com/photo-1470071459604-3b5ec3a7fe05?w=360&q=75&auto=format' },
+  { id: 18, name: 'Drame', overlay: 'bg-lime-900/85', backdrop: 'https://images.unsplash.com/photo-1485846234645-a62644f84728?w=360&q=75&auto=format' },
+  { id: 10751, name: 'Familial', overlay: 'bg-emerald-600/85', backdrop: 'https://images.unsplash.com/photo-1476703993599-0035a21b17a9?w=360&q=75&auto=format' },
+  { id: 10762, name: 'Kids', overlay: 'bg-pink-600/85', backdrop: 'https://images.unsplash.com/photo-1563089145-599997674d42?w=360&q=75&auto=format' },
+  { id: 9648, name: 'Mystère', overlay: 'bg-violet-900/85', backdrop: 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=360&q=75&auto=format' },
+  { id: 10763, name: 'News', overlay: 'bg-sky-800/85', backdrop: 'https://images.unsplash.com/photo-1504711434969-e33886168f5c?w=360&q=75&auto=format' },
+  { id: 10764, name: 'Reality', overlay: 'bg-fuchsia-700/85', backdrop: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=360&q=75&auto=format' },
+  { id: 10765, name: 'Science-Fiction & Fantastique', overlay: 'bg-teal-600/85', backdrop: 'https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=360&q=75&auto=format' },
+  { id: 10766, name: 'Soap', overlay: 'bg-amber-900/85', backdrop: 'https://images.unsplash.com/photo-1518199266791-5375a83190b7?w=360&q=75&auto=format' },
+  { id: 10767, name: 'Talk', overlay: 'bg-zinc-900', backdrop: 'https://images.unsplash.com/photo-1522869635100-9f4c5e86aa37?w=360&q=75&auto=format' },
+  { id: 10768, name: 'War & Politics', overlay: 'bg-orange-800/85', backdrop: 'https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=360&q=75&auto=format' },
+  { id: 37, name: 'Western', overlay: 'bg-yellow-800/85', backdrop: 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=360&q=75&auto=format' },
 ];
 
 const STUDIOS = [
@@ -594,7 +594,7 @@ export default function DiscoverView({
     >
       <div className="relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-[#111113] border border-zinc-800 shadow-md group-hover:shadow-black/40 group-hover:border-zinc-500 transition-colors duration-150">
         <img 
-          src={item.posterUrl ? getTmdbPosterSrc(item.posterUrl, 'w500') : 'https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=400'} 
+          src={item.posterUrl ? getTmdbPosterSrc(item.posterUrl, 'w342') : 'https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=340&q=75&auto=format'} 
           srcSet={getTmdbPosterSrcSet(item.posterUrl)}
           sizes={POSTER_SIZES}
           width={500}
@@ -604,7 +604,7 @@ export default function DiscoverView({
           loading="lazy"
           decoding="async"
           onError={(e) => {
-            (e.target as HTMLElement).setAttribute('src', 'https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=600');
+            (e.target as HTMLElement).setAttribute('src', 'https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=360&q=75&auto=format');
           }}
         />
 
@@ -654,7 +654,8 @@ export default function DiscoverView({
     const nextItem = effectiveHeroCandidates[(heroIndex + 1) % effectiveHeroCandidates.length];
     if (nextItem?.backdropUrl) {
       const img = new Image();
-      img.src = nextItem.backdropUrl;
+      const targetSize: 'w780' | 'w1280' = typeof window !== 'undefined' && window.innerWidth < 768 ? 'w780' : 'w1280';
+      img.src = getTmdbBackdropSrc(nextItem.backdropUrl, targetSize);
     }
   }, [heroIndex, effectiveHeroCandidates]);
 
@@ -970,7 +971,7 @@ export default function DiscoverView({
                     releaseDate: req.releaseDate || '',
                     rating: 8.0,
                     genres: [req.type === 'movie' ? 'Film' : 'Série'],
-                    posterUrl: req.posterUrl || 'https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=600',
+                    posterUrl: req.posterUrl || 'https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=360&q=75&auto=format',
                     backdropUrl: req.posterUrl || '',
                     cast: [],
                     creator: '',
@@ -982,7 +983,7 @@ export default function DiscoverView({
               >
                 <div className="relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-zinc-900 border border-zinc-800 shadow-md group-hover:border-zinc-500 transition-colors duration-150">
                   <img 
-                    src={req.posterUrl ? getTmdbPosterSrc(req.posterUrl, 'w500') : 'https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=400'} 
+                    src={req.posterUrl ? getTmdbPosterSrc(req.posterUrl, 'w342') : 'https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=340&q=75&auto=format'} 
                     srcSet={getTmdbPosterSrcSet(req.posterUrl)}
                     sizes={POSTER_SIZES}
                     width={500}

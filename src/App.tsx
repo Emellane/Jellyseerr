@@ -268,11 +268,6 @@ export default function App() {
         fetchRequests();
         fetchStats();
         fetchSettings(loggedIsAdmin);
-        if (loggedIsAdmin) {
-          fetchLogs();
-          fetchUsers();
-          fetchDownloads();
-        }
       }
     } catch (err: any) {
       console.error(err);
@@ -731,22 +726,34 @@ export default function App() {
   ]);
 
   // Initial Boot loader — wait until /api/auth/me validates session (prevents pre-login 401 burst)
+  // Heavy admin endpoints (logs, users, downloads, libraries, rootfolders) are deferred until their tab/modal opens
   useEffect(() => {
     if (!sessionChecked || !currentUser) return;
     fetchRequests();
     fetchStats();
     fetchSettings();
-    fetchRootFolders();
-    if (isAdmin) {
-      fetchUsers();
-      fetchDownloads();
-      fetchLogs();
-      fetchJellyfinLibraries();
-      fetchScanStatus();
-    } else if (ADMIN_ONLY_TABS.has(activeTab)) {
+    if (!isAdmin && ADMIN_ONLY_TABS.has(activeTab)) {
       setActiveTab('discover');
     }
   }, [sessionChecked, currentUser?.id, currentUser?.role, isAdmin]);
+
+  // Lazy-load admin & settings datasets only when visiting Settings/Users/Logs/Jobs or opening RequestModal
+  useEffect(() => {
+    if (!sessionChecked || !currentUser) return;
+    if (isAdmin && ['settings', 'users', 'logs', 'jobs'].includes(activeTab)) {
+      fetchUsers();
+      fetchLogs();
+      fetchJellyfinLibraries();
+      fetchScanStatus();
+      fetchRootFolders();
+    }
+  }, [sessionChecked, currentUser?.id, isAdmin, activeTab]);
+
+  useEffect(() => {
+    if (isRequestModalOpen && movieFolders.length === 0 && tvFolders.length === 0) {
+      fetchRootFolders();
+    }
+  }, [isRequestModalOpen]);
 
   // Smart polling: pauses when logged out or tab is hidden and only polls endpoints relevant to the active view
   useEffect(() => {
@@ -2000,11 +2007,11 @@ export default function App() {
                       {/* Poster Image with crisp responsive srcset, explicit dimensions & obsidian fallback */}
                       {item.posterUrl ? (
                         <img
-                          src={getTmdbPosterSrc(item.posterUrl, 'w500')}
+                          src={getTmdbPosterSrc(item.posterUrl, 'w342')}
                           srcSet={getTmdbPosterSrcSet(item.posterUrl)}
                           sizes={POSTER_SIZES}
-                          width={500}
-                          height={750}
+                          width={342}
+                          height={513}
                           alt={item.title}
                           referrerPolicy="no-referrer"
                           loading={idx < 6 ? 'eager' : 'lazy'}
