@@ -1,0 +1,63 @@
+/**
+ * Image performance helpers for responsive TMDB srcset/sizes and idle next-batch prefetching.
+ */
+
+export const POSTER_SIZES = '(max-width: 640px) 46vw, (max-width: 1024px) 23vw, 16vw';
+export const BACKDROP_SIZES = '(max-width: 768px) 100vw, 1280px';
+
+const TMDB_SIZE_RE = /\/t\/p\/(w\d+|original)\//;
+
+export function getTmdbPosterSrc(url?: string, preferred: 'w185' | 'w342' | 'w500' = 'w342'): string {
+  if (!url) return '';
+  if (url.includes('image.tmdb.org/t/p/')) {
+    return url.replace(TMDB_SIZE_RE, `/t/p/${preferred}/`);
+  }
+  return url;
+}
+
+export function getTmdbPosterSrcSet(url?: string): string | undefined {
+  if (!url || !url.includes('image.tmdb.org/t/p/')) return undefined;
+  const w185 = url.replace(TMDB_SIZE_RE, '/t/p/w185/');
+  const w342 = url.replace(TMDB_SIZE_RE, '/t/p/w342/');
+  const w500 = url.replace(TMDB_SIZE_RE, '/t/p/w500/');
+  return `${w185} 185w, ${w342} 342w, ${w500} 500w`;
+}
+
+export function getTmdbBackdropSrcSet(url?: string): string | undefined {
+  if (!url || !url.includes('image.tmdb.org/t/p/')) return undefined;
+  const w780 = url.replace(TMDB_SIZE_RE, '/t/p/w780/');
+  const w1280 = url.replace(TMDB_SIZE_RE, '/t/p/w1280/');
+  return `${w780} 780w, ${w1280} 1280w`;
+}
+
+const prefetchedUrls = new Set<string>();
+
+/**
+ * Prefetch upcoming poster images during browser idle time to make infinite scrolling feel instant.
+ */
+export function prefetchPosters(urls: Array<string | undefined | null>, limit = 12): void {
+  if (typeof window === 'undefined') return;
+  const targetSize: 'w185' | 'w342' = window.innerWidth < 640 ? 'w185' : 'w342';
+  const queue = urls
+    .filter((u): u is string => Boolean(u && u.includes('image.tmdb.org/t/p/')))
+    .map((u) => getTmdbPosterSrc(u, targetSize))
+    .filter((u) => !prefetchedUrls.has(u))
+    .slice(0, limit);
+
+  if (queue.length === 0) return;
+
+  const run = () => {
+    for (const src of queue) {
+      prefetchedUrls.add(src);
+      const img = new Image();
+      img.decoding = 'async';
+      img.src = src;
+    }
+  };
+
+  if ('requestIdleCallback' in window) {
+    (window as any).requestIdleCallback(run, { timeout: 1500 });
+  } else {
+    setTimeout(run, 150);
+  }
+}

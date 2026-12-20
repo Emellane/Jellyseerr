@@ -55,6 +55,7 @@ import {
 } from 'lucide-react';
 import { MediaItem, MediaRequest, AppSettings, ActivityLog, DashboardStats, MediaType, User as UserType, UserRole, UserPermissions } from './types';
 import { useI18n } from './i18n';
+import { getTmdbPosterSrc, getTmdbPosterSrcSet, POSTER_SIZES, prefetchPosters } from './utils/imagePerf';
 import DiscoverView from './components/DiscoverView';
 import { DiskSpaceStatsCard } from './components/DiskSpaceStatsCard';
 import { PageSuspenseSkeleton, PosterGridSkeleton } from './components/Skeleton';
@@ -604,6 +605,9 @@ export default function App() {
   const [isLoadingMoreMedia, setIsLoadingMoreMedia] = useState(false);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const discoverAbortControllerRef = useRef<AbortController | null>(null);
+  const loadingMoreLockRef = useRef(false);
+  const mediaPageRef = useRef(1);
+  const loadMoreDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const fetchDiscover = async (tab: string = activeTab, targetPage: number = 1) => {
     if (targetPage === 1) {
@@ -611,6 +615,8 @@ export default function App() {
         discoverAbortControllerRef.current.abort();
       }
       discoverAbortControllerRef.current = new AbortController();
+      loadingMoreLockRef.current = false;
+      mediaPageRef.current = 1;
     }
     const currentController = discoverAbortControllerRef.current;
     const signal = currentController?.signal;
@@ -641,6 +647,9 @@ export default function App() {
             return newItems.length > 0 ? [...prev, ...newItems] : prev;
           });
         }
+        // Prefetch upcoming poster images in idle time
+        prefetchPosters(data.results.map((item: MediaItem) => item.posterUrl), 12);
+
         if (
           data.hasMore === false ||
           !data.results.length ||
@@ -657,6 +666,7 @@ export default function App() {
       }
       console.error(err);
     } finally {
+      loadingMoreLockRef.current = false;
       if (!signal?.aborted) {
         if (targetPage === 1) setIsMediaLoading(false);
         setIsLoadingMoreMedia(false);
@@ -665,24 +675,35 @@ export default function App() {
   };
 
   const loadMoreMedia = async () => {
-    if (isLoadingMoreMedia || !hasMoreMedia || isMediaLoading) return;
+    if (loadingMoreLockRef.current || isLoadingMoreMedia || !hasMoreMedia || isMediaLoading) return;
+    loadingMoreLockRef.current = true;
     setIsLoadingMoreMedia(true);
-    const nextPage = mediaPage + 1;
+    const nextPage = mediaPageRef.current + 1;
+    mediaPageRef.current = nextPage;
     setMediaPage(nextPage);
     await fetchDiscover(activeTab, nextPage);
   };
 
-  // IntersectionObserver for Infinite Scrolling
+  // IntersectionObserver for Infinite Scrolling (anticipated trigger + debounce + sync lock)
   useEffect(() => {
     if (!sentinelRef.current || !hasMoreMedia) return;
     const observer = new IntersectionObserver((entries) => {
-      if (entries[0].isIntersecting && hasMoreMedia && !isLoadingMoreMedia && !isMediaLoading) {
-        loadMoreMedia();
+      if (entries[0].isIntersecting && hasMoreMedia && !loadingMoreLockRef.current && !isMediaLoading) {
+        if (loadMoreDebounceRef.current) clearTimeout(loadMoreDebounceRef.current);
+        loadMoreDebounceRef.current = setTimeout(() => {
+          loadMoreMedia();
+        }, 120);
       }
-    }, { rootMargin: '180px' });
+    }, { rootMargin: '900px 0px' });
 
     observer.observe(sentinelRef.current);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      if (loadMoreDebounceRef.current) {
+        clearTimeout(loadMoreDebounceRef.current);
+        loadMoreDebounceRef.current = null;
+      }
+    };
   }, [hasMoreMedia, isLoadingMoreMedia, isMediaLoading, mediaPage, activeTab]);
 
   // Fetch discover items when active tab, sort, genre, availableOnly, or language changes
@@ -1964,20 +1985,25 @@ export default function App() {
                   hasMoreMedia && filtered.length >= 6
                     ? filtered.slice(0, Math.floor(filtered.length / 6) * 6)
                     : filtered;
-                return visibleItems.map((item) => (
+                return visibleItems.map((item, idx) => (
                   <div
                     key={item.id}
                     onClick={() => openRequestModal(item)}
-                    className="group cursor-pointer transition-transform duration-150 ease-out hover:scale-[1.02] active:scale-[0.98] will-change-transform text-left"
+                    className="cv-poster-card group cursor-pointer transition-transform duration-150 ease-out hover:scale-[1.02] active:scale-[0.98] will-change-transform text-left"
                   >
                     <div className="relative aspect-[2/3] w-full bg-[#111113] border border-zinc-800 group-hover:border-zinc-500 rounded-xl overflow-hidden shadow-md transition-all duration-150">
-                      {/* Poster Image with self-healing obsidian fallback */}
+                      {/* Poster Image with responsive srcset, explicit dimensions & obsidian fallback */}
                       {item.posterUrl ? (
                         <img
-                          src={item.posterUrl.replace('/t/p/w500/', '/t/p/w342/')}
+                          src={getTmdbPosterSrc(item.posterUrl, 'w342')}
+                          srcSet={getTmdbPosterSrcSet(item.posterUrl)}
+                          sizes={POSTER_SIZES}
+                          width={342}
+                          height={513}
                           alt={item.title}
                           referrerPolicy="no-referrer"
-                          loading="lazy"
+                          loading={idx < 6 ? 'eager' : 'lazy'}
+                          fetchPriority={idx < 6 ? 'high' : 'auto'}
                           decoding="async"
                           onError={(e) => {
                             const target = e.currentTarget;
@@ -2039,6 +2065,15 @@ export default function App() {
                   </div>
                 ));
               })()}
+              {/* Fixed-aspect skeletons during infinite scroll pagination (0 CLS) */}
+              {isLoadingMoreMedia &&
+                Array.from({ length: 6 }).map((_, idx) => (
+                  <div
+                    key={`skel-more-${idx}`}
+                    aria-hidden="true"
+                    className="aspect-[2/3] w-full rounded-xl bg-[#111113] border border-zinc-800/80 animate-pulse"
+                  />
+                ))}
             </div>
 
             {/* Infinite Scroll Sentinel & Compact Loading Indicator (fixed height to prevent scroll jitter) */}

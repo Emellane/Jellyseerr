@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { MediaItem, MediaRequest } from '../types';
 import { useI18n } from '../i18n';
+import { getTmdbPosterSrc, getTmdbPosterSrcSet, getTmdbBackdropSrcSet, POSTER_SIZES, BACKDROP_SIZES } from '../utils/imagePerf';
 
 interface DiscoverViewProps {
   trendingMedia: MediaItem[];
@@ -592,7 +593,11 @@ export default function DiscoverView({
     >
       <div className="relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-[#111113] border border-zinc-800 shadow-md group-hover:shadow-black/40 group-hover:border-zinc-500 transition-all duration-150">
         <img 
-          src={item.posterUrl ? item.posterUrl.replace('/t/p/w500/', '/t/p/w342/') : 'https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=400'} 
+          src={item.posterUrl ? getTmdbPosterSrc(item.posterUrl, 'w342') : 'https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=400'} 
+          srcSet={getTmdbPosterSrcSet(item.posterUrl)}
+          sizes={POSTER_SIZES}
+          width={342}
+          height={513}
           alt={item.title}
           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200 ease-out"
           loading="lazy"
@@ -698,7 +703,12 @@ export default function DiscoverView({
               >
                 <img
                   src={heroItem.backdropUrl || heroItem.posterUrl}
+                  srcSet={getTmdbBackdropSrcSet(heroItem.backdropUrl || heroItem.posterUrl)}
+                  sizes={BACKDROP_SIZES}
+                  width={1280}
+                  height={720}
                   alt={heroItem.title}
+                  loading="eager"
                   decoding="async"
                   fetchPriority="high"
                   className="w-full h-full object-cover object-[center_20%] opacity-85 brightness-[0.95] contrast-[1.06] saturate-[1.08]"
@@ -728,8 +738,14 @@ export default function DiscoverView({
                     title={`Voir ${heroItem.title}`}
                   >
                     <img
-                      src={heroItem.posterUrl.replace('/t/p/w500/', '/t/p/w342/')}
+                      src={getTmdbPosterSrc(heroItem.posterUrl, 'w342')}
+                      srcSet={getTmdbPosterSrcSet(heroItem.posterUrl)}
+                      sizes="(max-width: 640px) 112px, 176px"
+                      width={342}
+                      height={513}
                       alt={heroItem.title}
+                      loading="eager"
+                      fetchPriority="high"
                       decoding="async"
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                     />
@@ -931,7 +947,7 @@ export default function DiscoverView({
       {/* 2. Demandes récentes (Recent Jellyseerr user requests)    */}
       {/* ========================================================= */}
       {requests && requests.length > 0 && (
-        <section className="space-y-2">
+        <section className="cv-section space-y-2">
           {renderSectionHeader(t('discover.recentRequests'), carouselRefs.requests)}
           <div 
             ref={carouselRefs.requests}
@@ -990,7 +1006,7 @@ export default function DiscoverView({
       {/* 3. Votre liste de suivi (Watchlist)                       */}
       {/* ========================================================= */}
       {watchlist.length > 0 && (
-        <section className="space-y-2">
+        <section className="cv-section space-y-2">
           {renderSectionHeader(t('discover.watchlist'), carouselRefs.watchlist)}
           <div 
             ref={carouselRefs.watchlist}
@@ -1004,7 +1020,7 @@ export default function DiscoverView({
       {/* ========================================================= */}
       {/* 4. Tendances (TMDB Trending /trending/all/week)           */}
       {/* ========================================================= */}
-      <section className="space-y-2">
+      <section className="cv-section space-y-2">
         {renderSectionHeader(t('discover.trending'), carouselRefs.trending)}
         {loadingStates.trending ? (
           renderSkeletonRow()
@@ -1023,7 +1039,7 @@ export default function DiscoverView({
       {/* ========================================================= */}
       {/* 5. Films populaires (TMDB Popular Movies)                */}
       {/* ========================================================= */}
-      <section className="space-y-2">
+      <section className="cv-section space-y-2">
         {renderSectionHeader(t('discover.popularMovies'), carouselRefs.popularMovies)}
         {loadingStates.popularMovies ? (
           renderSkeletonRow()
@@ -1040,7 +1056,7 @@ export default function DiscoverView({
       {/* ========================================================= */}
       {/* 6. Films par genres (Card banners with image + overlay)   */}
       {/* ========================================================= */}
-      <section className="space-y-3">
+      <section className="cv-section space-y-3">
         {renderSectionHeader(t('discover.movieGenres'), carouselRefs.movieGenres)}
 
         <div 
@@ -1079,7 +1095,7 @@ export default function DiscoverView({
       {/* ========================================================= */}
       {/* 7. Films à venir (TMDB Upcoming Movies)                 */}
       {/* ========================================================= */}
-      <section className="space-y-2">
+      <section className="cv-section space-y-2">
         {renderSectionHeader(t('discover.upcomingMovies'), carouselRefs.upcomingMovies)}
         {loadingStates.upcomingMovies ? (
           renderSkeletonRow()
@@ -1096,7 +1112,7 @@ export default function DiscoverView({
       {/* ========================================================= */}
       {/* 8. Studios (Studio cards with white vector logos)         */}
       {/* ========================================================= */}
-      <section className="space-y-3">
+      <section className="cv-section space-y-3">
         {renderSectionHeader(t('discover.studios'), carouselRefs.studios, false)}
 
         <div 
@@ -1122,7 +1138,7 @@ export default function DiscoverView({
       {/* ========================================================= */}
       {/* 9. Séries populaires (TMDB Popular Series)               */}
       {/* ========================================================= */}
-      <section className="space-y-2">
+      <section className="cv-section space-y-2">
         {renderSectionHeader(t('discover.popularSeries'), carouselRefs.popularSeries)}
         {loadingStates.popularSeries ? (
           renderSkeletonRow()
@@ -1139,7 +1155,7 @@ export default function DiscoverView({
       {/* ========================================================= */}
       {/* 10. Séries par genres (Card banners with image + overlay) */}
       {/* ========================================================= */}
-      <section className="space-y-3">
+      <section className="cv-section space-y-3">
         {renderSectionHeader(t('discover.tvGenres'), carouselRefs.tvGenres)}
 
         <div 
@@ -1178,7 +1194,7 @@ export default function DiscoverView({
       {/* ========================================================= */}
       {/* 11. Séries à venir (TMDB On The Air Series)               */}
       {/* ========================================================= */}
-      <section className="space-y-2">
+      <section className="cv-section space-y-2">
         {renderSectionHeader(t('discover.upcomingSeries'), carouselRefs.upcomingSeries)}
         {loadingStates.upcomingSeries ? (
           renderSkeletonRow()
@@ -1195,7 +1211,7 @@ export default function DiscoverView({
       {/* ========================================================= */}
       {/* 12. Diffuseurs / Networks (Network cards with white logos)*/}
       {/* ========================================================= */}
-      <section className="space-y-3">
+      <section className="cv-section space-y-3">
         {renderSectionHeader(t('discover.networks'), carouselRefs.networks, false)}
 
         <div 

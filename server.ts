@@ -72,7 +72,7 @@ const app = express();
 const PORT = Number(process.env.PORT || process.env.VITE_PORT || 3000);
 
 // Enable Gzip / Brotli response compression for ultra-fast response times
-app.use(compression());
+app.use(compression({ level: 6, threshold: 1024 }));
 app.use(express.json());
 
 // Request-scoped language context (fr | en) for dynamic TMDB localization
@@ -6805,8 +6805,12 @@ async function startServer() {
     console.log("Vite dev server injected as middleware under Node.js container context.");
   } else {
     const distPath = path.join(process.cwd(), "dist");
-    app.use(express.static(distPath));
+    const assetsPath = path.join(distPath, "assets");
+    // Hashed Vite assets: 1-year immutable cache
+    app.use("/assets", express.static(assetsPath, { maxAge: "1y", immutable: true, etag: true }));
+    app.use(express.static(distPath, { maxAge: 0, etag: true }));
     app.get("*", (req, res) => {
+      res.setHeader("Cache-Control", "no-cache, must-revalidate");
       res.sendFile(path.join(distPath, "index.html"));
     });
   }

@@ -1,4 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap');
 @import "tailwindcss";
 
 @theme {
@@ -39,4 +38,16 @@ body {
 .scrollbar-none {
   -ms-overflow-style: none !important;
   scrollbar-width: none !important;
+}
+
+/* Native CSS virtualization for off-screen grid cards & below-the-fold sections (60 fps scroll, 0 CLS) */
+.cv-poster-card {
+  content-visibility: auto;
+  contain-intrinsic-size: 188px 282px;
+  contain: layout style paint;
+}
+
+.cv-section {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 320px;
 }

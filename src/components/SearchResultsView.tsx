@@ -1,6 +1,7 @@
 ﻿import React, { useState } from 'react';
 import { motion } from 'motion/react';
 import { PosterGridSkeleton } from './Skeleton';
+import { getTmdbPosterSrc, getTmdbPosterSrcSet, POSTER_SIZES } from '../utils/imagePerf';
 import { 
   ArrowLeft, 
   Search, 
@@ -219,12 +220,16 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
               <div
                 key={item.id}
                 onClick={() => onSelectMedia(item)}
-                className="group cursor-pointer transition-transform duration-150 ease-out hover:scale-[1.02] active:scale-[0.98] will-change-transform text-left"
+                className="cv-poster-card group cursor-pointer transition-transform duration-150 ease-out hover:scale-[1.02] active:scale-[0.98] will-change-transform text-left"
               >
                 {/* Poster Container (matching Discover / Movies / Series cards) */}
                 <div className="relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-zinc-900 border border-zinc-800 shadow-md group-hover:border-zinc-500 transition-all duration-150">
                   <img
-                    src={item.posterUrl ? item.posterUrl.replace('/t/p/w500/', '/t/p/w342/') : 'https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=400&auto=format&fit=crop&q=80'}
+                    src={item.posterUrl ? getTmdbPosterSrc(item.posterUrl, 'w342') : 'https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=400&auto=format&fit=crop&q=80'}
+                    srcSet={getTmdbPosterSrcSet(item.posterUrl)}
+                    sizes={POSTER_SIZES}
+                    width={342}
+                    height={513}
                     alt={item.title}
                     loading="lazy"
                     decoding="async"
