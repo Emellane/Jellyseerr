@@ -2897,13 +2897,19 @@ const MOVIE_GENRE_NAME_TO_TMDB_ID: Record<string, number> = {
   drame: 18,
   famille: 10751,
   fantastique: 14,
+  guerre: 10752,
+  histoire: 36,
   horreur: 27,
+  musique: 10402,
   "mystère": 9648,
   mystere: 9648,
   romance: 10749,
   "sci-fi": 878,
   scifi: 878,
+  "téléfilm": 10770,
+  telefilm: 10770,
   thriller: 53,
+  western: 37,
 };
 
 const TV_GENRE_NAME_TO_TMDB_ID: Record<string, number> = {
@@ -2915,8 +2921,10 @@ const TV_GENRE_NAME_TO_TMDB_ID: Record<string, number> = {
   crime: 80,
   documentaire: 99,
   drame: 18,
+  enfants: 10762,
   famille: 10751,
   fantastique: 10765,
+  guerre: 10768,
   horreur: 9648,
   "mystère": 9648,
   mystere: 9648,
@@ -2924,6 +2932,7 @@ const TV_GENRE_NAME_TO_TMDB_ID: Record<string, number> = {
   "sci-fi": 10765,
   scifi: 10765,
   thriller: 80,
+  western: 37,
 };
 
 function buildTmdbDiscoverSort(sort: string, type: "movie" | "tv"): string {

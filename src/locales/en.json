@@ -152,7 +152,9 @@
     "Science-Fiction": "Sci-Fi",
     "Science-Fiction & Fantastique": "Sci-Fi & Fantasy",
     "Téléfilm": "TV Movie",
-    "Thriller": "Thriller"
+    "Thriller": "Thriller",
+    "Western": "Western",
+    "Enfants": "Kids"
   },
   "discover": {
     "featured": "Featured",

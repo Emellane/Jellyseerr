@@ -51,7 +51,12 @@ import {
   Wand2,
   Ghost,
   Heart,
-  Zap
+  Zap,
+  Swords,
+  Landmark,
+  Music,
+  Sun,
+  Baby
 } from 'lucide-react';
 import { MediaItem, MediaRequest, AppSettings, ActivityLog, DashboardStats, MediaType, User as UserType, UserRole, UserPermissions } from './types';
 import { useI18n } from './i18n';
@@ -633,6 +638,19 @@ export default function App() {
           return gLower.includes('sci-fi') || gLower.includes('science-fiction') || gLower.includes('science fiction');
         case 'thriller':
           return gLower.includes('thriller');
+        case 'guerre':
+          return gLower.includes('guerre') || gLower.includes('war');
+        case 'histoire':
+          return gLower.includes('histoire') || gLower.includes('history');
+        case 'musique':
+          return gLower.includes('musique') || gLower.includes('music');
+        case 'western':
+          return gLower.includes('western');
+        case 'téléfilm':
+        case 'telefilm':
+          return gLower.includes('téléfilm') || gLower.includes('telefilm') || gLower.includes('tv movie');
+        case 'enfants':
+          return gLower.includes('enfant') || gLower.includes('kids');
         default:
           return gLower.includes(filterLower);
       }
@@ -1984,11 +2002,17 @@ export default function App() {
                   { label: t('genre.Drame'), value: 'Drame', icon: Clapperboard },
                   { label: t('genre.Famille'), value: 'Famille', icon: Users },
                   { label: t('genre.Fantastique'), value: 'Fantastique', icon: Wand2 },
+                  { label: t('genre.Guerre'), value: 'Guerre', icon: Swords },
+                  ...(activeTab === 'movies' ? [{ label: t('genre.Histoire'), value: 'Histoire', icon: Landmark }] : []),
                   { label: t('genre.Horreur'), value: 'Horreur', icon: Ghost },
+                  ...(activeTab === 'movies' ? [{ label: t('genre.Musique'), value: 'Musique', icon: Music }] : []),
                   { label: t('genre.Mystère'), value: 'Mystère', icon: Search },
                   { label: t('genre.Romance'), value: 'Romance', icon: Heart },
                   { label: t('genre.Sci-Fi'), value: 'Sci-Fi', icon: Orbit },
-                  { label: t('genre.Thriller'), value: 'Thriller', icon: Zap }
+                  { label: t('genre.Thriller'), value: 'Thriller', icon: Zap },
+                  { label: t('genre.Western'), value: 'Western', icon: Sun },
+                  ...(activeTab === 'movies' ? [{ label: t('genre.Téléfilm'), value: 'Téléfilm', icon: Tv }] : []),
+                  ...(activeTab === 'series' ? [{ label: t('genre.Enfants'), value: 'Enfants', icon: Baby }] : [])
                 ].map((genre) => {
                   const Icon = genre.icon;
                   const isActive = selectedGenre === genre.value;

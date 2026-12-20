@@ -152,7 +152,9 @@
     "Science-Fiction": "Science-Fiction",
     "Science-Fiction & Fantastique": "Science-Fiction & Fantastique",
     "Téléfilm": "Téléfilm",
-    "Thriller": "Thriller"
+    "Thriller": "Thriller",
+    "Western": "Western",
+    "Enfants": "Enfants"
   },
   "discover": {
     "featured": "À la une",
