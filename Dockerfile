@@ -12,4 +12,5 @@ COPY package*.json ./
 RUN npm ci --omit=dev
 COPY --from=builder /app/dist ./dist
 EXPOSE 3000
+HEALTHCHECK CMD wget -qO /dev/null "http://127.0.0.1:${PORT:-3000}/api/health" || exit 1
 CMD ["npm", "start"]

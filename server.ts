@@ -90,6 +90,11 @@ app.use("/api", (req, res, next) => {
   next();
 });
 
+// Used by the Docker health check
+app.get("/api/health", (_req, res) => {
+  res.json({ status: "ok" });
+});
+
 // Path to workspace local database file
 const DATA_DIR = path.join(process.cwd(), "data");
 const DB_FILE = path.join(DATA_DIR, "db.json");
@@ -5848,11 +5853,44 @@ app.post("/api/settings", requireAdmin, (req, res) => {
   res.json({ settings: db.settings });
 });
 
+// Translate a failed Jellyfin login into an accurate status and message
+// (typedUrl is empty when the configured server was used: its address is not shown to logged-out visitors)
+function describeJellyfinLoginFailure(status: number, jellyfinUrl: string, typedUrl: string): { status: number; error: string } {
+  const target = typedUrl ? `à l'adresse ${typedUrl}` : "configuré";
+  if (status === 401 || status === 403) {
+    return { status: 401, error: "Nom d'utilisateur ou mot de passe incorrect, ou compte Jellyfin désactivé." };
+  }
+
+  if (status === 0) {
+    const isLoopback = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/i.test(jellyfinUrl);
+    const dockerHint = isLoopback
+      ? " Si Jellyseerr tourne dans Docker, « localhost » désigne le conteneur : utilisez l'adresse IP locale du serveur (ex : http://192.168.1.10:8096)."
+      : "";
+    return {
+      status: 502,
+      error: `Impossible de joindre le serveur Jellyfin ${target}. Vérifiez l'adresse et que le serveur est démarré.${dockerHint}`
+    };
+  }
+
+  if (status >= 500 || status === 429) {
+    return { status: 502, error: `Le serveur Jellyfin a répondu avec une erreur (HTTP ${status}). Réessayez dans quelques instants.` };
+  }
+
+  return { status: 502, error: `Le serveur ${target} répond, mais pas comme un serveur Jellyfin (HTTP ${status}). Vérifiez l'adresse et le port.` };
+}
+
 // Real Jellyfin Authentication and Sync Login endpoint
 app.post("/api/auth/login", async (req, res) => {
-  const { jellyfinUrl, username, password } = req.body;
-  if (!jellyfinUrl || !username) {
-    return res.status(400).json({ error: "L'URL du serveur Jellyfin et le nom d'utilisateur sont requis." });
+  const { username, password } = req.body;
+  if (!username) {
+    return res.status(400).json({ error: "Le nom d'utilisateur est requis." });
+  }
+
+  // An empty address means "use the server already configured" (settings or JELLYFIN_URL)
+  const typedUrl = cleanUrl(String(req.body.jellyfinUrl || ""));
+  const jellyfinUrl = typedUrl || cleanUrl(getDB().settings?.jellyfinUrl || "");
+  if (!jellyfinUrl) {
+    return res.status(400).json({ error: "Aucun serveur Jellyfin n'est configuré. Saisissez son adresse pour vous connecter." });
   }
 
   try {
@@ -5863,9 +5901,8 @@ app.post("/api/auth/login", async (req, res) => {
 
     if (!authRes.ok) {
       console.error(`Jellyfin authentication failed: ${authRes.status} - ${authRes.error}`);
-      return res.status(authRes.status || 401).json({
-        error: "Nom d'utilisateur ou mot de passe incorrect, ou le serveur Jellyfin a rejeté la requête."
-      });
+      const failure = describeJellyfinLoginFailure(authRes.status, jellyfinUrl, typedUrl);
+      return res.status(failure.status).json({ error: failure.error });
     }
 
     const data: any = authRes.data;

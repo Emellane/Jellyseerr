@@ -201,7 +201,7 @@ export default function App() {
   }, []);
   
   // Login State
-  const [loginUrl, setLoginUrl] = useState('http://localhost:8096');
+  const [loginUrl, setLoginUrl] = useState('');
   const [loginUser, setLoginUser] = useState('');
   const [loginPass, setLoginPass] = useState('');
   const [loginError, setLoginError] = useState('');
@@ -1289,12 +1289,12 @@ export default function App() {
                 <label className="text-[10px] uppercase font-bold text-zinc-400 tracking-wider font-mono">Adresse du serveur Jellyfin</label>
                 <input
                   type="url"
-                  required
-                  placeholder="ex: http://localhost:8096"
+                  placeholder="ex: http://192.168.1.10:8096"
                   value={loginUrl}
                   onChange={(e) => setLoginUrl(e.target.value)}
                   className="w-full bg-[#09090b] border border-zinc-800 focus:border-zinc-500 rounded-lg px-3 py-2.5 text-xs text-zinc-100 focus:outline-none transition-all placeholder:text-zinc-600"
                 />
+                <p className="text-[10px] text-zinc-500">Laissez vide pour utiliser le serveur déjà configuré.</p>
               </div>
 
               <div className="space-y-1.5">
