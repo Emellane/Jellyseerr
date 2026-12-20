@@ -693,53 +693,51 @@ export default function MediaDetailView({
                       setShowFullRecommendations(false);
                       if (onSelectMedia) onSelectMedia(simItem);
                     }}
-                    className="group relative bg-[#111113] border border-zinc-800 hover:border-zinc-500 rounded-xl overflow-hidden transition-all cursor-pointer flex flex-col text-left"
+                    className="group relative aspect-[2/3] rounded-xl overflow-hidden bg-zinc-900 border border-zinc-800 hover:border-zinc-500 shadow-md transition-transform duration-150 ease-out hover:scale-[1.02] active:scale-[0.98] will-change-transform cursor-pointer text-left"
                   >
-                    {/* Poster container */}
-                    <div className="relative aspect-[2/3] overflow-hidden bg-zinc-900">
-                      <img
-                        src={simItem.posterUrl}
-                        alt={simItem.title}
-                        loading="lazy"
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                      />
+                    <img
+                      src={simItem.posterUrl ? simItem.posterUrl.replace('/t/p/w500/', '/t/p/w342/') : simItem.posterUrl}
+                      alt={simItem.title}
+                      loading="lazy"
+                      decoding="async"
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                    />
 
-                      <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded text-[9px] uppercase font-mono font-bold bg-black/80 backdrop-blur-md text-zinc-100 border border-white/10">
-                        {simItem.type === 'movie' ? t('common.movieUpper') : t('common.seriesUpper')}
-                      </span>
+                    <span className="absolute top-2 left-2 z-20 px-1.5 py-0.5 rounded text-[9px] uppercase font-mono font-bold bg-black/80 backdrop-blur-md text-zinc-100 border border-zinc-700">
+                      {simItem.type === 'movie' ? t('common.movieUpper') : t('common.seriesUpper')}
+                    </span>
 
-                      {itemStatusInfo.status === 'available' || itemStatusInfo.status === 'partially_available' ? (
-                        <div className="absolute top-2 right-2 h-6 w-6 rounded-full bg-emerald-500 text-zinc-950 flex items-center justify-center shadow-lg border border-emerald-300/60" title={itemStatusInfo.status === 'partially_available' ? 'Partiellement disponible' : 'Disponible'}>
-                          <Check size={13} strokeWidth={3.5} />
-                        </div>
-                      ) : itemStatusInfo.status === 'error' ? (
-                        <div className="absolute top-2 right-2 h-6 w-6 rounded-full bg-amber-500 text-zinc-950 flex items-center justify-center shadow-lg border border-amber-300/60" title="Erreur / Téléchargement bloqué">
-                          <AlertTriangle size={12} strokeWidth={3} />
-                        </div>
-                      ) : itemStatusInfo.status === 'downloading' ? (
-                        <div className="absolute top-2 right-2 h-6 w-6 rounded-full bg-blue-500 text-white flex items-center justify-center shadow-lg border border-blue-300/50" title="Téléchargement en cours">
-                          <Loader2 size={12} strokeWidth={3} className="animate-spin" />
-                        </div>
-                      ) : ['pending', 'requested', 'approved'].includes(itemStatusInfo.status) ? (
-                        <div className="absolute top-2 right-2 h-6 w-6 rounded-full bg-zinc-900/90 text-white border border-zinc-600 flex items-center justify-center shadow-lg" title="Demandé / En cours">
-                          <Clock size={12} strokeWidth={2.5} />
-                        </div>
-                      ) : itemStatusInfo.status === 'declined' ? (
-                        <div className="absolute top-2 right-2 h-6 w-6 rounded-full bg-rose-500 text-white flex items-center justify-center shadow-lg border border-rose-400/40" title="Demande refusée">
-                          <X size={12} strokeWidth={3} />
-                        </div>
-                      ) : null}
-                    </div>
+                    {itemStatusInfo.status === 'available' || itemStatusInfo.status === 'partially_available' ? (
+                      <div className="absolute top-2 right-2 z-20 h-5.5 w-5.5 rounded-full bg-emerald-500 text-zinc-950 flex items-center justify-center shadow-lg border border-emerald-300/60" title={itemStatusInfo.status === 'partially_available' ? t('status.partially_available') : t('status.available')}>
+                        <Check size={12} strokeWidth={3.5} />
+                      </div>
+                    ) : itemStatusInfo.status === 'error' ? (
+                      <div className="absolute top-2 right-2 z-20 h-5.5 w-5.5 rounded-full bg-amber-500 text-zinc-950 flex items-center justify-center shadow-lg border border-amber-300/60" title={t('status.error')}>
+                        <AlertTriangle size={11} strokeWidth={3} />
+                      </div>
+                    ) : itemStatusInfo.status === 'downloading' ? (
+                      <div className="absolute top-2 right-2 z-20 h-5.5 w-5.5 rounded-full bg-blue-500 text-white flex items-center justify-center shadow-lg border border-blue-300/50" title={t('status.downloading')}>
+                        <Loader2 size={11} strokeWidth={3} className="animate-spin" />
+                      </div>
+                    ) : ['pending', 'requested', 'approved'].includes(itemStatusInfo.status) ? (
+                      <div className="absolute top-2 right-2 z-20 h-5.5 w-5.5 rounded-full bg-zinc-900/95 text-white border border-zinc-700 flex items-center justify-center shadow-lg" title={t('status.requested')}>
+                        <Clock size={11} strokeWidth={2.5} />
+                      </div>
+                    ) : itemStatusInfo.status === 'declined' ? (
+                      <div className="absolute top-2 right-2 z-20 h-5.5 w-5.5 rounded-full bg-rose-500 text-white flex items-center justify-center shadow-lg border border-rose-400/40" title={t('status.declined')}>
+                        <X size={11} strokeWidth={3} />
+                      </div>
+                    ) : null}
 
-                    {/* Card metadata */}
-                    <div className="p-2.5 space-y-1">
-                      <h4 className="text-xs font-bold text-white truncate leading-snug">
-                        {simItem.title}
-                      </h4>
-                      <div className="flex items-center justify-between text-[10px] text-zinc-500 font-mono">
-                        <span>{simItem.releaseDate ? simItem.releaseDate.split('-')[0] : '—'}</span>
-                        <span className="text-amber-400 font-bold">★ {simItem.rating ? simItem.rating.toFixed(1) : '7.5'}</span>
+                    {/* Hover Overlay */}
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-transparent opacity-0 group-hover:opacity-100 transition-opacity p-2.5 flex flex-col justify-end z-10">
+                      <p className="text-xs font-bold text-white line-clamp-2 leading-tight">{simItem.title}</p>
+                      <div className="flex items-center justify-between text-[10px] text-zinc-300 font-mono mt-1">
+                        <span>{simItem.releaseDate ? simItem.releaseDate.split('-')[0] : ''}</span>
+                        {simItem.rating > 0 && (
+                          <span className="text-amber-400 font-bold">★ {simItem.rating.toFixed(1)}</span>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -1246,7 +1244,7 @@ export default function MediaDetailView({
                         className="relative z-10 self-start sm:self-center px-4 py-2 bg-white hover:bg-zinc-200 text-zinc-950 font-bold text-xs rounded-xl transition-colors flex items-center justify-center gap-2 shrink-0 cursor-pointer"
                       >
                         <Eye size={14} />
-                        <span>Voir toute la saga</span>
+                        <span>{lang === 'en' ? 'View Full Saga' : 'Voir toute la saga'}</span>
                       </button>
                     )}
                   </div>
@@ -1264,7 +1262,7 @@ export default function MediaDetailView({
                   ) : collectionDetails && collectionDetails.parts && collectionDetails.parts.length > 0 ? (
                     <div className="relative z-10 space-y-3">
                       <h4 className="text-xs font-mono font-bold uppercase tracking-wider text-zinc-400">
-                        Chronologie de la saga
+                        {lang === 'en' ? 'Saga Timeline' : 'Chronologie de la saga'}
                       </h4>
                       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
                         {collectionDetails.parts.map((part, idx) => {
@@ -1318,57 +1316,54 @@ export default function MediaDetailView({
                                   });
                                 }
                               }}
-                              className={`group relative rounded-xl p-2 transition-all duration-200 border flex flex-col justify-between ${
+                              className={`group relative aspect-[2/3] rounded-xl overflow-hidden bg-zinc-900 border transition-transform duration-150 ease-out will-change-transform ${
                                 isCurrent
-                                  ? 'bg-zinc-900 border-white/60 shadow-lg shadow-black/40 ring-1 ring-white/30'
-                                  : 'bg-[#111113] hover:bg-zinc-900 border-zinc-800 hover:border-zinc-500 cursor-pointer hover:scale-[1.02]'
+                                  ? 'border-white/70 shadow-lg shadow-black/50 ring-1 ring-white/30'
+                                  : 'border-zinc-800 hover:border-zinc-500 cursor-pointer hover:scale-[1.02] active:scale-[0.98]'
                               }`}
                             >
-                              {/* Poster & Badges */}
-                              <div className="relative aspect-[2/3] rounded-lg overflow-hidden bg-zinc-900 mb-2">
-                                <img
-                                  src={part.posterUrl || 'https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=300'}
-                                  alt={part.title}
-                                  loading="lazy"
-                                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                                />
+                              <img
+                                src={part.posterUrl ? part.posterUrl.replace('/t/p/w500/', '/t/p/w342/') : 'https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=300'}
+                                alt={part.title}
+                                loading="lazy"
+                                decoding="async"
+                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                              />
 
-                                <div className="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-md bg-black/85 backdrop-blur-md text-[10px] font-black text-zinc-200 font-mono border border-zinc-700 z-10">
-                                  #{idx + 1}
-                                </div>
-
-                                <div className="absolute top-1.5 right-1.5 z-10">
-                                  {isAvailable ? (
-                                    <div className="h-5 w-5 rounded-full bg-emerald-500 text-zinc-950 flex items-center justify-center shadow-md border border-emerald-300/60" title="Disponible dans la médiathèque">
-                                      <Check size={12} strokeWidth={3.5} />
-                                    </div>
-                                  ) : isDownloading ? (
-                                    <div className="h-5 w-5 rounded-full bg-zinc-900/95 text-white border border-zinc-600 flex items-center justify-center shadow-md" title="Téléchargement en cours">
-                                      <Download size={11} className="animate-bounce" />
-                                    </div>
-                                  ) : isPendingOrApproved ? (
-                                    <div className="h-5 w-5 rounded-full bg-zinc-900/95 text-white border border-zinc-600 flex items-center justify-center shadow-md" title="Demande enregistrée">
-                                      <Clock size={11} />
-                                    </div>
-                                  ) : isDeclined ? (
-                                    <div className="h-5 w-5 rounded-full bg-rose-950/90 text-rose-400 border border-rose-500/50 flex items-center justify-center shadow-md" title="Demande refusée">
-                                      <Ban size={11} />
-                                    </div>
-                                  ) : null}
-                                </div>
-
-                                {isCurrent && (
-                                  <div className="absolute inset-x-0 bottom-0 py-1 bg-zinc-800 backdrop-blur-md text-[9px] font-extrabold text-white text-center uppercase tracking-wider z-10">
-                                    {t('detail.currentMovie')}
-                                  </div>
-                                )}
+                              <div className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-black/85 backdrop-blur-md text-[9px] font-black text-zinc-100 font-mono border border-zinc-700 z-20">
+                                #{idx + 1}
                               </div>
 
-                              <div>
-                                <h5 className="text-xs font-bold line-clamp-2 leading-tight text-white">
-                                  {part.title}
-                                </h5>
-                                <div className="flex items-center justify-between mt-1 text-[11px] text-zinc-400">
+                              <div className="absolute top-2 right-2 z-20">
+                                {isAvailable ? (
+                                  <div className="h-5.5 w-5.5 rounded-full bg-emerald-500 text-zinc-950 flex items-center justify-center shadow-md border border-emerald-300/60" title={t('status.available')}>
+                                    <Check size={12} strokeWidth={3.5} />
+                                  </div>
+                                ) : isDownloading ? (
+                                  <div className="h-5.5 w-5.5 rounded-full bg-blue-500 text-white border border-blue-300/50 flex items-center justify-center shadow-md" title={t('status.downloading')}>
+                                    <Loader2 size={11} className="animate-spin" />
+                                  </div>
+                                ) : isPendingOrApproved ? (
+                                  <div className="h-5.5 w-5.5 rounded-full bg-zinc-900/95 text-white border border-zinc-700 flex items-center justify-center shadow-md" title={t('status.requested')}>
+                                    <Clock size={11} />
+                                  </div>
+                                ) : isDeclined ? (
+                                  <div className="h-5.5 w-5.5 rounded-full bg-rose-500 text-white border border-rose-400/50 flex items-center justify-center shadow-md" title={t('status.declined')}>
+                                    <X size={11} strokeWidth={3} />
+                                  </div>
+                                ) : null}
+                              </div>
+
+                              {isCurrent && (
+                                <div className="absolute inset-x-0 bottom-0 py-1 bg-black/80 backdrop-blur-md text-[9px] font-extrabold text-white text-center uppercase tracking-wider z-20 border-t border-white/15">
+                                  {t('detail.currentMovie')}
+                                </div>
+                              )}
+
+                              {/* Hover Overlay */}
+                              <div className={`absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-transparent opacity-0 group-hover:opacity-100 transition-opacity p-2.5 flex flex-col justify-end z-10 text-left ${isCurrent ? 'pb-7' : ''}`}>
+                                <p className="text-xs font-bold text-white line-clamp-2 leading-tight">{part.title}</p>
+                                <div className="flex items-center justify-between text-[10px] text-zinc-300 font-mono mt-1">
                                   <span>{partYear}</span>
                                   {part.rating && part.rating > 0 && (
                                     <span className="text-amber-400 font-bold">★ {part.rating.toFixed(1)}</span>
@@ -1783,7 +1778,7 @@ export default function MediaDetailView({
             ) : (
               <div
                 ref={carouselRef}
-                className="flex items-stretch gap-4 overflow-x-auto pb-2 pt-1 scrollbar-none scroll-smooth"
+                className="flex items-stretch gap-4 overflow-x-auto pb-1.5 pt-1 px-1 scrollbar-none scroll-smooth"
                 style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
               >
                 {similarMedia.map((simItem) => {
@@ -1792,51 +1787,50 @@ export default function MediaDetailView({
                     <div
                       key={simItem.id}
                       onClick={() => (onSelectMedia ? onSelectMedia(simItem) : null)}
-                      className="shrink-0 w-[calc((100%-16px)/2)] sm:w-[calc((100%-32px)/3)] md:w-[calc((100%-48px)/4)] lg:w-[calc((100%-80px)/6)] bg-[#111113] border border-zinc-800 hover:border-zinc-500 rounded-xl overflow-hidden transition-all cursor-pointer group text-left flex flex-col"
+                      className="shrink-0 w-[calc((100%-16px)/2)] sm:w-[calc((100%-32px)/3)] md:w-[calc((100%-48px)/4)] lg:w-[calc((100%-80px)/6)] group relative aspect-[2/3] rounded-xl overflow-hidden bg-zinc-900 border border-zinc-800 hover:border-zinc-500 shadow-md transition-transform duration-150 ease-out hover:scale-[1.02] active:scale-[0.98] will-change-transform cursor-pointer text-left"
                     >
-                      <div className="relative aspect-[2/3] overflow-hidden bg-zinc-900">
-                        <img
-                          src={simItem.posterUrl ? simItem.posterUrl.replace('/t/p/w500/', '/t/p/w342/') : simItem.posterUrl}
-                          alt={simItem.title}
-                          loading="lazy"
-                          decoding="async"
-                          referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                        />
-                        <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded text-[9px] uppercase font-mono font-bold bg-black/80 backdrop-blur-md text-zinc-100 border border-white/10">
-                          {simItem.type === 'movie' ? t('common.movieUpper') : t('common.seriesUpper')}
-                        </span>
+                      <img
+                        src={simItem.posterUrl ? simItem.posterUrl.replace('/t/p/w500/', '/t/p/w342/') : simItem.posterUrl}
+                        alt={simItem.title}
+                        loading="lazy"
+                        decoding="async"
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
+                      <span className="absolute top-2 left-2 z-20 px-1.5 py-0.5 rounded text-[9px] uppercase font-mono font-bold bg-black/80 backdrop-blur-md text-zinc-100 border border-zinc-700">
+                        {simItem.type === 'movie' ? t('common.movieUpper') : t('common.seriesUpper')}
+                      </span>
 
-                        {itemStatusInfo.status === 'available' || itemStatusInfo.status === 'partially_available' ? (
-                          <div className="absolute top-2 right-2 h-6 w-6 rounded-full bg-emerald-500 text-zinc-950 flex items-center justify-center shadow-lg border border-emerald-300/60" title={itemStatusInfo.status === 'partially_available' ? 'Partiellement disponible' : 'Disponible'}>
-                            <Check size={13} strokeWidth={3.5} />
-                          </div>
-                        ) : itemStatusInfo.status === 'error' ? (
-                          <div className="absolute top-2 right-2 h-6 w-6 rounded-full bg-amber-500 text-zinc-950 flex items-center justify-center shadow-lg border border-amber-300/60" title="Erreur / Téléchargement bloqué">
-                            <AlertTriangle size={12} strokeWidth={3} />
-                          </div>
-                        ) : itemStatusInfo.status === 'downloading' ? (
-                          <div className="absolute top-2 right-2 h-6 w-6 rounded-full bg-blue-500 text-white flex items-center justify-center shadow-lg border border-blue-300/50" title="Téléchargement en cours">
-                            <Loader2 size={12} strokeWidth={3} className="animate-spin" />
-                          </div>
-                        ) : ['pending', 'requested', 'approved'].includes(itemStatusInfo.status) ? (
-                          <div className="absolute top-2 right-2 h-6 w-6 rounded-full bg-zinc-900/90 text-white border border-zinc-600 flex items-center justify-center shadow-lg" title="Demandé / En cours">
-                            <Clock size={12} strokeWidth={2.5} />
-                          </div>
-                        ) : itemStatusInfo.status === 'declined' ? (
-                          <div className="absolute top-2 right-2 h-6 w-6 rounded-full bg-rose-500 text-white flex items-center justify-center shadow-lg border border-rose-400/40" title="Demande refusée">
-                            <X size={12} strokeWidth={3} />
-                          </div>
-                        ) : null}
-                      </div>
+                      {itemStatusInfo.status === 'available' || itemStatusInfo.status === 'partially_available' ? (
+                        <div className="absolute top-2 right-2 z-20 h-5.5 w-5.5 rounded-full bg-emerald-500 text-zinc-950 flex items-center justify-center shadow-lg border border-emerald-300/60" title={itemStatusInfo.status === 'partially_available' ? t('status.partially_available') : t('status.available')}>
+                          <Check size={12} strokeWidth={3.5} />
+                        </div>
+                      ) : itemStatusInfo.status === 'error' ? (
+                        <div className="absolute top-2 right-2 z-20 h-5.5 w-5.5 rounded-full bg-amber-500 text-zinc-950 flex items-center justify-center shadow-lg border border-amber-300/60" title={t('status.error')}>
+                          <AlertTriangle size={11} strokeWidth={3} />
+                        </div>
+                      ) : itemStatusInfo.status === 'downloading' ? (
+                        <div className="absolute top-2 right-2 z-20 h-5.5 w-5.5 rounded-full bg-blue-500 text-white flex items-center justify-center shadow-lg border border-blue-300/50" title={t('status.downloading')}>
+                          <Loader2 size={11} strokeWidth={3} className="animate-spin" />
+                        </div>
+                      ) : ['pending', 'requested', 'approved'].includes(itemStatusInfo.status) ? (
+                        <div className="absolute top-2 right-2 z-20 h-5.5 w-5.5 rounded-full bg-zinc-900/95 text-white border border-zinc-700 flex items-center justify-center shadow-lg" title={t('status.requested')}>
+                          <Clock size={11} strokeWidth={2.5} />
+                        </div>
+                      ) : itemStatusInfo.status === 'declined' ? (
+                        <div className="absolute top-2 right-2 z-20 h-5.5 w-5.5 rounded-full bg-rose-500 text-white flex items-center justify-center shadow-lg border border-rose-400/40" title={t('status.declined')}>
+                          <X size={11} strokeWidth={3} />
+                        </div>
+                      ) : null}
 
-                      <div className="p-2.5 space-y-1">
-                        <h4 className="text-xs font-bold text-white truncate leading-snug">
-                          {simItem.title}
-                        </h4>
-                        <div className="flex items-center justify-between text-[10px] text-zinc-500 font-mono">
-                          <span>{simItem.releaseDate ? simItem.releaseDate.split('-')[0] : '—'}</span>
-                          <span className="text-amber-400 font-bold">★ {simItem.rating ? simItem.rating.toFixed(1) : '7.5'}</span>
+                      {/* Hover Overlay */}
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-transparent opacity-0 group-hover:opacity-100 transition-opacity p-2.5 flex flex-col justify-end z-10">
+                        <p className="text-xs font-bold text-white line-clamp-2 leading-tight">{simItem.title}</p>
+                        <div className="flex items-center justify-between text-[10px] text-zinc-300 font-mono mt-1">
+                          <span>{simItem.releaseDate ? simItem.releaseDate.split('-')[0] : ''}</span>
+                          {simItem.rating > 0 && (
+                            <span className="text-amber-400 font-bold">★ {simItem.rating.toFixed(1)}</span>
+                          )}
                         </div>
                       </div>
                     </div>

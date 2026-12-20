@@ -437,43 +437,41 @@ export const CollectionView: React.FC<CollectionViewProps> = ({
                 <div
                   key={item.id}
                   onClick={() => onSelectMedia(item)}
-                  className="group cursor-pointer flex flex-col text-left"
+                  className="group relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-zinc-900 border border-zinc-800 hover:border-zinc-500 shadow-md transition-transform duration-150 ease-out hover:scale-[1.02] active:scale-[0.98] will-change-transform cursor-pointer text-left"
                 >
-                  <div className="relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-zinc-900 border border-zinc-800 group-hover:border-zinc-500 transition-all">
-                    <img
-                      src={item.posterUrl}
-                      alt={item.title}
-                      loading="lazy"
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                    />
+                  <img
+                    src={item.posterUrl ? item.posterUrl.replace('/t/p/w500/', '/t/p/w342/') : item.posterUrl}
+                    alt={item.title}
+                    loading="lazy"
+                    decoding="async"
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                  />
 
-                    <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-black/80 backdrop-blur-md text-zinc-100 border border-white/10 uppercase">
-                      {item.type === 'tv' ? t('common.seriesUpper') : t('common.movieUpper')}
-                    </span>
+                  <span className="absolute top-2 left-2 z-20 px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-black/80 backdrop-blur-md text-zinc-100 border border-zinc-700 uppercase">
+                    {item.type === 'tv' ? t('common.seriesUpper') : t('common.movieUpper')}
+                  </span>
 
-                    {isAvailable ? (
-                      <div
-                        className="absolute top-2 right-2 h-6 w-6 rounded-full bg-emerald-500 text-zinc-950 flex items-center justify-center shadow-lg border border-emerald-300/60"
-                        title="Disponible"
-                      >
-                        <Check size={13} strokeWidth={3.5} />
-                      </div>
-                    ) : isRequested ? (
-                      <div
-                        className="absolute top-2 right-2 h-6 w-6 rounded-full bg-zinc-900/95 text-white border border-zinc-600 flex items-center justify-center shadow-lg"
-                        title="Demandé / En cours"
-                      >
-                        <Clock size={12} strokeWidth={2.5} />
-                      </div>
-                    ) : null}
-                  </div>
+                  {isAvailable ? (
+                    <div
+                      className="absolute top-2 right-2 z-20 h-5.5 w-5.5 rounded-full bg-emerald-500 text-zinc-950 flex items-center justify-center shadow-lg border border-emerald-300/60"
+                      title={t('status.available')}
+                    >
+                      <Check size={12} strokeWidth={3.5} />
+                    </div>
+                  ) : isRequested ? (
+                    <div
+                      className="absolute top-2 right-2 z-20 h-5.5 w-5.5 rounded-full bg-zinc-900/95 text-white border border-zinc-700 flex items-center justify-center shadow-lg"
+                      title={t('status.requested')}
+                    >
+                      <Clock size={11} strokeWidth={2.5} />
+                    </div>
+                  ) : null}
 
-                  <div className="mt-2 space-y-0.5 px-0.5">
-                    <h3 className="text-xs font-bold text-zinc-100 group-hover:text-white transition-colors truncate">
-                      {item.title}
-                    </h3>
-                    <div className="flex items-center justify-between text-[10px] text-zinc-500 font-mono">
+                  {/* Hover Overlay */}
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-transparent opacity-0 group-hover:opacity-100 transition-opacity p-2.5 flex flex-col justify-end z-10">
+                    <p className="text-xs font-bold text-white line-clamp-2 leading-tight">{item.title}</p>
+                    <div className="flex items-center justify-between text-[10px] text-zinc-300 font-mono mt-1">
                       <span>{releaseYear}</span>
                       {item.rating && item.rating > 0 && (
                         <span className="text-amber-400 font-bold">★ {item.rating.toFixed(1)}</span>
