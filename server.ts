@@ -3256,7 +3256,7 @@ app.get("/api/media/details", async (req, res) => {
     const mediaId = `${type}_${cleanId}`;
     let queryTitle = req.query.title ? String(req.query.title).trim() : "";
 
-    const detailsCacheKey = `media_details_${type}_${String(id)}_${queryTitle.toLowerCase()}`;
+    const detailsCacheKey = `${getRequestLang()}:media_details_${type}_${String(id)}_${queryTitle.toLowerCase()}`;
     const cachedDetails = tmdbCacheStore.get(detailsCacheKey);
     if (cachedDetails) {
       return res.json(cachedDetails);
@@ -3307,14 +3307,16 @@ app.get("/api/media/details", async (req, res) => {
         extractedYear = yearMatch[1];
       }
 
-      let directTitle = rawData ? ((type === "movie" ? rawData.title : rawData.name) || "") : "";
+      const isExplicitTmdbId = Boolean(targetTmdbId) && !/^(radarr_|sonarr_|jellyfin_)/.test(String(id));
+      const directTitle = rawData ? ((type === "movie" ? rawData.title : rawData.name) || "") : "";
+      const directOriginalTitle = rawData ? ((type === "movie" ? rawData.original_title : rawData.original_name) || "") : "";
       let matchesQuery = true;
-      if (queryTitle && directTitle) {
-        const qLower = cleanQueryTitle.toLowerCase();
-        const dLower = directTitle.toLowerCase();
-        matchesQuery = qLower === dLower || qLower.includes(dLower) || dLower.includes(qLower);
-      } else if (!rawData) {
+      if (!rawData) {
         matchesQuery = false;
+      } else if (!isExplicitTmdbId && queryTitle && (directTitle || directOriginalTitle)) {
+        const qLower = cleanQueryTitle.toLowerCase();
+        const candidates = [directTitle, directOriginalTitle].filter(Boolean).map((t: string) => t.toLowerCase());
+        matchesQuery = candidates.some((dLower: string) => qLower === dLower || qLower.includes(dLower) || dLower.includes(qLower));
       }
 
       if (rawData && matchesQuery) {
@@ -3336,9 +3338,12 @@ app.get("/api/media/details", async (req, res) => {
         if (searchRes && Array.isArray(searchRes.results) && searchRes.results.length > 0) {
           const matchedItem = searchRes.results.find((r: any) => {
             const rTitle = (type === "movie" ? r.title : r.name) || "";
-            const rLower = rTitle.toLowerCase();
+            const rOriginalTitle = (type === "movie" ? r.original_title : r.original_name) || "";
             const qLower = cleanQueryTitle.toLowerCase();
-            return rLower === qLower || rLower.includes(qLower) || qLower.includes(rLower);
+            return [rTitle, rOriginalTitle].filter(Boolean).some((t: string) => {
+              const rLower = t.toLowerCase();
+              return rLower === qLower || rLower.includes(qLower) || qLower.includes(rLower);
+            });
           }) || searchRes.results[0];
           
           if (matchedItem && matchedItem.id) {
