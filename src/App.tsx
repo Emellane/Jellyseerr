@@ -1943,34 +1943,38 @@ export default function App() {
             {selectedGenre && (
               <div className="flex items-center justify-between bg-[#111113] border border-zinc-800 p-3 rounded-xl text-left">
                 <span className="text-xs text-gray-300 font-semibold">
-                  Filtre actif par genre : <strong className="text-zinc-300">{selectedGenre}</strong>
+                  {t('catalog.activeGenreFilter')} <strong className="text-zinc-300">{selectedGenre ? t(`genre.${selectedGenre}`, { defaultValue: selectedGenre }) : ''}</strong>
                 </span>
                 <button
                   onClick={() => setSelectedGenre(null)}
-                  className="text-xs text-zinc-300 hover:text-white font-semibold underline"
+                  className="text-xs text-zinc-300 hover:text-white font-semibold underline cursor-pointer"
                 >
-                  Effacer le filtre
+                  {t('catalog.clearFilter')}
                 </button>
               </div>
             )}
 
-            {/* 6-Column Poster Grid matching Seerr UI */}
+            {/* 6-Column Poster Grid matching Seerr UI (always full rows of 6 while more pages exist) */}
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
-              {trendingMedia
-                .filter(item => activeTab === 'discover' || (activeTab === 'movies' ? item.type === 'movie' : item.type === 'tv'))
-                .map((item) => (
-                  <motion.div
+              {(() => {
+                const filtered = trendingMedia.filter(
+                  (item) => activeTab === 'discover' || (activeTab === 'movies' ? item.type === 'movie' : item.type === 'tv')
+                );
+                const visibleItems =
+                  hasMoreMedia && filtered.length >= 6
+                    ? filtered.slice(0, Math.floor(filtered.length / 6) * 6)
+                    : filtered;
+                return visibleItems.map((item) => (
+                  <div
                     key={item.id}
                     onClick={() => openRequestModal(item)}
-                    initial={{ opacity: 0, scale: 0.95 }}
-                    animate={{ opacity: 1, scale: 1 }}
                     className="group cursor-pointer transition-transform duration-150 ease-out hover:scale-[1.02] active:scale-[0.98] will-change-transform text-left"
                   >
                     <div className="relative aspect-[2/3] w-full bg-[#111113] border border-zinc-800 group-hover:border-zinc-500 rounded-xl overflow-hidden shadow-md transition-all duration-150">
                       {/* Poster Image with self-healing obsidian fallback */}
                       {item.posterUrl ? (
                         <img
-                          src={item.posterUrl}
+                          src={item.posterUrl.replace('/t/p/w500/', '/t/p/w342/')}
                           alt={item.title}
                           referrerPolicy="no-referrer"
                           loading="lazy"
@@ -2032,8 +2036,9 @@ export default function App() {
                         </div>
                       </div>
                     </div>
-                  </motion.div>
-                ))}
+                  </div>
+                ));
+              })()}
             </div>
 
             {/* Infinite Scroll Sentinel & Compact Loading Indicator (fixed height to prevent scroll jitter) */}
