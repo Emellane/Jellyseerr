@@ -709,7 +709,7 @@ export default function MediaDetailView({
                       loading="lazy"
                       decoding="async"
                       referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300 ease-out"
+                      className="w-full h-full object-cover"
                     />
 
                     <span className="absolute top-2 left-2 z-20 px-1.5 py-0.5 rounded text-[9px] uppercase font-mono font-bold bg-black/80 backdrop-blur-md text-zinc-100 border border-zinc-700">
@@ -1346,7 +1346,7 @@ export default function MediaDetailView({
                                 alt={part.title}
                                 loading="lazy"
                                 decoding="async"
-                                className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300 ease-out"
+                                className="w-full h-full object-cover"
                               />
 
                               <div className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-black/85 backdrop-blur-md text-[9px] font-black text-zinc-100 font-mono border border-zinc-700 z-20">
@@ -1732,7 +1732,7 @@ export default function MediaDetailView({
                                           alt={ep.name}
                                           loading="lazy"
                                           decoding="async"
-                                          className="w-full h-full object-cover hover:scale-105 transition-transform duration-300"
+                                          className="w-full h-full object-cover"
                                           referrerPolicy="no-referrer"
                                         />
                                       </div>
@@ -1824,7 +1824,7 @@ export default function MediaDetailView({
                         loading="lazy"
                         decoding="async"
                         referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300 ease-out"
+                        className="w-full h-full object-cover"
                       />
                       <span className="absolute top-2 left-2 z-20 px-1.5 py-0.5 rounded text-[9px] uppercase font-mono font-bold bg-black/80 backdrop-blur-md text-zinc-100 border border-zinc-700">
                         {simItem.type === 'movie' ? t('common.movieUpper') : t('common.seriesUpper')}

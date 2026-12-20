@@ -370,7 +370,7 @@ export const CollectionView: React.FC<CollectionViewProps> = ({
                     alt={part.title}
                     loading="lazy"
                     referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                    className="w-full h-full object-cover"
                   />
 
                   {/* Chronology Badge */}
@@ -444,7 +444,7 @@ export const CollectionView: React.FC<CollectionViewProps> = ({
                     loading="lazy"
                     decoding="async"
                     referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300 ease-out"
+                    className="w-full h-full object-cover"
                   />
 
                   <span className="absolute top-2 left-2 z-20 px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-black/80 backdrop-blur-md text-zinc-100 border border-zinc-700 uppercase">
