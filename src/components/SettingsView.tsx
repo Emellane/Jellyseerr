@@ -20,6 +20,9 @@ import {
   Tv,
   FolderOpen,
   Download,
+  Users,
+  Clock,
+  Activity,
 } from 'lucide-react';
 import { AppSettings } from '../types';
 import { DiskSpaceStatsCard } from './DiskSpaceStatsCard';
@@ -57,9 +60,15 @@ interface SettingsViewProps {
   scanState: ScanStateInfo;
   isStartingScan: boolean;
   handleStartScan: () => void;
+  usersContent?: React.ReactNode;
+  jobsContent?: React.ReactNode;
+  logsContent?: React.ReactNode;
+  usersCount?: number;
+  logsCount?: number;
+  initialSubTab?: SettingsTab;
 }
 
-type SettingsTab = 'services' | 'libraries' | 'storage' | 'cache';
+export type SettingsTab = 'services' | 'libraries' | 'storage' | 'cache' | 'users' | 'jobs' | 'logs';
 type LibraryFilter = 'all' | 'enabled' | 'disabled';
 
 export function SettingsView({
@@ -75,9 +84,15 @@ export function SettingsView({
   scanState,
   isStartingScan,
   handleStartScan,
+  usersContent,
+  jobsContent,
+  logsContent,
+  usersCount,
+  logsCount,
+  initialSubTab = 'services',
 }: SettingsViewProps) {
   const { t, locale } = useI18n();
-  const [subTab, setSubTab] = useState<SettingsTab>('services');
+  const [subTab, setSubTab] = useState<SettingsTab>(initialSubTab);
   const [libSearch, setLibSearch] = useState('');
   const [libFilter, setLibFilter] = useState<LibraryFilter>('all');
   const [showKeys, setShowKeys] = useState<Record<string, boolean>>({});
@@ -260,33 +275,44 @@ export function SettingsView({
               },
               { id: 'storage', label: t('settings.tabStorage'), icon: HardDrive },
               { id: 'cache', label: t('settings.tabCache'), icon: Database },
-            ] as const
-          ).map((tab) => {
+              ...(usersContent
+                ? [{ id: 'users' as const, label: t('nav.users'), icon: Users, badge: usersCount && usersCount > 0 ? usersCount : undefined }]
+                : []),
+              ...(jobsContent
+                ? [{ id: 'jobs' as const, label: t('nav.jobs'), icon: Clock }]
+                : []),
+              ...(logsContent
+                ? [{ id: 'logs' as const, label: t('nav.logs'), icon: Activity, badge: logsCount && logsCount > 0 ? logsCount : undefined }]
+                : []),
+            ] as Array<{ id: SettingsTab; label: string; icon: React.ComponentType<{ size?: number }>; badge?: number }>
+          ).map((tab, idx) => {
             const Icon = tab.icon;
             const active = subTab === tab.id;
             return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setSubTab(tab.id)}
-                className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer border ${
-                  active
-                    ? 'bg-white text-zinc-950 border-white'
-                    : 'bg-[#09090b] text-zinc-400 border-zinc-800 hover:text-white hover:border-zinc-700'
-                }`}
-              >
-                <Icon size={13} />
-                <span>{tab.label}</span>
-                {'badge' in tab && tab.badge !== undefined && (
-                  <span
-                    className={`px-1.5 rounded text-[10px] font-mono font-bold ${
-                      active ? 'bg-zinc-950/15 text-zinc-950' : 'bg-zinc-900 text-zinc-400'
-                    }`}
-                  >
-                    {tab.badge}
-                  </span>
-                )}
-              </button>
+              <React.Fragment key={tab.id}>
+                {idx === 4 && <div className="hidden sm:block h-5 w-px bg-zinc-800 mx-1" />}
+                <button
+                  type="button"
+                  onClick={() => setSubTab(tab.id)}
+                  className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer border ${
+                    active
+                      ? 'bg-white text-zinc-950 border-white'
+                      : 'bg-[#09090b] text-zinc-400 border-zinc-800 hover:text-white hover:border-zinc-700'
+                  }`}
+                >
+                  <Icon size={13} />
+                  <span>{tab.label}</span>
+                  {tab.badge !== undefined && (
+                    <span
+                      className={`px-1.5 rounded text-[10px] font-mono font-bold ${
+                        active ? 'bg-zinc-950/15 text-zinc-950' : 'bg-zinc-900 text-zinc-400'
+                      }`}
+                    >
+                      {tab.badge}
+                    </span>
+                  )}
+                </button>
+              </React.Fragment>
             );
           })}
         </div>
@@ -949,6 +975,27 @@ export function SettingsView({
       {subTab === 'cache' && (
         <Suspense fallback={<PageSuspenseSkeleton />}>
           <CacheSettingsView />
+        </Suspense>
+      )}
+
+      {/* TAB 5: USERS */}
+      {subTab === 'users' && usersContent && (
+        <div className="space-y-4">
+          {usersContent}
+        </div>
+      )}
+
+      {/* TAB 6: JOBS */}
+      {subTab === 'jobs' && jobsContent && (
+        <Suspense fallback={<PageSuspenseSkeleton />}>
+          {jobsContent}
+        </Suspense>
+      )}
+
+      {/* TAB 7: LOGS */}
+      {subTab === 'logs' && logsContent && (
+        <Suspense fallback={<PageSuspenseSkeleton />}>
+          {logsContent}
         </Suspense>
       )}
     </div>

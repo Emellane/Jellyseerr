@@ -205,7 +205,7 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-5">
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
           {filteredResults.map((item) => {
             const effectiveStatus = getEffectiveStatus(item);
             const isAvailable = effectiveStatus === 'available';
@@ -216,117 +216,82 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
             const isDeclined = effectiveStatus === 'declined';
 
             return (
-              <motion.div
+              <div
                 key={item.id}
-                initial={{ opacity: 0, scale: 0.96 }}
-                animate={{ opacity: 1, scale: 1 }}
                 onClick={() => onSelectMedia(item)}
-                className="group relative bg-[#111113] border border-zinc-800 hover:border-zinc-500 rounded-2xl overflow-hidden shadow-lg hover:shadow-black/40 transition-all cursor-pointer flex flex-col justify-between"
+                className="group cursor-pointer transition-transform duration-150 ease-out hover:scale-[1.02] active:scale-[0.98] will-change-transform text-left"
               >
-                {/* Poster Container */}
-                <div className="relative aspect-[2/3] overflow-hidden bg-[#111113]">
+                {/* Poster Container (matching Discover / Movies / Series cards) */}
+                <div className="relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-zinc-900 border border-zinc-800 shadow-md group-hover:border-zinc-500 transition-all duration-150">
                   <img
-                    src={item.posterUrl || 'https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=400&auto=format&fit=crop&q=80'}
+                    src={item.posterUrl ? item.posterUrl.replace('/t/p/w500/', '/t/p/w342/') : 'https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=400&auto=format&fit=crop&q=80'}
                     alt={item.title}
+                    loading="lazy"
+                    decoding="async"
                     referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover group-hover:scale-105 transition-all duration-300"
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200 ease-out"
                   />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/20 to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
 
-                  {/* Media Type Badge */}
-                  <div className="absolute top-2 left-2 z-10">
-                    <span className="px-1.5 py-0.5 rounded bg-black/80 backdrop-blur-md text-[9px] font-black text-white font-mono border border-white/20 uppercase flex items-center gap-1">
-                      {item.type === 'movie' ? <Film size={9} className="text-zinc-300" /> : <Tv size={9} className="text-zinc-300" />}
-                      <span>{item.type === 'movie' ? t('common.movieUpper') : t('common.seriesUpper')}</span>
+                  {/* Top-left Media Type Badge */}
+                  <div className="absolute top-2.5 left-2.5 z-20">
+                    <span className="text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded shadow-md bg-black/80 backdrop-blur-md text-zinc-100 border border-zinc-700">
+                      {item.type === 'movie' ? t('common.movieUpper') : t('common.seriesUpper')}
                     </span>
                   </div>
 
-                  {/* Circular Status Badge matching Discover / Films / Series */}
-                  <div className="absolute top-2 right-2 z-10">
+                  {/* Top-right Circular Status Dot */}
+                  <div className="absolute top-2.5 right-2.5 z-20">
                     {isAvailable ? (
-                      <div className="flex items-center justify-center bg-emerald-500 text-slate-950 w-5.5 h-5.5 rounded-full shadow-lg border border-emerald-400/40" title="Disponible dans la médiathèque">
+                      <div className="flex items-center justify-center bg-emerald-500 text-slate-950 w-5.5 h-5.5 rounded-full shadow-lg border border-emerald-400/40" title={t('status.available')}>
                         <Check size={12} strokeWidth={3.5} />
                       </div>
                     ) : isPartiallyAvailable ? (
-                      <div className="flex items-center justify-center bg-emerald-500/80 text-slate-950 w-5.5 h-5.5 rounded-full shadow-lg border border-emerald-300/50" title="Partiellement disponible">
+                      <div className="flex items-center justify-center bg-emerald-500/80 text-slate-950 w-5.5 h-5.5 rounded-full shadow-lg border border-emerald-300/50" title={t('status.partially_available')}>
                         <Check size={12} strokeWidth={3.5} />
                       </div>
                     ) : isError ? (
-                      <div className="flex items-center justify-center bg-amber-500 text-zinc-950 w-5.5 h-5.5 rounded-full shadow-lg border border-amber-300/60" title="Erreur / Téléchargement bloqué">
+                      <div className="flex items-center justify-center bg-amber-500 text-zinc-950 w-5.5 h-5.5 rounded-full shadow-lg border border-amber-300/60" title={t('status.error')}>
                         <AlertTriangle size={11} strokeWidth={3} />
                       </div>
                     ) : isDownloading ? (
-                      <div className="flex items-center justify-center bg-blue-500 text-white w-5.5 h-5.5 rounded-full shadow-lg border border-blue-300/50" title="Téléchargement en cours">
+                      <div className="flex items-center justify-center bg-blue-500 text-white w-5.5 h-5.5 rounded-full shadow-lg border border-blue-300/50" title={t('status.downloading')}>
                         <Loader2 size={11} strokeWidth={3} className="animate-spin" />
                       </div>
                     ) : isPendingOrApproved ? (
-                      <div className="flex items-center justify-center bg-zinc-900/95 text-zinc-200 w-5.5 h-5.5 rounded-full shadow-lg border border-zinc-700" title="Demande en cours">
+                      <div className="flex items-center justify-center bg-zinc-900/95 text-zinc-200 w-5.5 h-5.5 rounded-full shadow-lg border border-zinc-700" title={t('status.requested')}>
                         <Clock size={11} strokeWidth={3} />
                       </div>
                     ) : isDeclined ? (
-                      <div className="flex items-center justify-center bg-rose-500 text-white w-5.5 h-5.5 rounded-full shadow-lg border border-rose-400/40" title="Demande refusée">
+                      <div className="flex items-center justify-center bg-rose-500 text-white w-5.5 h-5.5 rounded-full shadow-lg border border-rose-400/40" title={t('status.declined')}>
                         <X size={11} strokeWidth={3} />
                       </div>
                     ) : null}
                   </div>
+
+                  {/* Hover Overlay */}
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/20 to-transparent opacity-0 group-hover:opacity-100 transition-opacity p-3 flex flex-col justify-end z-10">
+                    <p className="text-white font-bold text-xs line-clamp-2">{item.title}</p>
+                    <div className="flex items-center justify-between text-[10px] text-gray-300 mt-1 font-mono">
+                      <span>{item.releaseDate ? item.releaseDate.substring(0, 4) : ''}</span>
+                      {item.rating > 0 && (
+                        <span className="text-amber-400 flex items-center gap-0.5">
+                          <Star size={10} className="fill-amber-400 text-amber-400" /> {item.rating.toFixed(1)}
+                        </span>
+                      )}
+                    </div>
+                  </div>
                 </div>
 
-                {/* Info Text */}
-                <div className="p-3 space-y-1">
-                  <h4 className="text-xs font-bold text-white group-hover:text-white transition-colors line-clamp-1 leading-tight">
+                {/* Clean Title & Year beneath poster */}
+                <div className="mt-2 space-y-0.5 px-0.5">
+                  <h4 className="text-xs font-bold text-gray-100 group-hover:text-white transition-colors line-clamp-1">
                     {item.title}
                   </h4>
-                  <div className="flex items-center justify-between text-[11px] text-gray-400">
-                    <span>{item.releaseDate ? item.releaseDate.substring(0, 4) : ''}</span>
-                    {item.rating > 0 && (
-                      <span className="text-yellow-400 font-bold flex items-center gap-0.5">
-                        <Star size={10} className="fill-yellow-400" />
-                        {item.rating.toFixed(1)}
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Text Status line */}
-                  <div className="pt-1.5 border-t border-zinc-800/80 flex items-center justify-between text-[10px]">
-                    {isAvailable ? (
-                      <span className="text-emerald-400 font-semibold flex items-center gap-1 truncate">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0"></span>
-                        {t('status.available')}
-                      </span>
-                    ) : isPartiallyAvailable ? (
-                      <span className="text-emerald-300 font-semibold flex items-center gap-1 truncate">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0"></span>
-                        {t('status.partial')}
-                      </span>
-                    ) : isError ? (
-                      <span className="text-amber-400 font-semibold flex items-center gap-1 truncate">
-                        <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0"></span>
-                        {t('status.error')}
-                      </span>
-                    ) : isDownloading ? (
-                      <span className="text-blue-400 font-semibold flex items-center gap-1 truncate">
-                        <span className="w-1.5 h-1.5 rounded-full bg-blue-400 animate-pulse shrink-0"></span>
-                        {t('status.downloading')}
-                      </span>
-                    ) : isPendingOrApproved ? (
-                      <span className="text-zinc-200 font-semibold flex items-center gap-1 truncate">
-                        <span className="w-1.5 h-1.5 rounded-full bg-zinc-400 shrink-0"></span>
-                        {t('status.requested')}
-                      </span>
-                    ) : isDeclined ? (
-                      <span className="text-rose-400 font-semibold flex items-center gap-1 truncate">
-                        <span className="w-1.5 h-1.5 rounded-full bg-rose-400 shrink-0"></span>
-                        {t('status.declined')}
-                      </span>
-                    ) : (
-                      <span className="text-gray-400 font-normal flex items-center gap-1 truncate">
-                        <span className="w-1.5 h-1.5 rounded-full bg-gray-600 shrink-0"></span>
-                        {t('status.none')}
-                      </span>
-                    )}
-                  </div>
+                  <p className="text-[11px] text-gray-400 font-sans line-clamp-1">
+                    {item.releaseDate ? item.releaseDate.substring(0, 4) : ''}
+                  </p>
                 </div>
-              </motion.div>
+              </div>
             );
           })}
         </div>

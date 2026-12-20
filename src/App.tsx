@@ -1504,36 +1504,9 @@ export default function App() {
                       )}
                     </button>
                     <button
-                      onClick={() => handleTabSelect('users')}
-                      className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold transition-all ${
-                        activeTab === 'users' && !selectedMedia ? 'bg-zinc-800 text-zinc-300 border border-zinc-700' : 'text-gray-400 hover:text-white'
-                      }`}
-                    >
-                      <Users size={16} />
-                      {t('nav.users')}
-                    </button>
-                    <button
-                      onClick={() => handleTabSelect('logs')}
-                      className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold transition-all ${
-                        activeTab === 'logs' && !selectedMedia ? 'bg-zinc-800 text-zinc-300 border border-zinc-700' : 'text-gray-400 hover:text-white'
-                      }`}
-                    >
-                      <Activity size={16} />
-                      {t('nav.activityLog')}
-                    </button>
-                    <button
-                      onClick={() => handleTabSelect('jobs')}
-                      className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold transition-all ${
-                        activeTab === 'jobs' && !selectedMedia ? 'bg-zinc-800 text-zinc-300 border border-zinc-700' : 'text-gray-400 hover:text-white'
-                      }`}
-                    >
-                      <Clock size={16} />
-                      {t('nav.jobs')}
-                    </button>
-                    <button
                       onClick={() => handleTabSelect('settings')}
                       className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold transition-all ${
-                        activeTab === 'settings' && !selectedMedia ? 'bg-zinc-800 text-zinc-300 border border-zinc-700' : 'text-gray-400 hover:text-white'
+                        ['settings', 'users', 'jobs', 'logs'].includes(activeTab) && !selectedMedia ? 'bg-zinc-800 text-zinc-300 border border-zinc-700' : 'text-gray-400 hover:text-white'
                       }`}
                     >
                       <Settings size={16} />
@@ -1620,9 +1593,6 @@ export default function App() {
                         badge: downloads.length,
                         badgeHighlight: downloads.length > 0,
                       },
-                      { id: 'jobs', label: t('nav.jobs'), icon: Clock },
-                      { id: 'logs', label: t('nav.logs'), icon: Activity },
-                      { id: 'users', label: t('nav.users'), icon: Users },
                       { id: 'settings', label: t('nav.settings'), icon: Settings },
                     ]
                   : []),
@@ -2115,8 +2085,8 @@ export default function App() {
           />
         )}
 
-        {/* ---------------- PARAMETRES CONTENT ---------------- */}
-        {activeTab === 'settings' && (
+        {/* ---------------- PARAMÈTRES (AVEC ONGLETS SERVICES, LIBRARIES, STORAGE, CACHE, USERS, JOBS, LOGS) ---------------- */}
+        {['settings', 'jobs', 'logs', 'users'].includes(activeTab) && (
           <SettingsView
             settings={settings}
             setSettings={setSettings}
@@ -2130,17 +2100,14 @@ export default function App() {
             scanState={scanState}
             isStartingScan={isStartingScan}
             handleStartScan={handleStartScan}
-          />
-        )}
-
-        {/* ---------------- TÂCHES DE MAINTENANCE CONTENT ---------------- */}
-        {activeTab === 'jobs' && <JobsView />}
-
-        {/* ---------------- JOURNAL DE LOGS CONTENT ---------------- */}
-        {activeTab === 'logs' && <LogsView logs={logs} onRefresh={fetchLogs} />}
-
-        {/* ---------------- GESTION DES UTILISATEURS CONTENT ---------------- */}
-        {activeTab === 'users' && (
+            initialSubTab={
+              activeTab === 'jobs' ? 'jobs' : activeTab === 'logs' ? 'logs' : activeTab === 'users' ? 'users' : 'services'
+            }
+            usersCount={users.length}
+            logsCount={logs.length}
+            jobsContent={<JobsView />}
+            logsContent={<LogsView logs={logs} onRefresh={fetchLogs} />}
+            usersContent={
           <div className="space-y-6 text-left">
             
             {/* Header info card */}
@@ -2361,6 +2328,8 @@ export default function App() {
               </div>
             </div>
           </div>
+            }
+          />
         )}
             </>
           )}
