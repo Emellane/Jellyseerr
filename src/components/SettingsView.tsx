@@ -76,7 +76,8 @@ export function SettingsView({
   isStartingScan,
   handleStartScan,
 }: SettingsViewProps) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
+  const isEn = lang === 'en';
   const [subTab, setSubTab] = useState<SettingsTab>('services');
   const [libSearch, setLibSearch] = useState('');
   const [libFilter, setLibFilter] = useState<LibraryFilter>('all');
@@ -141,7 +142,7 @@ export function SettingsView({
     if (st === 'error') {
       return (
         <span className="inline-flex items-center gap-1 text-[10px] font-mono font-bold text-rose-400">
-          <AlertCircle size={11} /> Échec
+          <AlertCircle size={11} /> {isEn ? 'Failed' : 'Échec'}
         </span>
       );
     }
@@ -155,13 +156,15 @@ export function SettingsView({
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="space-y-1">
             <div className="flex items-center gap-2.5 flex-wrap">
-              <h1 className="text-xl font-bold text-white tracking-tight">Paramètres</h1>
+              <h1 className="text-xl font-bold text-white tracking-tight">{t('settings.title')}</h1>
               <span className="px-2 py-0.5 rounded-md bg-[#09090b] border border-zinc-800 text-[10px] font-mono font-bold text-zinc-400 uppercase tracking-wider">
-                SYSTÈME · CONFIGURATION
+                {isEn ? 'SYSTEM · CONFIGURATION' : 'SYSTÈME · CONFIGURATION'}
               </span>
             </div>
             <p className="text-xs text-zinc-400 max-w-2xl">
-              Configurez vos serveurs Jellyfin, Radarr, Sonarr et TMDB, gérez vos bibliothèques indexées, votre stockage et le cache applicatif.
+              {isEn
+                ? 'Configure Jellyfin, Radarr, Sonarr, qBittorrent, and TMDB servers, manage indexed libraries, storage, and application cache.'
+                : 'Configurez vos serveurs Jellyfin, Radarr, Sonarr, qBittorrent et TMDB, gérez vos bibliothèques indexées, votre stockage et le cache applicatif.'}
             </p>
           </div>
 
@@ -173,7 +176,7 @@ export function SettingsView({
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#09090b] hover:bg-zinc-900 border border-zinc-800 hover:border-zinc-600 text-zinc-200 font-semibold text-xs transition-colors cursor-pointer"
               >
                 <Wifi size={13} />
-                <span>Tout tester</span>
+                <span>{isEn ? 'Test All' : 'Tout tester'}</span>
               </button>
               <button
                 type="submit"
@@ -181,7 +184,7 @@ export function SettingsView({
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-white hover:bg-zinc-200 text-zinc-950 font-bold text-xs transition-colors cursor-pointer"
               >
                 <Save size={13} />
-                <span>Enregistrer</span>
+                <span>{t('common.save')}</span>
               </button>
             </div>
           )}
@@ -195,7 +198,7 @@ export function SettingsView({
               <div className="flex items-center gap-2 mt-1">
                 <span className={`w-2 h-2 rounded-full ${settings.jellyfinEnabled ? 'bg-emerald-400' : 'bg-zinc-600'}`} />
                 <span className="text-sm font-bold text-white">
-                  {settings.jellyfinEnabled ? 'Activé' : 'Désactivé'}
+                  {settings.jellyfinEnabled ? (isEn ? 'Enabled' : 'Activé') : (isEn ? 'Disabled' : 'Désactivé')}
                 </span>
               </div>
             </div>
@@ -206,11 +209,11 @@ export function SettingsView({
 
           <div className="bg-[#09090b] border border-zinc-800/90 rounded-xl px-4 py-3 flex items-center justify-between">
             <div>
-              <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-500">Radarr (Films)</p>
+              <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-500">{isEn ? 'Radarr (Movies)' : 'Radarr (Films)'}</p>
               <div className="flex items-center gap-2 mt-1">
                 <span className={`w-2 h-2 rounded-full ${settings.radarrEnabled ? 'bg-emerald-400' : 'bg-zinc-600'}`} />
                 <span className="text-sm font-bold text-white">
-                  {settings.radarrEnabled ? 'Activé' : 'Désactivé'}
+                  {settings.radarrEnabled ? (isEn ? 'Enabled' : 'Activé') : (isEn ? 'Disabled' : 'Désactivé')}
                 </span>
               </div>
             </div>
@@ -221,11 +224,11 @@ export function SettingsView({
 
           <div className="bg-[#09090b] border border-zinc-800/90 rounded-xl px-4 py-3 flex items-center justify-between">
             <div>
-              <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-500">Sonarr (Séries)</p>
+              <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-500">{isEn ? 'Sonarr (Series)' : 'Sonarr (Séries)'}</p>
               <div className="flex items-center gap-2 mt-1">
                 <span className={`w-2 h-2 rounded-full ${settings.sonarrEnabled ? 'bg-emerald-400' : 'bg-zinc-600'}`} />
                 <span className="text-sm font-bold text-white">
-                  {settings.sonarrEnabled ? 'Activé' : 'Désactivé'}
+                  {settings.sonarrEnabled ? (isEn ? 'Enabled' : 'Activé') : (isEn ? 'Disabled' : 'Désactivé')}
                 </span>
               </div>
             </div>
@@ -236,7 +239,7 @@ export function SettingsView({
 
           <div className="bg-[#09090b] border border-zinc-800/90 rounded-xl px-4 py-3 flex items-center justify-between">
             <div>
-              <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-500">Bibliothèques</p>
+              <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-500">{isEn ? 'Libraries' : 'Bibliothèques'}</p>
               <p className="text-sm font-bold text-white font-mono mt-1">
                 {enabledLibsCount} <span className="text-zinc-500 font-normal">/ {jellyfinLibraries.length}</span>
               </p>
@@ -298,17 +301,19 @@ export function SettingsView({
           {/* Auto-Approve Rules */}
           <div className="bg-[#111113] border border-zinc-800 rounded-2xl p-5 space-y-4">
             <div className="space-y-0.5">
-              <h2 className="text-sm font-bold text-white">Règles d'auto-approbation</h2>
+              <h2 className="text-sm font-bold text-white">{isEn ? 'Auto-Approval Rules' : "Règles d'auto-approbation"}</h2>
               <p className="text-xs text-zinc-400">
-                Envoyez automatiquement les nouvelles demandes vers Radarr et Sonarr sans validation manuelle.
+                {isEn
+                  ? 'Automatically send new requests to Radarr and Sonarr without manual approval.'
+                  : 'Envoyez automatiquement les nouvelles demandes vers Radarr et Sonarr sans validation manuelle.'}
               </p>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <div className="bg-[#09090b] border border-zinc-800 rounded-xl p-4 flex items-center justify-between gap-4">
                 <div className="space-y-0.5">
-                  <p className="text-xs font-bold text-white">Auto-approbation Films (Radarr)</p>
-                  <p className="text-[11px] text-zinc-500">Approuver directement les demandes de films</p>
+                  <p className="text-xs font-bold text-white">{isEn ? 'Auto-Approve Movies (Radarr)' : 'Auto-approbation Films (Radarr)'}</p>
+                  <p className="text-[11px] text-zinc-500">{isEn ? 'Directly approve movie requests' : 'Approuver directement les demandes de films'}</p>
                 </div>
                 <label className="relative inline-flex items-center cursor-pointer shrink-0">
                   <input
@@ -323,8 +328,8 @@ export function SettingsView({
 
               <div className="bg-[#09090b] border border-zinc-800 rounded-xl p-4 flex items-center justify-between gap-4">
                 <div className="space-y-0.5">
-                  <p className="text-xs font-bold text-white">Auto-approbation Séries (Sonarr)</p>
-                  <p className="text-[11px] text-zinc-500">Approuver directement les demandes de séries TV</p>
+                  <p className="text-xs font-bold text-white">{isEn ? 'Auto-Approve Series (Sonarr)' : 'Auto-approbation Séries (Sonarr)'}</p>
+                  <p className="text-[11px] text-zinc-500">{isEn ? 'Directly approve TV series requests' : 'Approuver directement les demandes de séries TV'}</p>
                 </div>
                 <label className="relative inline-flex items-center cursor-pointer shrink-0">
                   <input
@@ -353,7 +358,7 @@ export function SettingsView({
                       <h3 className="text-xs font-bold text-white uppercase tracking-wider font-mono flex items-center gap-2">
                         Radarr {renderTestBadge('Radarr')}
                       </h3>
-                      <p className="text-[10px] text-zinc-500">Gestionnaire de films</p>
+                      <p className="text-[10px] text-zinc-500">{isEn ? 'Movie manager' : 'Gestionnaire de films'}</p>
                     </div>
                   </div>
                   <label className="relative inline-flex items-center cursor-pointer">
@@ -369,7 +374,7 @@ export function SettingsView({
 
                 <div className="space-y-3">
                   <div className="space-y-1">
-                    <label className="text-[10px] uppercase font-bold text-zinc-500 font-mono">URL du serveur</label>
+                    <label className="text-[10px] uppercase font-bold text-zinc-500 font-mono">{isEn ? 'Server URL' : 'URL du serveur'}</label>
                     <input
                       type="text"
                       value={settings.radarrUrl}
@@ -380,7 +385,7 @@ export function SettingsView({
                     />
                   </div>
                   <div className="space-y-1">
-                    <label className="text-[10px] uppercase font-bold text-zinc-500 font-mono">Clé d'API</label>
+                    <label className="text-[10px] uppercase font-bold text-zinc-500 font-mono">{isEn ? 'API Key' : "Clé d'API"}</label>
                     <div className="relative">
                       <input
                         type={showKeys.radarr ? 'text' : 'password'}
@@ -410,7 +415,7 @@ export function SettingsView({
                 className="w-full py-2 text-xs font-semibold rounded-lg bg-[#09090b] hover:bg-zinc-900 border border-zinc-800 hover:border-zinc-600 text-zinc-200 transition-colors cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-40"
               >
                 {testStatus.Radarr === 'testing' ? <Loader2 className="animate-spin" size={13} /> : <Wifi size={13} />}
-                <span>{testStatus.Radarr === 'testing' ? 'Test en cours...' : 'Tester la connexion'}</span>
+                <span>{testStatus.Radarr === 'testing' ? t('settings.testing') : t('settings.testConnection')}</span>
               </button>
             </div>
 
@@ -426,7 +431,7 @@ export function SettingsView({
                       <h3 className="text-xs font-bold text-white uppercase tracking-wider font-mono flex items-center gap-2">
                         Sonarr {renderTestBadge('Sonarr')}
                       </h3>
-                      <p className="text-[10px] text-zinc-500">Gestionnaire de séries TV</p>
+                      <p className="text-[10px] text-zinc-500">{isEn ? 'TV series manager' : 'Gestionnaire de séries TV'}</p>
                     </div>
                   </div>
                   <label className="relative inline-flex items-center cursor-pointer">
@@ -442,7 +447,7 @@ export function SettingsView({
 
                 <div className="space-y-3">
                   <div className="space-y-1">
-                    <label className="text-[10px] uppercase font-bold text-zinc-500 font-mono">URL du serveur</label>
+                    <label className="text-[10px] uppercase font-bold text-zinc-500 font-mono">{isEn ? 'Server URL' : 'URL du serveur'}</label>
                     <input
                       type="text"
                       value={settings.sonarrUrl}
@@ -453,7 +458,7 @@ export function SettingsView({
                     />
                   </div>
                   <div className="space-y-1">
-                    <label className="text-[10px] uppercase font-bold text-zinc-500 font-mono">Clé d'API</label>
+                    <label className="text-[10px] uppercase font-bold text-zinc-500 font-mono">{isEn ? 'API Key' : "Clé d'API"}</label>
                     <div className="relative">
                       <input
                         type={showKeys.sonarr ? 'text' : 'password'}
@@ -483,7 +488,7 @@ export function SettingsView({
                 className="w-full py-2 text-xs font-semibold rounded-lg bg-[#09090b] hover:bg-zinc-900 border border-zinc-800 hover:border-zinc-600 text-zinc-200 transition-colors cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-40"
               >
                 {testStatus.Sonarr === 'testing' ? <Loader2 className="animate-spin" size={13} /> : <Wifi size={13} />}
-                <span>{testStatus.Sonarr === 'testing' ? 'Test en cours...' : 'Tester la connexion'}</span>
+                <span>{testStatus.Sonarr === 'testing' ? t('settings.testing') : t('settings.testConnection')}</span>
               </button>
             </div>
 
@@ -499,7 +504,7 @@ export function SettingsView({
                       <h3 className="text-xs font-bold text-white uppercase tracking-wider font-mono flex items-center gap-2">
                         Jellyfin {renderTestBadge('Jellyfin')}
                       </h3>
-                      <p className="text-[10px] text-zinc-500">Serveur média & utilisateurs</p>
+                      <p className="text-[10px] text-zinc-500">{isEn ? 'Media server & users' : 'Serveur média & utilisateurs'}</p>
                     </div>
                   </div>
                   <label className="relative inline-flex items-center cursor-pointer">
@@ -515,7 +520,7 @@ export function SettingsView({
 
                 <div className="space-y-3">
                   <div className="space-y-1">
-                    <label className="text-[10px] uppercase font-bold text-zinc-500 font-mono">Adresse serveur</label>
+                    <label className="text-[10px] uppercase font-bold text-zinc-500 font-mono">{isEn ? 'Server Address' : 'Adresse serveur'}</label>
                     <input
                       type="text"
                       value={settings.jellyfinUrl}
@@ -526,7 +531,7 @@ export function SettingsView({
                     />
                   </div>
                   <div className="space-y-1">
-                    <label className="text-[10px] uppercase font-bold text-zinc-500 font-mono">Clé d'API / Jeton</label>
+                    <label className="text-[10px] uppercase font-bold text-zinc-500 font-mono">{isEn ? 'API Key / Token' : "Clé d'API / Jeton"}</label>
                     <div className="relative">
                       <input
                         type={showKeys.jellyfin ? 'text' : 'password'}
@@ -556,7 +561,7 @@ export function SettingsView({
                 className="w-full py-2 text-xs font-semibold rounded-lg bg-[#09090b] hover:bg-zinc-900 border border-zinc-800 hover:border-zinc-600 text-zinc-200 transition-colors cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-40"
               >
                 {testStatus.Jellyfin === 'testing' ? <Loader2 className="animate-spin" size={13} /> : <Wifi size={13} />}
-                <span>{testStatus.Jellyfin === 'testing' ? 'Test en cours...' : 'Tester la connexion'}</span>
+                <span>{testStatus.Jellyfin === 'testing' ? t('settings.testing') : t('settings.testConnection')}</span>
               </button>
             </div>
           </div>
@@ -572,7 +577,11 @@ export function SettingsView({
                   <h3 className="text-xs font-bold text-white uppercase tracking-wider font-mono flex items-center gap-2">
                     qBittorrent {renderTestBadge('qBittorrent')}
                   </h3>
-                  <p className="text-[10px] text-zinc-500">Suivi temps réel (vitesses, sources, pause/reprise, détection stagnant)</p>
+                  <p className="text-[10px] text-zinc-500">
+                    {isEn
+                      ? 'Real-time tracking (speeds, seeds/peers, pause/resume, stalled detection)'
+                      : 'Suivi temps réel (vitesses, sources, pause/reprise, détection stagnant)'}
+                  </p>
                 </div>
               </div>
               <label className="relative inline-flex items-center cursor-pointer">
@@ -588,7 +597,7 @@ export function SettingsView({
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               <div className="space-y-1">
-                <label className="text-[10px] uppercase font-bold text-zinc-500 font-mono">URL WebUI</label>
+                <label className="text-[10px] uppercase font-bold text-zinc-500 font-mono">{isEn ? 'WebUI URL' : 'URL WebUI'}</label>
                 <input
                   type="text"
                   value={settings.qbittorrentUrl || ''}
@@ -599,25 +608,25 @@ export function SettingsView({
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-[10px] uppercase font-bold text-zinc-500 font-mono">Nom d'utilisateur</label>
+                <label className="text-[10px] uppercase font-bold text-zinc-500 font-mono">{t('login.usernameLabel')}</label>
                 <input
                   type="text"
                   value={settings.qbittorrentUsername || ''}
                   onChange={(e) => setSettings({ ...settings, qbittorrentUsername: e.target.value })}
                   disabled={!settings.qbittorrentEnabled}
-                  placeholder="admin (optionnel si bypass local)"
+                  placeholder={isEn ? 'admin (optional if local bypass)' : 'admin (optionnel si bypass local)'}
                   className="w-full bg-[#09090b] border border-zinc-800 rounded-lg px-3 py-2 text-xs font-mono text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-zinc-500 disabled:opacity-40"
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-[10px] uppercase font-bold text-zinc-500 font-mono">Mot de passe</label>
+                <label className="text-[10px] uppercase font-bold text-zinc-500 font-mono">{t('login.passwordLabel')}</label>
                 <div className="relative">
                   <input
                     type={showKeys.qbit ? 'text' : 'password'}
                     value={settings.qbittorrentPassword || ''}
                     onChange={(e) => setSettings({ ...settings, qbittorrentPassword: e.target.value })}
                     disabled={!settings.qbittorrentEnabled}
-                    placeholder="Mot de passe WebUI"
+                    placeholder={isEn ? 'WebUI Password or API Key' : 'Mot de passe WebUI ou Clé API'}
                     className="w-full bg-[#09090b] border border-zinc-800 rounded-lg pl-3 pr-9 py-2 text-xs font-mono text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-zinc-500 disabled:opacity-40"
                   />
                   <button
@@ -633,7 +642,9 @@ export function SettingsView({
 
             <div className="flex items-center justify-between gap-3 flex-wrap">
               <p className="text-[11px] text-zinc-500">
-                Activez l'interface Web dans qBittorrent (Outils → Options → Interface Web). Pensez à enregistrer avant de tester.
+                {isEn
+                  ? 'Enable Web UI in qBittorrent (Tools → Options → Web UI). Remember to save before testing.'
+                  : "Activez l'interface Web dans qBittorrent (Outils → Options → Interface Web). Pensez à enregistrer avant de tester."}
               </p>
               <button
                 type="button"
@@ -643,7 +654,7 @@ export function SettingsView({
                 className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#09090b] hover:bg-zinc-900 border border-zinc-800 hover:border-zinc-600 text-zinc-200 transition-colors cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-40"
               >
                 {testStatus.qBittorrent === 'testing' ? <Loader2 className="animate-spin" size={13} /> : <Wifi size={13} />}
-                <span>{testStatus.qBittorrent === 'testing' ? 'Test en cours...' : 'Tester qBittorrent'}</span>
+                <span>{testStatus.qBittorrent === 'testing' ? t('settings.testing') : t('settings.testQbit')}</span>
               </button>
             </div>
           </div>
@@ -659,19 +670,21 @@ export function SettingsView({
                   TMDB (The Movie Database)
                 </h3>
                 <p className="text-[11px] text-zinc-400">
-                  Clé d'API v3 personnelle optionnelle pour contourner les limites de requêtes de la clé intégrée.
+                  {isEn
+                    ? 'Optional personal v3 API key to bypass rate limits of the built-in key.'
+                    : "Clé d'API v3 personnelle optionnelle pour contourner les limites de requêtes de la clé intégrée."}
                 </p>
               </div>
             </div>
 
             <div className="max-w-md space-y-1 pt-1">
-              <label className="text-[10px] uppercase font-bold text-zinc-500 font-mono">Clé d'API TMDB v3</label>
+              <label className="text-[10px] uppercase font-bold text-zinc-500 font-mono">{isEn ? 'TMDB v3 API Key' : "Clé d'API TMDB v3"}</label>
               <div className="relative">
                 <input
                   type={showKeys.tmdb ? 'text' : 'password'}
                   value={settings.tmdbApiKey || ''}
                   onChange={(e) => setSettings({ ...settings, tmdbApiKey: e.target.value })}
-                  placeholder="Clé par défaut active"
+                  placeholder={isEn ? 'Built-in default key active' : 'Clé par défaut active'}
                   className="w-full bg-[#09090b] border border-zinc-800 rounded-lg pl-3 pr-9 py-2 text-xs font-mono text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-zinc-500"
                 />
                 <button
