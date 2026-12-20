@@ -4623,7 +4623,8 @@ app.get("/api/media/similar", async (req, res) => {
 
     // Cross reference ALL items with Jellyfin library, Radarr/Sonarr & DB requests!
     const validatedResults = await crossReferenceWithJellyfinAndRequests(rawItems, db.settings, db);
-    const resultResponse = { page: pageNum, total_pages: totalPages, results: validatedResults };
+    const cappedTotalPages = validatedResults.length < 15 ? pageNum : Math.min(totalPages || 1, 10);
+    const resultResponse = { page: pageNum, total_pages: cappedTotalPages, results: validatedResults };
 
     setCachedTMDB(cacheKey, resultResponse, 1800000);
     res.json(resultResponse);
@@ -5254,17 +5255,40 @@ async function syncRequestsWithAgents(db: any): Promise<boolean> {
   return modified;
 }
 
-// Get Request list
-app.get("/api/requests", async (req, res) => {
+// Background non-blocking requests sync (prevents /api/requests from blocking Discover initial render)
+let lastRequestsBgSyncAt = 0;
+let requestsBgSyncInFlight = false;
+
+function triggerBackgroundRequestsSync() {
+  if (requestsBgSyncInFlight) return;
+  if (Date.now() - lastRequestsBgSyncAt < 15_000) return;
+  requestsBgSyncInFlight = true;
+  lastRequestsBgSyncAt = Date.now();
   const db = getDB();
-  const modified = await syncRequestsWithAgents(db);
-  if (modified) {
-    saveDB(db);
-  }
+  syncRequestsWithAgents(db)
+    .then((modified) => {
+      if (modified) saveDB(db);
+    })
+    .catch((err) => console.warn("Background requests sync error:", err))
+    .finally(() => {
+      requestsBgSyncInFlight = false;
+    });
+}
+
+// Get Request list (instant response — syncs Radarr/Sonarr/Jellyfin in background)
+app.get("/api/requests", async (_req, res) => {
+  const db = getDB();
+  triggerBackgroundRequestsSync();
 
   const reqLang = getRequestLang();
+  if (reqLang !== "en") {
+    return res.json({ requests: db.requests });
+  }
+
+  // In EN mode, localize top 20 recent requests (Discover carousel + first page) using cached TMDB data
   const requestsOut = await Promise.all(
-    db.requests.map(async (r: MediaRequest) => {
+    db.requests.map(async (r: MediaRequest, idx: number) => {
+      if (idx >= 20) return r;
       const cleanId = String((r as any).tmdbId || r.mediaId || "").replace(/^(movie_|tv_|jellyfin_|radarr_|sonarr_)/, "");
       if (!/^\d+$/.test(cleanId)) return r;
       try {
@@ -5284,7 +5308,7 @@ app.get("/api/requests", async (req, res) => {
     })
   );
 
-  res.json({ requests: reqLang ? requestsOut : db.requests });
+  return res.json({ requests: requestsOut });
 });
 
 // Force immediate availability sync across Jellyfin SQLite + Radarr + Sonarr
