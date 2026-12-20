@@ -202,8 +202,8 @@ export function SettingsView({
           )}
         </div>
 
-        {/* 4-Column Status KPI Strip */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        {/* 5-Column Status KPI Strip */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
           <div className="bg-[#09090b] border border-zinc-800/90 rounded-xl px-4 py-3 flex items-center justify-between">
             <div>
               <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-500">Jellyfin</p>
@@ -246,6 +246,21 @@ export function SettingsView({
             </div>
             <div className="w-9 h-9 rounded-lg bg-[#111113] border border-zinc-800 flex items-center justify-center text-zinc-400">
               <Tv size={16} />
+            </div>
+          </div>
+
+          <div className="bg-[#09090b] border border-zinc-800/90 rounded-xl px-4 py-3 flex items-center justify-between">
+            <div>
+              <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-500">qBittorrent</p>
+              <div className="flex items-center gap-2 mt-1">
+                <span className={`w-2 h-2 rounded-full ${settings.qbittorrentEnabled ? 'bg-emerald-400' : 'bg-zinc-600'}`} />
+                <span className="text-sm font-bold text-white">
+                  {settings.qbittorrentEnabled ? t('common.enabled') : t('common.disabled')}
+                </span>
+              </div>
+            </div>
+            <div className="w-9 h-9 rounded-lg bg-[#111113] border border-zinc-800 flex items-center justify-center text-zinc-400">
+              <Download size={16} />
             </div>
           </div>
 
