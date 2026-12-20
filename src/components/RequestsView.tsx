@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Layers,
   Clock,
@@ -19,11 +19,14 @@ import {
   ChevronDown,
   ChevronUp,
   Folder,
-  AlertTriangle
+  AlertTriangle,
+  ArrowUpDown,
+  RotateCcw
 } from 'lucide-react';
 import { MediaItem, MediaRequest, DashboardStats, User as UserType } from '../types';
 import { DiskSpaceStatsCard } from './DiskSpaceStatsCard';
 import { useI18n } from '../i18n';
+import { getTmdbPosterSrc } from '../utils/imagePerf';
 
 interface RequestsViewProps {
   requests: MediaRequest[];
@@ -39,6 +42,22 @@ interface RequestsViewProps {
   onNavigateToDownloads?: () => void;
 }
 
+type StatusFilter = 'all' | 'pending' | 'approved' | 'downloading' | 'error' | 'available' | 'declined';
+type SortMode = 'newest' | 'oldest' | 'title' | 'status';
+
+const STATUS_SORT_WEIGHT: Record<string, number> = {
+  error: 0,
+  pending: 1,
+  downloading: 2,
+  approved: 3,
+  requested: 3,
+  partially_available: 4,
+  available: 5,
+  declined: 6,
+};
+
+const PAGE_SIZE = 20;
+
 export const RequestsView: React.FC<RequestsViewProps> = ({
   requests,
   stats,
@@ -52,11 +71,32 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
   onSelectMedia,
   onNavigateToDownloads
 }) => {
-  const { t, locale } = useI18n();
-  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'approved' | 'downloading' | 'error' | 'available' | 'declined'>('all');
+  const { t, lang, locale } = useI18n();
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [typeFilter, setTypeFilter] = useState<'all' | 'movie' | 'tv'>('all');
+  const [mineOnly, setMineOnly] = useState(false);
+  const [sortMode, setSortMode] = useState<SortMode>('newest');
   const [searchQuery, setSearchQuery] = useState('');
   const [showDiskSpace, setShowDiskSpace] = useState(false);
+  const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  const isAdmin = Boolean(
+    currentUser && (currentUser.role === 'admin' || currentUser.permissions?.canManageSettings)
+  );
+  const canApprove = Boolean(isAdmin || currentUser?.permissions?.canApprove);
+
+  // Auto-clear delete confirmation after 3.5s
+  useEffect(() => {
+    if (!confirmDeleteId) return;
+    const timer = setTimeout(() => setConfirmDeleteId(null), 3500);
+    return () => clearTimeout(timer);
+  }, [confirmDeleteId]);
+
+  // Reset visible pagination when filters change
+  useEffect(() => {
+    setVisibleLimit(PAGE_SIZE);
+  }, [statusFilter, typeFilter, mineOnly, sortMode, searchQuery]);
 
   const counts = useMemo(() => ({
     all: requests.length,
@@ -68,8 +108,34 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
     declined: requests.filter(r => r.status === 'declined').length,
   }), [requests]);
 
+  const getRequesterName = (req: MediaRequest) => {
+    if (typeof req.requestedBy === 'object' && req.requestedBy) {
+      const rb = req.requestedBy as any;
+      return rb.userName || rb.username || (rb.email ? String(rb.email).split('@')[0] : 'Admin');
+    }
+    return typeof req.requestedBy === 'string' ? (req.requestedBy.split('@')[0] || req.requestedBy) : 'Admin';
+  };
+
+  const isMyRequest = (req: MediaRequest) => {
+    if (!currentUser) return false;
+    const me = [currentUser.id, currentUser.username, currentUser.email]
+      .filter(Boolean)
+      .map((v) => String(v).toLowerCase());
+    if (typeof req.requestedBy === 'object' && req.requestedBy) {
+      const rb = req.requestedBy as any;
+      const candidates = [rb.userId, rb.userName, rb.username, rb.email]
+        .filter(Boolean)
+        .map((v) => String(v).toLowerCase());
+      return candidates.some((c) => me.includes(c));
+    }
+    if (typeof req.requestedBy === 'string') {
+      return me.includes(req.requestedBy.toLowerCase());
+    }
+    return false;
+  };
+
   const filteredRequests = useMemo(() => {
-    return requests.filter((req) => {
+    const list = requests.filter((req) => {
       if (statusFilter !== 'all') {
         if (statusFilter === 'available') {
           if (req.status !== 'available' && req.status !== 'partially_available') return false;
@@ -80,18 +146,74 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
         }
       }
       if (typeFilter !== 'all' && req.type !== typeFilter) return false;
+      if (mineOnly && !isMyRequest(req)) return false;
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
-        const reqUserStr = typeof req.requestedBy === 'object'
-          ? (req.requestedBy?.userName || req.requestedBy?.username || req.requestedBy?.email || 'Admin')
-          : (typeof req.requestedBy === 'string' ? req.requestedBy : 'Admin');
+        const reqUserStr = getRequesterName(req);
         const matchTitle = (req.title || '').toLowerCase().includes(q);
         const matchUser = reqUserStr.toLowerCase().includes(q);
         if (!matchTitle && !matchUser) return false;
       }
       return true;
     });
-  }, [requests, statusFilter, typeFilter, searchQuery]);
+
+    return list.slice().sort((a, b) => {
+      if (sortMode === 'oldest') {
+        return new Date(a.requestedAt || 0).getTime() - new Date(b.requestedAt || 0).getTime();
+      }
+      if (sortMode === 'title') {
+        return (a.title || '').localeCompare(b.title || '', locale);
+      }
+      if (sortMode === 'status') {
+        const diff = (STATUS_SORT_WEIGHT[a.status] ?? 9) - (STATUS_SORT_WEIGHT[b.status] ?? 9);
+        if (diff !== 0) return diff;
+      }
+      return new Date(b.requestedAt || 0).getTime() - new Date(a.requestedAt || 0).getTime();
+    });
+  }, [requests, statusFilter, typeFilter, mineOnly, sortMode, searchQuery, locale, currentUser]);
+
+  const visibleRequests = filteredRequests.slice(0, visibleLimit);
+  const hasActiveFilters = statusFilter !== 'all' || typeFilter !== 'all' || mineOnly || searchQuery.trim().length > 0;
+
+  const resetFilters = () => {
+    setStatusFilter('all');
+    setTypeFilter('all');
+    setMineOnly(false);
+    setSearchQuery('');
+  };
+
+  const formatRelativeTime = (isoDate?: string) => {
+    if (!isoDate) return '';
+    const date = new Date(isoDate);
+    if (isNaN(date.getTime())) return '';
+    const diffSec = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000));
+    if (diffSec < 60) return lang === 'en' ? 'Just now' : "À l'instant";
+    const diffMin = Math.floor(diffSec / 60);
+    if (diffMin < 60) return lang === 'en' ? `${diffMin}m ago` : `il y a ${diffMin} min`;
+    const diffHr = Math.floor(diffMin / 60);
+    if (diffHr < 24) return lang === 'en' ? `${diffHr}h ago` : `il y a ${diffHr} h`;
+    const diffDays = Math.floor(diffHr / 24);
+    if (diffDays === 1) return lang === 'en' ? 'Yesterday' : 'Hier';
+    if (diffDays < 30) return lang === 'en' ? `${diffDays}d ago` : `il y a ${diffDays} j`;
+    return date.toLocaleDateString(locale);
+  };
+
+  const getStatusAccentBorder = (status: string) => {
+    switch (status) {
+      case 'available':
+      case 'partially_available':
+        return 'border-l-emerald-500';
+      case 'downloading':
+        return 'border-l-blue-500';
+      case 'pending':
+      case 'error':
+        return 'border-l-amber-500';
+      case 'declined':
+        return 'border-l-rose-500';
+      default:
+        return 'border-l-zinc-500';
+    }
+  };
 
   const renderStatusBadge = (status: string, progress?: number) => {
     switch (status) {
@@ -156,11 +278,11 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
 
   return (
     <div className="space-y-5 text-left">
-      {/* Unified Header, KPIs & Filter Toolbar Panel */}
+      {/* Unified Header, Interactive KPIs & Filter Toolbar Panel */}
       <div className="bg-[#111113] border border-zinc-800 rounded-2xl p-5 space-y-5 shadow-xl">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div className="space-y-1">
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2.5 flex-wrap">
               <h2 className="text-lg sm:text-xl font-extrabold text-white tracking-tight">
                 {t('requests.title')}
               </h2>
@@ -207,58 +329,73 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
                 <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-emerald-500"></span>
               </span>
-              <span>SYNC 4S</span>
+              <span>{t('requests.autoSync')}</span>
             </div>
           </div>
         </div>
 
-        {/* 4-Column Compact KPI Strip */}
+        {/* 4-Column Interactive KPI Strip (click to filter) */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
-          <div className="bg-[#09090b] border border-zinc-800/90 p-3.5 rounded-xl flex items-center justify-between">
-            <div>
-              <p className="text-[10px] text-zinc-500 font-mono font-bold uppercase tracking-wider">{t('requests.total')}</p>
-              <p className="text-xl font-bold text-white font-mono mt-0.5">{stats.totalRequests}</p>
-            </div>
-            <div className="h-8 w-8 rounded-lg bg-[#111113] border border-zinc-800 text-zinc-300 flex items-center justify-center">
-              <Layers size={15} />
-            </div>
-          </div>
-
-          <div className="bg-[#09090b] border border-zinc-800/90 p-3.5 rounded-xl flex items-center justify-between">
-            <div>
-              <p className="text-[10px] text-zinc-500 font-mono font-bold uppercase tracking-wider">{t('requests.pending')}</p>
-              <p className="text-xl font-bold text-amber-400 font-mono mt-0.5">{stats.pendingRequests}</p>
-            </div>
-            <div className="h-8 w-8 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-400 flex items-center justify-center">
-              <Clock size={15} />
-            </div>
-          </div>
-
-          <div className="bg-[#09090b] border border-zinc-800/90 p-3.5 rounded-xl flex items-center justify-between">
-            <div>
-              <p className="text-[10px] text-zinc-500 font-mono font-bold uppercase tracking-wider">{t('requests.approvedInProgress')}</p>
-              <p className="text-xl font-bold text-white font-mono mt-0.5">
-                {counts.approved + counts.downloading}
-              </p>
-            </div>
-            <div className="h-8 w-8 rounded-lg bg-[#111113] border border-zinc-800 text-zinc-300 flex items-center justify-center">
-              <Database size={15} />
-            </div>
-          </div>
-
-          <div className="bg-[#09090b] border border-zinc-800/90 p-3.5 rounded-xl flex items-center justify-between">
-            <div>
-              <p className="text-[10px] text-zinc-500 font-mono font-bold uppercase tracking-wider">{t('requests.importedAvailable')}</p>
-              <p className="text-xl font-bold text-emerald-400 font-mono mt-0.5">{counts.available}</p>
-            </div>
-            <div className="h-8 w-8 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center">
-              <CheckCircle size={15} />
-            </div>
-          </div>
+          {[
+            {
+              key: 'all' as StatusFilter,
+              label: t('requests.total'),
+              value: stats.totalRequests || counts.all,
+              valueColor: 'text-white',
+              iconBg: 'bg-[#111113] border-zinc-800 text-zinc-300',
+              Icon: Layers,
+            },
+            {
+              key: 'pending' as StatusFilter,
+              label: t('requests.pending'),
+              value: stats.pendingRequests ?? counts.pending,
+              valueColor: 'text-amber-400',
+              iconBg: 'bg-amber-500/10 border-amber-500/20 text-amber-400',
+              Icon: Clock,
+            },
+            {
+              key: 'approved' as StatusFilter,
+              label: t('requests.approvedInProgress'),
+              value: counts.approved + counts.downloading,
+              valueColor: 'text-white',
+              iconBg: 'bg-[#111113] border-zinc-800 text-zinc-300',
+              Icon: Database,
+            },
+            {
+              key: 'available' as StatusFilter,
+              label: t('requests.importedAvailable'),
+              value: counts.available,
+              valueColor: 'text-emerald-400',
+              iconBg: 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400',
+              Icon: CheckCircle,
+            },
+          ].map(({ key, label, value, valueColor, iconBg, Icon }) => {
+            const active = statusFilter === key && key !== 'all';
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setStatusFilter(statusFilter === key ? 'all' : key)}
+                className={`text-left bg-[#09090b] border p-3.5 rounded-xl flex items-center justify-between transition-all cursor-pointer ${
+                  active
+                    ? 'border-zinc-500 ring-1 ring-zinc-500/40 bg-zinc-900/50'
+                    : 'border-zinc-800/90 hover:border-zinc-700'
+                }`}
+              >
+                <div>
+                  <p className="text-[10px] text-zinc-500 font-mono font-bold uppercase tracking-wider">{label}</p>
+                  <p className={`text-xl font-bold font-mono mt-0.5 ${valueColor}`}>{value}</p>
+                </div>
+                <div className={`h-8 w-8 rounded-lg border flex items-center justify-center shrink-0 ${iconBg}`}>
+                  <Icon size={15} />
+                </div>
+              </button>
+            );
+          })}
         </div>
 
-        {/* Filter & Search Toolbar */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pt-2 border-t border-zinc-800/80">
+        {/* Filter, Sort & Search Toolbar */}
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 pt-2 border-t border-zinc-800/80">
           <div className="flex flex-wrap items-center gap-1.5">
             {[
               { key: 'all', label: t('requests.filterAll'), count: counts.all },
@@ -271,7 +408,7 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
             ].map((tab) => (
               <button
                 key={tab.key}
-                onClick={() => setStatusFilter(tab.key as any)}
+                onClick={() => setStatusFilter(tab.key as StatusFilter)}
                 className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer border ${
                   statusFilter === tab.key
                     ? 'bg-white text-zinc-950 border-white'
@@ -310,25 +447,58 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
                 </button>
               );
             })}
-          </div>
 
-          <div className="relative w-full lg:w-64">
-            <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={t('requests.searchPlaceholder')}
-              className="w-full bg-[#09090b] border border-zinc-800 focus:border-zinc-500 rounded-lg pl-8 pr-7 py-1.5 text-xs text-zinc-100 focus:outline-none"
-            />
-            {searchQuery && (
+            {currentUser && (
               <button
-                onClick={() => setSearchQuery('')}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-white cursor-pointer"
+                type="button"
+                onClick={() => setMineOnly((prev) => !prev)}
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer border ${
+                  mineOnly
+                    ? 'bg-zinc-800 text-white border-zinc-500'
+                    : 'bg-[#09090b] text-zinc-400 hover:text-white border-zinc-800'
+                }`}
               >
-                <X size={12} />
+                <User size={12} />
+                <span>{t('requests.mineOnly')}</span>
               </button>
             )}
+          </div>
+
+          <div className="flex items-center gap-2 w-full xl:w-auto">
+            {/* Sort Select */}
+            <div className="relative shrink-0">
+              <ArrowUpDown size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none" />
+              <select
+                value={sortMode}
+                onChange={(e) => setSortMode(e.target.value as SortMode)}
+                className="bg-[#09090b] border border-zinc-800 hover:border-zinc-700 focus:border-zinc-500 rounded-lg pl-7 pr-6 py-1.5 text-xs text-zinc-200 focus:outline-none cursor-pointer"
+              >
+                <option value="newest">{t('requests.sortNewest')}</option>
+                <option value="oldest">{t('requests.sortOldest')}</option>
+                <option value="title">{t('requests.sortTitle')}</option>
+                <option value="status">{t('requests.sortStatus')}</option>
+              </select>
+            </div>
+
+            {/* Search Input */}
+            <div className="relative flex-1 xl:w-56">
+              <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={t('requests.searchPlaceholder')}
+                className="w-full bg-[#09090b] border border-zinc-800 focus:border-zinc-500 rounded-lg pl-8 pr-7 py-1.5 text-xs text-zinc-100 focus:outline-none"
+              />
+              {searchQuery && (
+                <button
+                  onClick={() => setSearchQuery('')}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-white cursor-pointer"
+                >
+                  <X size={12} />
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </div>
@@ -352,13 +522,26 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
                 : t('requests.emptyFilteredHint')}
             </p>
           </div>
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="mt-1 px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs font-semibold text-white inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <RotateCcw size={12} />
+              <span>{t('requests.resetFilters')}</span>
+            </button>
+          )}
         </div>
       ) : (
         <div className="space-y-2.5">
-          {filteredRequests.map((req) => {
-            const displayName = typeof req.requestedBy === 'object'
-              ? (req.requestedBy?.userName || req.requestedBy?.username || (req.requestedBy?.email ? req.requestedBy.email.split('@')[0] : 'Admin'))
-              : (typeof req.requestedBy === 'string' ? (req.requestedBy.split('@')[0] || req.requestedBy) : 'Admin');
+          {visibleRequests.map((req) => {
+            const displayName = getRequesterName(req);
+            const fullDateStr = req.requestedAt
+              ? `${new Date(req.requestedAt).toLocaleDateString(locale)} ${new Date(req.requestedAt).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}`
+              : '';
+            const relTime = formatRelativeTime(req.requestedAt);
+            const isConfirmingDelete = confirmDeleteId === req.id;
 
             const handleOpenDetails = () => {
               onSelectMedia({
@@ -366,11 +549,11 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
                 tmdbId: req.tmdbId,
                 title: req.title,
                 type: req.type,
-                overview: req.overview || 'Demande active',
+                overview: req.overview || '',
                 releaseDate: req.releaseDate || '',
                 rating: 8.0,
-                genres: [req.type === 'movie' ? 'Film' : 'Série'],
-                posterUrl: req.posterUrl || 'https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=600',
+                genres: [req.type === 'movie' ? t('common.movie') : t('common.series')],
+                posterUrl: req.posterUrl || 'https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=340&q=75&auto=format',
                 backdropUrl: req.posterUrl || '',
                 cast: [],
                 creator: '',
@@ -382,22 +565,24 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
             return (
               <div
                 key={req.id}
-                className="bg-[#111113] border border-zinc-800 hover:border-zinc-600 rounded-xl p-3.5 transition-all"
+                className={`bg-[#111113] border border-zinc-800 border-l-2 ${getStatusAccentBorder(req.status)} hover:border-zinc-600 rounded-xl p-3.5 transition-colors`}
               >
                 <div className="flex flex-col md:flex-row items-start md:items-center gap-3.5">
-                  {/* Compact Poster */}
+                  {/* Crisp Compact Poster (no hover scale blur) */}
                   <div
                     onClick={handleOpenDetails}
-                    className="w-12 h-18 sm:w-14 sm:h-20 rounded-lg overflow-hidden bg-zinc-900 border border-zinc-800 shrink-0 cursor-pointer hover:border-zinc-500 transition-all group relative"
+                    className="w-12 h-[72px] sm:w-14 sm:h-[84px] rounded-lg overflow-hidden skeleton-shimmer border border-zinc-800 shrink-0 cursor-pointer hover:border-zinc-500 transition-colors relative"
                     title={t('requests.viewDetailsTitle')}
                   >
                     {req.posterUrl ? (
                       <img
-                        src={req.posterUrl.replace('/t/p/w500/', '/t/p/w342/')}
+                        src={getTmdbPosterSrc(req.posterUrl, 'w185')}
                         alt={req.title}
+                        width={185}
+                        height={278}
                         loading="lazy"
                         decoding="async"
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                        className="w-full h-full object-cover"
                       />
                     ) : (
                       <div className="w-full h-full flex items-center justify-center text-zinc-600">
@@ -436,19 +621,23 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
                           )}
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono text-zinc-400">
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] font-mono text-zinc-400">
                           <span className="flex items-center gap-1">
                             <User size={11} className="text-zinc-500" />
                             <strong className="text-zinc-300">{displayName}</strong>
                           </span>
-                          <span className="text-zinc-600">·</span>
-                          <span>
-                            {new Date(req.requestedAt).toLocaleDateString(locale)} {new Date(req.requestedAt).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}
-                          </span>
+                          {relTime && (
+                            <>
+                              <span className="text-zinc-600">·</span>
+                              <span title={fullDateStr} className="text-zinc-400">
+                                {relTime}
+                              </span>
+                            </>
+                          )}
                           {req.rootFolder && req.rootFolder !== 'Inconnu' && (
                             <>
                               <span className="text-zinc-600 hidden sm:inline">·</span>
-                              <span className="hidden sm:flex items-center gap-1 text-zinc-500 truncate max-w-[220px]" title={req.rootFolder}>
+                              <span className="hidden sm:flex items-center gap-1 text-zinc-500 truncate max-w-[240px]" title={req.rootFolder}>
                                 <Folder size={10} />
                                 <span className="truncate">{req.rootFolder}</span>
                               </span>
@@ -457,11 +646,11 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
                         </div>
                       </div>
 
-                      {/* Right Status & Admin Actions */}
+                      {/* Right Status & Actions */}
                       <div className="flex items-center gap-2 shrink-0 flex-wrap">
                         {renderStatusBadge(req.status, req.progress)}
 
-                        {req.status === 'pending' && (
+                        {canApprove && req.status === 'pending' && (
                           <button
                             id={`approve-btn-${req.id}`}
                             onClick={() => onApprove(req.id)}
@@ -473,27 +662,55 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
                           </button>
                         )}
 
-                        <button
-                          id={`sync-btn-${req.id}`}
-                          onClick={() => onSync(req.id)}
-                          disabled={syncingId === req.id}
-                          className="px-2.5 py-1 rounded-md bg-[#09090b] hover:bg-zinc-900 border border-zinc-800 text-zinc-300 hover:text-white text-[11px] font-semibold flex items-center gap-1 transition-all cursor-pointer disabled:opacity-50"
-                          title={t('requests.syncTitle')}
-                        >
-                          <RefreshCw size={11} className={syncingId === req.id ? 'animate-spin' : ''} />
-                          <span className="hidden sm:inline">Sync</span>
-                        </button>
+                        {isAdmin && (
+                          <button
+                            id={`sync-btn-${req.id}`}
+                            onClick={() => onSync(req.id)}
+                            disabled={syncingId === req.id}
+                            className="px-2.5 py-1 rounded-md bg-[#09090b] hover:bg-zinc-900 border border-zinc-800 text-zinc-300 hover:text-white text-[11px] font-semibold flex items-center gap-1 transition-all cursor-pointer disabled:opacity-50"
+                            title={t('requests.syncTitle')}
+                          >
+                            <RefreshCw size={11} className={syncingId === req.id ? 'animate-spin' : ''} />
+                            <span className="hidden sm:inline">Sync</span>
+                          </button>
+                        )}
 
-                        <button
-                          id={`delete-btn-${req.id}`}
-                          onClick={() => onDelete(req.id)}
-                          className="p-1.5 rounded-md bg-[#09090b] hover:bg-rose-500/20 border border-zinc-800 hover:border-rose-500/40 text-zinc-400 hover:text-rose-400 transition-all cursor-pointer"
-                          title={t('requests.deleteTitle')}
-                        >
-                          <Trash2 size={12} />
-                        </button>
+                        {(isAdmin || isMyRequest(req)) && (
+                          <button
+                            id={`delete-btn-${req.id}`}
+                            onClick={() => {
+                              if (isConfirmingDelete) {
+                                setConfirmDeleteId(null);
+                                onDelete(req.id);
+                              } else {
+                                setConfirmDeleteId(req.id);
+                              }
+                            }}
+                            className={`rounded-md border transition-all cursor-pointer flex items-center gap-1 text-[11px] font-semibold ${
+                              isConfirmingDelete
+                                ? 'px-2.5 py-1 bg-rose-500/20 border-rose-500/50 text-rose-300 hover:bg-rose-500/30'
+                                : 'p-1.5 bg-[#09090b] hover:bg-rose-500/20 border-zinc-800 hover:border-rose-500/40 text-zinc-400 hover:text-rose-400'
+                            }`}
+                            title={t('requests.deleteTitle')}
+                          >
+                            <Trash2 size={12} />
+                            {isConfirmingDelete && <span>{t('requests.confirmDelete')}</span>}
+                          </button>
+                        )}
                       </div>
                     </div>
+
+                    {/* Inline Downloading Progress Bar */}
+                    {req.status === 'downloading' && typeof req.progress === 'number' && req.progress > 0 && (
+                      <div className="pt-1">
+                        <div className="w-full h-1.5 rounded-full bg-[#09090b] border border-zinc-800 overflow-hidden">
+                          <div
+                            className="h-full bg-blue-500 rounded-full transition-all duration-500"
+                            style={{ width: `${Math.min(100, Math.max(2, req.progress))}%` }}
+                          />
+                        </div>
+                      </div>
+                    )}
 
                     {/* TV Seasons Chips */}
                     {req.type === 'tv' && (
@@ -509,7 +726,7 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
                               s.status === 'approved' ? 'bg-white' :
                               s.status === 'declined' ? 'bg-rose-400' : 'bg-amber-400 animate-pulse'
                             }`} />
-                            {currentUser?.permissions.canApprove && s.status === 'pending' && (
+                            {canApprove && s.status === 'pending' && (
                               <div className="flex items-center gap-0.5 ml-1 border-l border-zinc-800 pl-1">
                                 <button
                                   onClick={() => onUpdateSeasonStatus(req.id, s.seasonNumber, 'approved')}
@@ -536,6 +753,24 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
               </div>
             );
           })}
+
+          {/* Footer Pagination / Count */}
+          {filteredRequests.length > PAGE_SIZE && (
+            <div className="flex items-center justify-between pt-2 text-xs font-mono text-zinc-500">
+              <span>
+                {t('requests.showingCount', { shown: visibleRequests.length, total: filteredRequests.length })}
+              </span>
+              {visibleRequests.length < filteredRequests.length && (
+                <button
+                  type="button"
+                  onClick={() => setVisibleLimit((prev) => prev + PAGE_SIZE)}
+                  className="px-3.5 py-1.5 rounded-lg bg-[#111113] hover:bg-zinc-900 border border-zinc-800 hover:border-zinc-600 text-zinc-200 hover:text-white text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  {t('requests.loadMore')}
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
     </div>

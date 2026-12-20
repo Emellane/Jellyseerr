@@ -173,7 +173,17 @@
     "syncTitle": "Sync with Radarr/Sonarr",
     "deleteTitle": "Delete request",
     "approveSeasonTitle": "Approve this season",
-    "declineSeasonTitle": "Decline this season"
+    "declineSeasonTitle": "Decline this season",
+    "mineOnly": "My Requests",
+    "sortNewest": "Newest",
+    "sortOldest": "Oldest",
+    "sortTitle": "Title A–Z",
+    "sortStatus": "Status",
+    "resetFilters": "Reset filters",
+    "confirmDelete": "Confirm?",
+    "loadMore": "Load more",
+    "showingCount": "{{shown}} of {{total}}",
+    "autoSync": "Auto-sync"
   },
   "downloads": {
     "title": "Downloads",

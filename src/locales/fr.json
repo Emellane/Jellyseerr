@@ -173,7 +173,17 @@
     "syncTitle": "Synchroniser avec Radarr/Sonarr",
     "deleteTitle": "Supprimer la demande",
     "approveSeasonTitle": "Approuver cette saison",
-    "declineSeasonTitle": "Refuser cette saison"
+    "declineSeasonTitle": "Refuser cette saison",
+    "mineOnly": "Mes demandes",
+    "sortNewest": "Plus récentes",
+    "sortOldest": "Plus anciennes",
+    "sortTitle": "Titre A–Z",
+    "sortStatus": "Statut",
+    "resetFilters": "Réinitialiser les filtres",
+    "confirmDelete": "Confirmer ?",
+    "loadMore": "Afficher plus",
+    "showingCount": "{{shown}} sur {{total}}",
+    "autoSync": "Auto-sync"
   },
   "downloads": {
     "title": "Téléchargements",
