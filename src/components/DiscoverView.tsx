@@ -13,7 +13,6 @@ import {
   Filter,
   X,
   Star,
-  Settings,
   Play,
   Plus,
   AlertTriangle
@@ -622,22 +621,6 @@ export default function DiscoverView({
 
         {/* Top-right Status dot */}
         {renderCardStatusIndicator(item.status)}
-
-        {/* Top-right Management gear button (Admins only) */}
-        {onOpenManageModal && (
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              onOpenManageModal(item);
-            }}
-            className={`absolute top-2.5 z-30 p-1.5 rounded-lg bg-[#111113]/90 hover:bg-zinc-700 border border-gray-750 hover:border-zinc-500 text-gray-300 hover:text-white transition-all shadow-md opacity-0 group-hover:opacity-100 ${
-              item.status && item.status !== 'none' ? 'right-9' : 'right-2.5'
-            }`}
-            title={`Gérer ${item.type === 'movie' ? 'le film' : 'la série'}`}
-          >
-            <Settings size={12} />
-          </button>
-        )}
 
         {/* Hover overlay */}
         <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/20 to-transparent opacity-0 group-hover:opacity-100 transition-opacity p-3 flex flex-col justify-end z-10">
