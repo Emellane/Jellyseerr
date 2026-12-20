@@ -2,6 +2,8 @@
 
 A custom media request & management web application built with **React**, **TypeScript**, **Express**, and **SQLite**, integrating **Jellyfin**, **Radarr**, **Sonarr**, **TMDB**, and **Gemini AI**.
 
+![Jellyseerr Screenshot](docs/screenshot.png)
+
 ## Features
 
 - **Discovery & Search** — Browse trending/genre/category views, collections, cast & person details, and search media via TMDB (`DiscoverView`, `CategoryOverviewView`, `CollectionView`, `MediaDetailView`).
