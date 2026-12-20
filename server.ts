@@ -976,8 +976,9 @@ function getTMDBApiKey(settings: AppSettings): string {
 
 async function fetchFromTMDB(endpoint: string, queryParams: string = "", settings?: AppSettings): Promise<any> {
   const tmdbLang = getTmdbLanguage();
-  const localizedParams = queryParams.includes("language=")
-    ? queryParams.replace(/language=[a-z]{2}(?:-[A-Z]{2})?/gi, `language=${tmdbLang}`)
+  // Rewrite default French language param to active request language (preserve explicit en-US fallbacks)
+  const localizedParams = queryParams.includes("language=fr-FR")
+    ? queryParams.replace(/language=fr-FR/gi, `language=${tmdbLang}`)
     : queryParams;
   const cacheKey = `${endpoint}?${localizedParams}`;
   const cachedData = getCachedTMDB(cacheKey);
@@ -1775,17 +1776,50 @@ async function refreshRecentlyAddedFromJellyfin() {
   }
 }
 
+async function localizeMediaListFromTMDB(items: MediaItem[], settings: AppSettings): Promise<MediaItem[]> {
+  if (getRequestLang() !== "en" || items.length === 0) return items;
+  const localized = await Promise.all(
+    items.map(async (item) => {
+      const cleanId = String(item.tmdbId || item.id).replace(/^(movie_|tv_|jellyfin_)/, "");
+      if (!/^\d+$/.test(cleanId)) return item;
+      try {
+        const mediaType = item.type === "tv" ? "tv" : "movie";
+        const data = await fetchFromTMDB(`/${mediaType}/${cleanId}`, "&language=fr-FR", settings);
+        if (!data) return item;
+        return {
+          ...item,
+          title: data.title || data.name || item.title,
+          overview: data.overview || item.overview,
+          genres: Array.isArray(data.genres) && data.genres.length > 0
+            ? data.genres.map((g: any) => g.name)
+            : item.genres,
+        };
+      } catch {
+        return item;
+      }
+    })
+  );
+  return localized;
+}
+
 app.get("/api/media/recently-added", async (_req, res) => {
   try {
-    const cached = jellyfinCacheStore.get("recently_added_20");
+    const reqLang = getRequestLang();
+    const cacheKey = reqLang === "en" ? "recently_added_20_en" : "recently_added_20";
+    const cached = jellyfinCacheStore.get(cacheKey);
     if (cached) {
       return res.json({ results: cached });
     }
 
+    const db = getDB();
     // Serve last known snapshot immediately and refresh from Jellyfin in background
     if (recentlyAddedSnapshot.length > 0) {
       refreshRecentlyAddedFromJellyfin().catch(() => {});
-      return res.json({ results: recentlyAddedSnapshot });
+      const results = reqLang === "en"
+        ? await localizeMediaListFromTMDB(recentlyAddedSnapshot, db.settings)
+        : recentlyAddedSnapshot;
+      if (reqLang === "en") jellyfinCacheStore.set(cacheKey, results, 10 * 60 * 1000);
+      return res.json({ results });
     }
 
     // Cold start: serve local SQLite available items immediately (< 30ms) & warm Jellyfin live in background
@@ -1797,15 +1831,23 @@ app.get("/api/media/recently-added", async (_req, res) => {
       .sort((a, b) => String(b.releaseDate || "").localeCompare(String(a.releaseDate || "")));
 
     if (localAvailable.length > 0) {
-      const results = normalizeMediaImages(deduplicateMediaItems(localAvailable).slice(0, 20));
-      recentlyAddedSnapshot = results;
-      jellyfinCacheStore.set("recently_added_20", results, 60000);
+      const baseResults = normalizeMediaImages(deduplicateMediaItems(localAvailable).slice(0, 20));
+      recentlyAddedSnapshot = baseResults;
+      jellyfinCacheStore.set("recently_added_20", baseResults, 60000);
       refreshRecentlyAddedFromJellyfin().catch(() => {});
+      const results = reqLang === "en"
+        ? await localizeMediaListFromTMDB(baseResults, db.settings)
+        : baseResults;
+      if (reqLang === "en") jellyfinCacheStore.set(cacheKey, results, 10 * 60 * 1000);
       return res.json({ results });
     }
 
     await refreshRecentlyAddedFromJellyfin();
-    return res.json({ results: recentlyAddedSnapshot });
+    const results = reqLang === "en"
+      ? await localizeMediaListFromTMDB(recentlyAddedSnapshot, db.settings)
+      : recentlyAddedSnapshot;
+    if (reqLang === "en") jellyfinCacheStore.set(cacheKey, results, 10 * 60 * 1000);
+    return res.json({ results });
   } catch (err) {
     console.error("Error in /api/media/recently-added:", err);
     res.json({ results: [] });
@@ -3316,7 +3358,7 @@ app.get("/api/media/details", async (req, res) => {
           detailsData.keywords
             ? Promise.resolve(detailsData.keywords)
             : fetchFromTMDB(`/${type}/${targetId}/keywords`, "", db.settings).catch(() => null),
-          !detailsData.tagline
+          (!detailsData.tagline || !detailsData.overview)
             ? fetchFromTMDB(`/${type}/${targetId}`, "&language=en-US", db.settings).catch(() => null)
             : Promise.resolve(null)
         ]);
@@ -3339,8 +3381,11 @@ app.get("/api/media/details", async (req, res) => {
           tags = rawKeywords.slice(0, 15).map((k: any) => ({ id: k.id, name: k.name }));
         }
 
-        if (enData && enData.tagline) {
+        if (enData && enData.tagline && !detailsData.tagline) {
           detailsData.tagline = enData.tagline;
+        }
+        if (enData && enData.overview && !detailsData.overview) {
+          detailsData.overview = enData.overview;
         }
 
         // Fetch collection if movie belongs to one on TMDB

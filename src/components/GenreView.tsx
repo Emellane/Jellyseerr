@@ -16,6 +16,7 @@ import {
   AlertTriangle
 } from 'lucide-react';
 import { MediaItem, MediaRequest } from '../types';
+import { useI18n } from '../i18n';
 
 export type GenreFilterType =
   | 'genre'
@@ -47,6 +48,7 @@ export const GenreView: React.FC<GenreViewProps> = ({
   onSelectMedia,
   requests = []
 }) => {
+  const { lang } = useI18n();
   const [mediaType, setMediaType] = useState<'movie' | 'tv' | 'all'>(initialMediaType);
   const [items, setItems] = useState<MediaItem[]>([]);
   const [page, setPage] = useState(1);
@@ -107,7 +109,8 @@ export const GenreView: React.FC<GenreViewProps> = ({
         url = `/api/media/series/upcoming?page=${pageNum}`;
       }
 
-      const res = await fetch(url);
+      const sep = url.includes('?') ? '&' : '?';
+      const res = await fetch(`${url}${sep}lang=${lang}`);
       if (res.ok) {
         const data = await res.json();
         const newResults: MediaItem[] = data.results || [];
@@ -136,7 +139,7 @@ export const GenreView: React.FC<GenreViewProps> = ({
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
     setPage(1);
     fetchPage(1, true);
-  }, [filterType, filterId, mediaType]);
+  }, [filterType, filterId, mediaType, lang]);
 
   // Infinite Scroll Observer
   useEffect(() => {

@@ -15,6 +15,7 @@ import {
 import { CollectionItem, MediaItem, User } from '../types';
 import { RequestCollectionModal } from './RequestCollectionModal';
 import { HeroDetailSkeleton } from './Skeleton';
+import { useI18n } from '../i18n';
 
 interface CollectionViewProps {
   collectionId: number;
@@ -39,6 +40,7 @@ export const CollectionView: React.FC<CollectionViewProps> = ({
   currentUser,
   triggerNotification,
 }) => {
+  const { lang } = useI18n();
   const [collection, setCollection] = useState<CollectionItem | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
@@ -49,7 +51,7 @@ export const CollectionView: React.FC<CollectionViewProps> = ({
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`/api/collection/${collectionId}`);
+      const res = await fetch(`/api/collection/${collectionId}?lang=${lang}`);
       if (!res.ok) {
         throw new Error('Impossible de charger la saga');
       }
@@ -69,7 +71,7 @@ export const CollectionView: React.FC<CollectionViewProps> = ({
       setPartFilter('all');
       fetchCollection();
     }
-  }, [collectionId]);
+  }, [collectionId, lang]);
 
   const stats = useMemo(() => {
     const parts = collection?.parts || [];

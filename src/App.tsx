@@ -783,7 +783,7 @@ export default function App() {
     setIsSearching(true);
     setHasSearched(true);
     try {
-      const res = await fetch(`/api/media/search?q=${encodeURIComponent(query)}`, {
+      const res = await fetch(`/api/media/search?q=${encodeURIComponent(query)}&lang=${lang}`, {
         signal: controller.signal,
       });
       const data = await res.json();

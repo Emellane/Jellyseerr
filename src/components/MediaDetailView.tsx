@@ -323,7 +323,7 @@ export default function MediaDetailView({
     const targetColId = media?.collection?.id;
     if (targetColId) {
       setLoadingCollection(true);
-      fetch(`/api/collection/${targetColId}`)
+      fetch(`/api/collection/${targetColId}?lang=${lang}`)
         .then((res) => {
           if (!res.ok) throw new Error("Collection fetch failed");
           return res.json();
@@ -344,12 +344,12 @@ export default function MediaDetailView({
       // Fallback: fetch media details to discover collection if not directly attached on media prop
       const cleanId = media.id.replace('movie_', '').replace('tv_', '').replace('jellyfin_', '');
       setLoadingCollection(true);
-      fetch(`/api/media/details?type=movie&id=${cleanId}&title=${encodeURIComponent(media.title)}`)
+      fetch(`/api/media/details?type=movie&id=${cleanId}&title=${encodeURIComponent(media.originalTitle || media.title)}&lang=${lang}`)
         .then((res) => res.ok ? res.json() : null)
         .then((details) => {
           if (details?.collection?.id) {
             setInternalCollection(details.collection);
-            return fetch(`/api/collection/${details.collection.id}`)
+            return fetch(`/api/collection/${details.collection.id}?lang=${lang}`)
               .then((res) => res.ok ? res.json() : null)
               .then((data) => {
                 if (data && data.parts) setCollectionDetails(data);
@@ -361,7 +361,7 @@ export default function MediaDetailView({
         })
         .finally(() => setLoadingCollection(false));
     }
-  }, [media?.id, media?.collection?.id]);
+  }, [media?.id, media?.collection?.id, lang]);
 
   const carouselRef = useRef<HTMLDivElement>(null);
   const loadMoreSentinelRef = useRef<HTMLDivElement>(null);
@@ -371,7 +371,7 @@ export default function MediaDetailView({
 
     setLoadingSeasons(prev => ({ ...prev, [seasonNumber]: true }));
     try {
-      const res = await fetch(`/api/media/tv/${media.id}/season/${seasonNumber}?title=${encodeURIComponent(media.title)}`);
+      const res = await fetch(`/api/media/tv/${media.id}/season/${seasonNumber}?title=${encodeURIComponent(media.originalTitle || media.title)}&lang=${lang}`);
       if (res.ok) {
         const data = await res.json();
         setEpisodesCache(prev => ({ ...prev, [seasonNumber]: data.episodes || [] }));
@@ -394,13 +394,7 @@ export default function MediaDetailView({
   const formatAirDate = (dateStr?: string) => {
     if (!dateStr) return null;
     try {
-      const date = new Date(dateStr);
-      if (isNaN(date.getTime())) return dateStr;
-      return date.toLocaleDateString('fr-FR', {
-        day: 'numeric',
-        month: 'long',
-        year: 'numeric'
-      });
+      return formatDate(dateStr);
     } catch {
       return dateStr;
     }
@@ -420,6 +414,12 @@ export default function MediaDetailView({
       const diffMs = epDate.getTime() - today.getTime();
       const diffDays = Math.round(diffMs / (1000 * 60 * 60 * 24));
 
+      if (lang === 'en') {
+        if (diffDays === 0) return 'Airs today';
+        if (diffDays === 1) return 'Airs tomorrow';
+        if (diffDays > 1) return `Airs in ${diffDays} days`;
+        if (diffDays < 0) return `Aired ${Math.abs(diffDays)} days ago`;
+      }
       if (diffDays === 0) return "Diffusion aujourd'hui";
       if (diffDays === 1) return "Diffusion demain";
       if (diffDays > 1) return `Diffusion dans ${diffDays} jours`;
@@ -439,7 +439,7 @@ export default function MediaDetailView({
 
     try {
       const resolvedSimilarId = media.tmdbId || media.id;
-      const endpoint = `/api/media/similar?type=${media.type}&id=${resolvedSimilarId}&title=${encodeURIComponent(media.title)}&page=${pageToFetch}`;
+      const endpoint = `/api/media/similar?type=${media.type}&id=${resolvedSimilarId}&title=${encodeURIComponent(media.originalTitle || media.title)}&page=${pageToFetch}&lang=${lang}`;
       const res = await fetch(endpoint);
       const data = await res.json();
       if (data.results) {
@@ -501,7 +501,7 @@ export default function MediaDetailView({
     setActiveTrailerKey(null);
 
     const lookupId = media.tmdbId || media.id;
-    fetch(`/api/media/trailer?type=${media.type}&id=${encodeURIComponent(String(lookupId))}&title=${encodeURIComponent(media.title)}`)
+    fetch(`/api/media/trailer?type=${media.type}&id=${encodeURIComponent(String(lookupId))}&title=${encodeURIComponent(media.originalTitle || media.title)}&lang=${lang}`)
       .then((res) => (res.ok ? res.json() : { key: null, videos: [] }))
       .then((data) => {
         if (cancelled) return;

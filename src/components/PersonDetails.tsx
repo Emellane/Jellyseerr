@@ -21,6 +21,7 @@ import {
   AlertTriangle
 } from 'lucide-react';
 import { PersonDetails as PersonDetailsType, PersonAppearanceMedia, MediaItem } from '../types';
+import { useI18n } from '../i18n';
 
 interface PersonDetailsProps {
   personId: number;
@@ -33,6 +34,7 @@ export const PersonDetails: React.FC<PersonDetailsProps> = ({
   onBack,
   onSelectMedia
 }) => {
+  const { lang } = useI18n();
   const [person, setPerson] = useState<PersonDetailsType | null>(null);
   const [appearances, setAppearances] = useState<PersonAppearanceMedia[]>([]);
   const [loading, setLoading] = useState(true);
@@ -54,8 +56,8 @@ export const PersonDetails: React.FC<PersonDetailsProps> = ({
       setLoadingCredits(true);
       try {
         const [resDetails, resCredits] = await Promise.all([
-          fetch(`/api/person/${personId}`),
-          fetch(`/api/person/${personId}/combined_credits`)
+          fetch(`/api/person/${personId}?lang=${lang}`),
+          fetch(`/api/person/${personId}/combined_credits?lang=${lang}`)
         ]);
 
         if (resDetails.ok) {
@@ -79,7 +81,7 @@ export const PersonDetails: React.FC<PersonDetailsProps> = ({
 
     fetchPerson();
     return () => { isMounted = false; };
-  }, [personId]);
+  }, [personId, lang]);
 
   // IntersectionObserver for continuous infinite loading of filmography items
   useEffect(() => {
