@@ -1751,12 +1751,17 @@ app.get("/api/media/trending", async (req, res) => {
   }
 });
 
-// Explicit Recently Added Endpoint (stale-while-revalidate for instant response)
+// Explicit Recently Added Endpoint (single versioned source of truth so FR and EN always share exact item order)
 let recentlyAddedSnapshot: MediaItem[] = [];
+let recentlyAddedVersion = 0;
+let recentlyAddedLastRefresh = 0;
 let recentlyAddedRefreshing = false;
 
-async function refreshRecentlyAddedFromJellyfin() {
+async function refreshRecentlyAddedFromJellyfin(force = false) {
   if (recentlyAddedRefreshing) return;
+  if (!force && recentlyAddedLastRefresh > 0 && Date.now() - recentlyAddedLastRefresh < 5 * 60 * 1000) {
+    return;
+  }
   recentlyAddedRefreshing = true;
   try {
     const db = getDB();
@@ -1769,7 +1774,9 @@ async function refreshRecentlyAddedFromJellyfin() {
     if (jItems.length > 0) {
       const fresh = normalizeMediaImages(deduplicateMediaItems(jItems).slice(0, 20));
       recentlyAddedSnapshot = fresh;
-      jellyfinCacheStore.set("recently_added_20", fresh, 300000);
+      recentlyAddedVersion++;
+      recentlyAddedLastRefresh = Date.now();
+      jellyfinCacheStore.set(`recently_added_fr_v${recentlyAddedVersion}`, fresh, 5 * 60 * 1000);
     }
   } finally {
     recentlyAddedRefreshing = false;
@@ -1822,48 +1829,44 @@ app.post("/api/media/localize", async (req, res) => {
 app.get("/api/media/recently-added", async (_req, res) => {
   try {
     const reqLang = getRequestLang();
-    const cacheKey = reqLang === "en" ? "recently_added_20_en" : "recently_added_20";
-    const cached = jellyfinCacheStore.get(cacheKey);
+    const db = getDB();
+
+    // Ensure we have a live Jellyfin snapshot on first request (or refresh in background every 5 min)
+    if (recentlyAddedSnapshot.length === 0) {
+      await refreshRecentlyAddedFromJellyfin(true);
+    } else {
+      refreshRecentlyAddedFromJellyfin(false).catch(() => {});
+    }
+
+    // Fallback to local SQLite only if Jellyfin returned nothing
+    if (recentlyAddedSnapshot.length === 0) {
+      const sqliteDB = await getSQLiteDB();
+      const movies = dbGetMovies(sqliteDB, 40, 0);
+      const series = dbGetSeries(sqliteDB, 40, 0);
+      const localAvailable = [...movies, ...series]
+        .filter((m) => m.status === "available")
+        .sort((a, b) => String(b.releaseDate || "").localeCompare(String(a.releaseDate || "")));
+      if (localAvailable.length > 0) {
+        recentlyAddedSnapshot = normalizeMediaImages(deduplicateMediaItems(localAvailable).slice(0, 20));
+        recentlyAddedVersion++;
+      }
+    }
+
+    if (recentlyAddedSnapshot.length === 0) {
+      return res.json({ results: [] });
+    }
+
+    // Versioned cache key guarantees FR and EN ALWAYS serve the exact same items in the exact same order
+    const versionedKey = `recently_added_${reqLang}_v${recentlyAddedVersion}`;
+    const cached = jellyfinCacheStore.get(versionedKey);
     if (cached) {
       return res.json({ results: cached });
     }
 
-    const db = getDB();
-    // Serve last known snapshot immediately and refresh from Jellyfin in background
-    if (recentlyAddedSnapshot.length > 0) {
-      refreshRecentlyAddedFromJellyfin().catch(() => {});
-      const results = reqLang === "en"
-        ? await localizeMediaListFromTMDB(recentlyAddedSnapshot, db.settings)
-        : recentlyAddedSnapshot;
-      if (reqLang === "en") jellyfinCacheStore.set(cacheKey, results, 10 * 60 * 1000);
-      return res.json({ results });
-    }
-
-    // Cold start: serve local SQLite available items immediately (< 30ms) & warm Jellyfin live in background
-    const sqliteDB = await getSQLiteDB();
-    const movies = dbGetMovies(sqliteDB, 40, 0);
-    const series = dbGetSeries(sqliteDB, 40, 0);
-    const localAvailable = [...movies, ...series]
-      .filter((m) => m.status === "available")
-      .sort((a, b) => String(b.releaseDate || "").localeCompare(String(a.releaseDate || "")));
-
-    if (localAvailable.length > 0) {
-      const baseResults = normalizeMediaImages(deduplicateMediaItems(localAvailable).slice(0, 20));
-      recentlyAddedSnapshot = baseResults;
-      jellyfinCacheStore.set("recently_added_20", baseResults, 60000);
-      refreshRecentlyAddedFromJellyfin().catch(() => {});
-      const results = reqLang === "en"
-        ? await localizeMediaListFromTMDB(baseResults, db.settings)
-        : baseResults;
-      if (reqLang === "en") jellyfinCacheStore.set(cacheKey, results, 10 * 60 * 1000);
-      return res.json({ results });
-    }
-
-    await refreshRecentlyAddedFromJellyfin();
     const results = reqLang === "en"
       ? await localizeMediaListFromTMDB(recentlyAddedSnapshot, db.settings)
       : recentlyAddedSnapshot;
-    if (reqLang === "en") jellyfinCacheStore.set(cacheKey, results, 10 * 60 * 1000);
+    jellyfinCacheStore.set(versionedKey, results, 5 * 60 * 1000);
     return res.json({ results });
   } catch (err) {
     console.error("Error in /api/media/recently-added:", err);
