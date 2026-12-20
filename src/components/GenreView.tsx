@@ -118,7 +118,7 @@ export const GenreView: React.FC<GenreViewProps> = ({
       if (res.ok) {
         const data = await res.json();
         const newResults: MediaItem[] = data.results || [];
-        
+
         if (isInitial) {
           setItems(newResults);
         } else {
@@ -128,7 +128,13 @@ export const GenreView: React.FC<GenreViewProps> = ({
             return [...prev, ...uniqueNew];
           });
         }
-        setTotalPages(data.totalPages || 50);
+
+        // Stop paginating immediately when an empty or partial final page is returned
+        if (newResults.length === 0 || newResults.length < 15) {
+          setTotalPages(pageNum);
+        } else {
+          setTotalPages(data.totalPages || 50);
+        }
       }
     } catch (err) {
       console.error('Erreur lors du chargement des résultats par genre:', err);

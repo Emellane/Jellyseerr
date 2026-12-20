@@ -1939,7 +1939,7 @@ app.get("/api/media/discover/genre", async (req, res) => {
     const db = getDB();
     const items = await fetchTMDBDiscoverGenre(db.settings, type, genreId, page);
     const crossReferenced = await crossReferenceWithJellyfinAndRequests(items, db.settings, db);
-    return res.json({ results: crossReferenced, page, totalPages: 50 });
+    return res.json({ results: crossReferenced, page, totalPages: crossReferenced.length < 15 ? page : 50 });
   } catch (err) {
     console.error("Error in /api/media/discover/genre:", err);
     res.json({ results: [], page: 1, totalPages: 0 });
@@ -1954,7 +1954,7 @@ app.get("/api/media/discover/studio/:studioId", async (req, res) => {
     const db = getDB();
     const items = await fetchTMDBDiscoverStudio(db.settings, studioId, page);
     const crossReferenced = await crossReferenceWithJellyfinAndRequests(items, db.settings, db);
-    return res.json({ results: crossReferenced, page, totalPages: 50 });
+    return res.json({ results: crossReferenced, page, totalPages: crossReferenced.length < 15 ? page : 50 });
   } catch (err) {
     console.error("Error in /api/media/discover/studio:", err);
     res.json({ results: [], page: 1, totalPages: 0 });
@@ -1969,7 +1969,7 @@ app.get("/api/media/discover/network/:networkId", async (req, res) => {
     const db = getDB();
     const items = await fetchTMDBDiscoverNetwork(db.settings, networkId, page);
     const crossReferenced = await crossReferenceWithJellyfinAndRequests(items, db.settings, db);
-    return res.json({ results: crossReferenced, page, totalPages: 50 });
+    return res.json({ results: crossReferenced, page, totalPages: crossReferenced.length < 15 ? page : 50 });
   } catch (err) {
     console.error("Error in /api/media/discover/network:", err);
     res.json({ results: [], page: 1, totalPages: 0 });
@@ -1990,7 +1990,7 @@ app.get("/api/media/discover/keyword/:keywordId", async (req, res) => {
   try {
     const items = await fetchTMDBDiscoverKeyword(db.settings, keywordId, type, page);
     const crossReferenced = await crossReferenceWithJellyfinAndRequests(items, db.settings, db);
-    return res.json({ results: crossReferenced, page, totalPages: 50 });
+    return res.json({ results: crossReferenced, page, totalPages: crossReferenced.length < 15 ? page : 50 });
   } catch (err) {
     console.error("Error in /api/media/discover/keyword:", err);
     res.json({ results: [], page: 1, totalPages: 0 });
