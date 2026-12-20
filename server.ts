@@ -1486,6 +1486,38 @@ async function crossReferenceWithJellyfinAndRequests(items: MediaItem[], setting
       return j.title && itemTitleLower && j.title.trim().toLowerCase() === itemTitleLower;
     });
     if (inLocalCatalog && (inLocalCatalog as any).status === "available") {
+      if (item.type === "tv" && sonarrSeries.length > 0) {
+        const cleanIdNum = parseInt(cleanNumericId, 10);
+        const sMatch = sonarrSeries.find((s: any) => {
+          if (!isNaN(cleanIdNum) && s.tmdbId) {
+            return s.tmdbId === cleanIdNum;
+          }
+          if (!isNaN(cleanIdNum) && s.tvdbId === cleanIdNum) return true;
+          const sTitleLower = (s.title || "").toLowerCase();
+          const altMatch = Array.isArray(s.alternateTitles) && s.alternateTitles.some((a: any) => (a.title || "").toLowerCase() === itemTitleLower);
+          const origLower = String((item as any).originalTitle || "").toLowerCase();
+          return Boolean(
+            (sTitleLower && itemTitleLower && sTitleLower === itemTitleLower) ||
+            (sTitleLower && origLower && sTitleLower === origLower) ||
+            altMatch
+          );
+        });
+        if (sMatch?.statistics) {
+          const stats = sMatch.statistics;
+          const isFull = stats.totalEpisodeCount > 0
+            ? stats.episodeFileCount >= stats.totalEpisodeCount
+            : stats.percentOfEpisodes >= 100;
+          if (!isFull && stats.episodeFileCount > 0) {
+            return {
+              ...item,
+              status: "partially_available" as const,
+              progress: stats.totalEpisodeCount > 0
+                ? Math.round((stats.episodeFileCount / stats.totalEpisodeCount) * 100)
+                : Math.round(stats.percentOfEpisodes || 50)
+            };
+          }
+        }
+      }
       return {
         ...item,
         status: "available" as const,
@@ -1580,7 +1612,9 @@ async function crossReferenceWithJellyfinAndRequests(items: MediaItem[], setting
       );
       if (sSeries) {
         const stats = sSeries.statistics || {};
-        const isFullyAvailable = stats.percentOfEpisodes === 100 || (stats.episodeFileCount > 0 && stats.episodeFileCount === stats.totalEpisodeCount);
+        const isFullyAvailable = stats.totalEpisodeCount > 0
+        ? stats.episodeFileCount >= stats.totalEpisodeCount
+        : stats.percentOfEpisodes >= 100;
         const isPartial = stats.episodeFileCount > 0;
         if (isFullyAvailable) {
           return { ...item, status: "available" as const, progress: 100 };
@@ -3229,15 +3263,26 @@ app.get("/api/media/details", async (req, res) => {
     jEpCounts = fetchedEpCounts;
     const cleanIdNum = parseInt(cleanId);
     const sSeries = sonarrSeries.find((s: any) => {
-      if (!isNaN(cleanIdNum) && (s.tmdbId || s.tvdbId)) {
-        return s.tmdbId === cleanIdNum || s.tvdbId === cleanIdNum;
+      if (!isNaN(cleanIdNum) && s.tmdbId) {
+        return s.tmdbId === cleanIdNum;
       }
-      return Boolean(s.title && s.title.toLowerCase() === title.toLowerCase());
+      if (!isNaN(cleanIdNum) && s.tvdbId === cleanIdNum) return true;
+      const tLower = (title || "").toLowerCase();
+      const origLower = String(detailsData?.original_name || "").toLowerCase();
+      const sTitleLower = (s.title || "").toLowerCase();
+      const altMatch = Array.isArray(s.alternateTitles) && s.alternateTitles.some((a: any) => (a.title || "").toLowerCase() === tLower);
+      return Boolean(
+        (sTitleLower && tLower && sTitleLower === tLower) ||
+        (sTitleLower && origLower && sTitleLower === origLower) ||
+        altMatch
+      );
     });
     if (sSeries) {
       sonarrStats = sSeries.statistics;
       const stats = sSeries.statistics || {};
-      const isFullyAvailable = stats.percentOfEpisodes === 100 || (stats.episodeFileCount > 0 && stats.episodeFileCount === stats.totalEpisodeCount);
+      const isFullyAvailable = stats.totalEpisodeCount > 0
+        ? stats.episodeFileCount >= stats.totalEpisodeCount
+        : stats.percentOfEpisodes >= 100;
       const isPartial = stats.episodeFileCount > 0;
       if (isFullyAvailable) {
         status = "available";
@@ -3246,8 +3291,8 @@ app.get("/api/media/details", async (req, res) => {
         status = "partially_available";
         progress = Math.round(stats.percentOfEpisodes || 50);
       } else {
-        status = "requested";
-        progress = 50;
+        status = "approved";
+        progress = 0;
       }
     }
   }
@@ -3308,7 +3353,9 @@ app.get("/api/media/details", async (req, res) => {
       }
     } else if (sonarrStats) {
       const stats = sonarrStats;
-      const isFullyAvailable = stats.percentOfEpisodes === 100 || (stats.episodeFileCount > 0 && stats.episodeFileCount === stats.totalEpisodeCount);
+      const isFullyAvailable = stats.totalEpisodeCount > 0
+        ? stats.episodeFileCount >= stats.totalEpisodeCount
+        : stats.percentOfEpisodes >= 100;
       const isPartial = stats.episodeFileCount > 0;
       if (isFullyAvailable) {
         status = "available";
@@ -4551,6 +4598,7 @@ async function syncRequestsWithAgents(db: any): Promise<boolean> {
   }
 
   // Sync Sonarr (TV series)
+  const sonarrAuthoritativeReqIds = new Set<string>();
   if (db.settings.sonarrEnabled) {
     try {
       const sonarrClient = createSonarrClient(db.settings);
@@ -4567,14 +4615,28 @@ async function syncRequestsWithAgents(db: any): Promise<boolean> {
           // Match with our requests
           db.requests = db.requests.map((req: MediaRequest) => {
             if (req.type !== "tv") return req;
-            
-            const tvdbId = parseInt(req.mediaId.replace("tv_", ""));
-            const sSeries = sonarrSeries.find((s: any) => s.tvdbId === tvdbId);
-            
+
+            const rawId = String(req.tmdbId || (req.mediaId || "").replace(/^tv_/, "")).trim();
+            const idNum = parseInt(rawId, 10);
+            const normReqTitle = (req.title || "").toLowerCase().trim();
+            const sSeries = sonarrSeries.find((s: any) => {
+              if (!isNaN(idNum) && s.tmdbId) {
+                return s.tmdbId === idNum;
+              }
+              if (!isNaN(idNum) && s.tvdbId === idNum) return true;
+              const sTitleLower = (s.title || "").toLowerCase().trim();
+              const altMatch = Array.isArray(s.alternateTitles) && s.alternateTitles.some((a: any) => (a.title || "").toLowerCase().trim() === normReqTitle);
+              return Boolean((normReqTitle && sTitleLower === normReqTitle) || altMatch);
+            });
+
             if (sSeries) {
-              // Check if series is fully available (all episodes downloaded)
-              const percentOfEpisodes = sSeries.statistics?.percentOfEpisodes || 0;
-              if (percentOfEpisodes >= 100) {
+              sonarrAuthoritativeReqIds.add(req.id);
+              const stats = sSeries.statistics || {};
+              const percentOfEpisodes = stats.percentOfEpisodes || 0;
+              const isFullyAvailable = stats.totalEpisodeCount > 0
+                ? stats.episodeFileCount >= stats.totalEpisodeCount
+                : percentOfEpisodes >= 100;
+              if (isFullyAvailable) {
                 if (req.status !== "available") {
                   req.status = "available";
                   req.progress = 100;
@@ -4594,12 +4656,11 @@ async function syncRequestsWithAgents(db: any): Promise<boolean> {
                     modified = true;
                   }
                 } else {
-                  // Otherwise, approved or downloading based on episode counts
                   const pct = Math.round(percentOfEpisodes);
-                  if (pct > 0) {
-                    if (req.status !== "downloading" || req.progress !== pct) {
-                      req.status = "downloading";
-                      req.progress = pct;
+                  if (stats.episodeFileCount > 0 || pct > 0) {
+                    if (req.status !== "partially_available" || req.progress !== pct) {
+                      req.status = "partially_available";
+                      req.progress = pct || 50;
                       modified = true;
                     }
                   } else {
@@ -4623,6 +4684,7 @@ async function syncRequestsWithAgents(db: any): Promise<boolean> {
 
   // Final authoritative check against local SQLite Jellyfin catalog (< 2ms)
   // Ensures any movie/series already available in Jellyfin always shows as "available" everywhere
+  // (without overwriting Sonarr-verified partially_available / downloading / error series!)
   try {
     const sqliteDB = await getSQLiteDB();
     const jfMovies = dbGetMovies(sqliteDB, 5000, 0);
@@ -4630,6 +4692,7 @@ async function syncRequestsWithAgents(db: any): Promise<boolean> {
 
     db.requests = db.requests.map((req: MediaRequest) => {
       if (req.status === "declined") return req;
+      if (req.type === "tv" && sonarrAuthoritativeReqIds.has(req.id)) return req;
       const rawTmdb = String(req.tmdbId || (req.mediaId || "").replace(/^(movie_|tv_)/, "")).trim();
       const normTitle = (req.title || "").toLowerCase().trim();
       const catalog = req.type === "movie" ? jfMovies : jfSeries;
