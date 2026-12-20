@@ -486,14 +486,16 @@ export default function DiscoverView({
     }
   };
 
-  // Render Skeleton row helper for loading state
+  // Render Skeleton row helper matching pure 2:3 poster cards (0 CLS)
   const renderSkeletonRow = () => (
-    <div className="flex gap-4 overflow-hidden py-2 px-1">
-      {Array.from({ length: 7 }).map((_, i) => (
-        <div key={i} className="flex-shrink-0 w-[calc((100%-16px)/2)] sm:w-[calc((100%-32px)/3)] md:w-[calc((100%-48px)/4)] lg:w-[calc((100%-80px)/6)] space-y-2 animate-pulse">
-          <div className="w-full aspect-[2/3] bg-zinc-800/60 rounded-xl border border-gray-750"></div>
-          <div className="h-3.5 bg-zinc-800 rounded w-3/4"></div>
-          <div className="h-2.5 bg-gray-850 rounded w-1/2"></div>
+    <div className="flex gap-4 overflow-hidden pb-1.5 pt-1 px-1" aria-hidden="true">
+      {Array.from({ length: 6 }).map((_, i) => (
+        <div
+          key={i}
+          className="flex-shrink-0 w-[calc((100%-16px)/2)] sm:w-[calc((100%-32px)/3)] md:w-[calc((100%-48px)/4)] lg:w-[calc((100%-80px)/6)] aspect-[2/3] rounded-xl skeleton-shimmer border border-zinc-800/80 relative overflow-hidden"
+        >
+          <div className="absolute top-2.5 left-2.5 h-4 w-10 rounded bg-zinc-800/70" />
+          <div className="absolute top-2.5 right-2.5 h-5 w-5 rounded-full bg-zinc-800/70" />
         </div>
       ))}
     </div>
@@ -682,7 +684,27 @@ export default function DiscoverView({
       {/* 0. STYLE CINÉMA – IMMERSIF HERO (TENDANCES ONLY - TOP 10) */}
       {/* ========================================================= */}
       {!activeFilterTitle && !heroItem && loadingStates.trending && (
-        <div className="rounded-2xl bg-[#111113] border border-zinc-800 min-h-[360px] sm:min-h-[410px] animate-pulse" />
+        <div className="relative rounded-2xl overflow-hidden bg-[#111113] border border-zinc-800 min-h-[360px] sm:min-h-[410px] p-6 sm:p-8 flex flex-col justify-end" aria-hidden="true">
+          <div className="flex flex-col sm:flex-row items-start sm:items-end gap-5 sm:gap-7 max-w-3xl">
+            <div className="w-28 sm:w-40 md:w-44 aspect-[2/3] rounded-xl skeleton-shimmer border border-zinc-800 shrink-0" />
+            <div className="flex-1 space-y-3.5 w-full">
+              <div className="flex items-center gap-2">
+                <div className="h-5 w-20 rounded-full skeleton-shimmer" />
+                <div className="h-5 w-12 rounded-full skeleton-shimmer" />
+                <div className="h-5 w-14 rounded-full skeleton-shimmer" />
+              </div>
+              <div className="h-9 sm:h-10 w-3/4 rounded-lg skeleton-shimmer" />
+              <div className="space-y-2 max-w-xl">
+                <div className="h-3.5 w-full rounded skeleton-shimmer" />
+                <div className="h-3.5 w-4/5 rounded skeleton-shimmer" />
+              </div>
+              <div className="flex items-center gap-2.5 pt-1">
+                <div className="h-10 w-36 rounded-xl skeleton-shimmer" />
+                <div className="h-10 w-24 rounded-xl skeleton-shimmer" />
+              </div>
+            </div>
+          </div>
+        </div>
       )}
       {!activeFilterTitle && heroItem && (
         <section

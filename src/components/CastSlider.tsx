@@ -62,14 +62,23 @@ export const CastSlider: React.FC<CastSliderProps> = ({ mediaId, mediaType, onSe
 
   if (loading) {
     return (
-      <div className="space-y-4 pt-2 animate-pulse">
-        <div className="h-5 w-44 rounded bg-zinc-800/80" />
-        <div className="flex gap-3 overflow-hidden">
-          {Array.from({ length: 7 }).map((_, idx) => (
-            <div key={idx} className="w-28 sm:w-32 shrink-0 space-y-2">
-              <div className="aspect-[2/3] rounded-xl bg-[#111113] border border-zinc-800/70" />
-              <div className="h-3 w-4/5 rounded bg-zinc-800" />
-              <div className="h-2.5 w-3/5 rounded bg-zinc-800/70" />
+      <div className="space-y-4 pt-2" aria-hidden="true">
+        <div className="flex items-center justify-between">
+          <div className="h-5 w-36 rounded-lg skeleton-shimmer" />
+          <div className="flex items-center gap-1.5">
+            <div className="w-6 h-6 rounded-lg skeleton-shimmer" />
+            <div className="w-6 h-6 rounded-lg skeleton-shimmer" />
+          </div>
+        </div>
+        <div className="flex gap-4 overflow-hidden pb-3 pt-1 px-1">
+          {Array.from({ length: 5 }).map((_, idx) => (
+            <div
+              key={idx}
+              className="flex-shrink-0 w-[calc((100%-32px)/3)] sm:w-[calc((100%-48px)/4)] md:w-[calc((100%-64px)/5)] space-y-2"
+            >
+              <div className="aspect-[2/3] w-full rounded-xl skeleton-shimmer border border-zinc-800/80" />
+              <div className="h-3 w-4/5 rounded skeleton-shimmer" />
+              <div className="h-2.5 w-3/5 rounded skeleton-shimmer" />
             </div>
           ))}
         </div>

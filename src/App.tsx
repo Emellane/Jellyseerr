@@ -2065,14 +2065,17 @@ export default function App() {
                   </div>
                 ));
               })()}
-              {/* Fixed-aspect skeletons during infinite scroll pagination (0 CLS) */}
+              {/* Fixed-aspect Obsidian shimmer skeletons during infinite scroll pagination (0 CLS) */}
               {isLoadingMoreMedia &&
                 Array.from({ length: 6 }).map((_, idx) => (
                   <div
                     key={`skel-more-${idx}`}
                     aria-hidden="true"
-                    className="aspect-[2/3] w-full rounded-xl bg-[#111113] border border-zinc-800/80 animate-pulse"
-                  />
+                    className="aspect-[2/3] w-full rounded-xl skeleton-shimmer border border-zinc-800/80 relative overflow-hidden"
+                  >
+                    <div className="absolute top-2 left-2 h-4 w-10 rounded bg-zinc-800/70" />
+                    <div className="absolute top-2 right-2 h-5 w-5 rounded-full bg-zinc-800/70" />
+                  </div>
                 ))}
             </div>
 
