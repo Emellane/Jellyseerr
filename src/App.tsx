@@ -1441,7 +1441,7 @@ export default function App() {
                   }`}
                 >
                   <Sparkles size={16} />
-                  Découvrir
+                  {t('nav.discover')}
                 </button>
                 <button
                   onClick={() => handleTabSelect('movies')}
@@ -1450,7 +1450,7 @@ export default function App() {
                   }`}
                 >
                   <Film size={16} />
-                  Films
+                  {t('nav.movies')}
                 </button>
                 <button
                   onClick={() => handleTabSelect('series')}
@@ -1459,7 +1459,7 @@ export default function App() {
                   }`}
                 >
                   <Tv size={16} />
-                  Séries
+                  {t('nav.series')}
                 </button>
                 <button
                   onClick={() => handleTabSelect('requests')}
@@ -1469,14 +1469,14 @@ export default function App() {
                 >
                   <span className="flex items-center gap-3">
                     <ListRestart size={16} />
-                    Demandes
+                    {t('nav.requests')}
                   </span>
                   {stats.pendingRequests > 0 ? (
-                    <span className="h-4 px-1.5 rounded-full bg-amber-500 text-[9px] font-bold text-slate-950 flex items-center justify-center font-mono" title={`${stats.pendingRequests} en attente`}>
+                    <span className="h-4 px-1.5 rounded-full bg-amber-500 text-[9px] font-bold text-slate-950 flex items-center justify-center font-mono" title={`${stats.pendingRequests} ${t('status.pending').toLowerCase()}`}>
                       {stats.pendingRequests}
                     </span>
                   ) : (stats.approvedRequests > 0 || requests.filter(r => r.status !== 'available').length > 0) ? (
-                    <span className="h-4 px-1.5 rounded-full bg-zinc-200 text-[9px] font-bold text-zinc-950 flex items-center justify-center font-mono" title={`${stats.approvedRequests || requests.filter(r => r.status !== 'available').length} demandes actives`}>
+                    <span className="h-4 px-1.5 rounded-full bg-zinc-200 text-[9px] font-bold text-zinc-950 flex items-center justify-center font-mono">
                       {stats.approvedRequests || requests.filter(r => r.status !== 'available').length}
                     </span>
                   ) : requests.length > 0 ? (
@@ -1495,7 +1495,7 @@ export default function App() {
                     >
                       <span className="flex items-center gap-3">
                         <Download size={16} />
-                        Téléchargements
+                        {t('nav.downloads')}
                       </span>
                       {downloads.length > 0 && (
                         <span className="h-4 px-1.5 rounded-full bg-white text-[9px] font-bold text-zinc-950 flex items-center justify-center font-mono">
@@ -1510,7 +1510,7 @@ export default function App() {
                       }`}
                     >
                       <Users size={16} />
-                      Utilisateurs
+                      {t('nav.users')}
                     </button>
                     <button
                       onClick={() => handleTabSelect('logs')}
@@ -1519,7 +1519,7 @@ export default function App() {
                       }`}
                     >
                       <Activity size={16} />
-                      Journal d'activité
+                      {t('nav.activityLog')}
                     </button>
                     <button
                       onClick={() => handleTabSelect('jobs')}
@@ -1528,7 +1528,7 @@ export default function App() {
                       }`}
                     >
                       <Clock size={16} />
-                      Tâches
+                      {t('nav.jobs')}
                     </button>
                     <button
                       onClick={() => handleTabSelect('settings')}
@@ -1537,27 +1537,37 @@ export default function App() {
                       }`}
                     >
                       <Settings size={16} />
-                      Paramètres
+                      {t('nav.settings')}
                     </button>
                   </>
                 )}
               </nav>
 
-              {/* Bottom user profile & logout info */}
+              {/* Bottom user profile, language toggle & logout info */}
               <div className="border-t border-zinc-800/80 pt-4 flex flex-col gap-2.5">
-                <div className="flex items-center gap-2.5">
-                  <div className="h-8 w-8 rounded-full bg-zinc-800/80 text-zinc-200 border border-zinc-700 flex items-center justify-center font-bold text-sm uppercase">
-                    {currentUser.username[0]}
+                <div className="flex items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="h-8 w-8 rounded-full bg-zinc-800/80 text-zinc-200 border border-zinc-700 flex items-center justify-center font-bold text-sm uppercase shrink-0">
+                      {currentUser.username[0]}
+                    </div>
+                    <div className="text-left min-w-0">
+                      <p className="text-xs font-bold text-white leading-tight truncate">{currentUser.username}</p>
+                      <span className="text-[9px] uppercase tracking-wider font-mono px-1.5 py-0.2 bg-zinc-800/80 text-zinc-300 rounded">
+                        {currentUser.role === 'admin' ? t('nav.admin') : t('nav.member')}
+                      </span>
+                    </div>
                   </div>
-                  <div className="text-left">
-                    <p className="text-xs font-bold text-white leading-tight">{currentUser.username}</p>
-                    <span className="text-[9px] uppercase tracking-wider font-mono px-1.5 py-0.2 bg-zinc-800/80 text-zinc-300 rounded">
-                      {currentUser.role === 'admin' ? 'Admin' : 'Membre'}
-                    </span>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={toggleLang}
+                    className="h-8 px-2.5 rounded-lg bg-[#09090b] border border-zinc-800 hover:border-zinc-600 text-[11px] font-mono font-bold text-zinc-200 hover:text-white transition-colors cursor-pointer shrink-0"
+                    title={t('nav.switchLanguage')}
+                  >
+                    {lang.toUpperCase()}
+                  </button>
                 </div>
                 <button onClick={logout} className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-[#111113] border border-zinc-800 hover:bg-rose-950/20 hover:border-rose-900/30 text-rose-400 text-xs font-semibold transition-all">
-                  <Unlock size={14} /> Déconnexion
+                  <Unlock size={14} /> {t('nav.logout')}
                 </button>
               </div>
             </motion.div>
