@@ -3379,6 +3379,27 @@ app.get("/api/media/details", async (req, res) => {
     const detailsCacheKey = `${getRequestLang()}:media_details_${type}_${String(id)}_${queryTitle.toLowerCase()}`;
     const cachedDetails = tmdbCacheStore.get(detailsCacheKey);
     if (cachedDetails) {
+      // Always overlay live request status from db.requests so freshly downloaded/approved items never show stale status
+      const cachedTmdbId = String(cachedDetails.tmdbId || cleanId);
+      const cachedTitleLower = String(cachedDetails.title || "").toLowerCase();
+      const liveReq = (db.requests || []).find((r: MediaRequest) =>
+        r.mediaId === mediaId ||
+        (r.tmdbId && String(r.tmdbId) === cachedTmdbId && r.type === type) ||
+        (cachedTitleLower && (r.title || "").toLowerCase() === cachedTitleLower && r.type === type)
+      );
+      if (liveReq) {
+        const liveStatus = liveReq.status;
+        if (liveStatus === "available" || liveStatus === "partially_available" || cachedDetails.status !== "available") {
+          return res.json({
+            ...cachedDetails,
+            status: liveStatus,
+            progress: liveReq.progress !== undefined ? liveReq.progress : (liveStatus === "available" ? 100 : cachedDetails.progress),
+            autoRequestNewSeasons: liveReq.autoRequestNewSeasons || cachedDetails.autoRequestNewSeasons || false,
+          });
+        }
+      } else if (["requested", "pending", "approved", "downloading", "error", "declined"].includes(cachedDetails.status)) {
+        return res.json({ ...cachedDetails, status: "none", progress: 0 });
+      }
       return res.json(cachedDetails);
     }
 

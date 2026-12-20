@@ -1793,13 +1793,7 @@ export default function MediaDetailView({
                 <p className="text-xs text-gray-400">{t('detail.recommendationsSubtitle')}</p>
               </div>
 
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => setShowFullRecommendations(true)}
-                  className="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-800 border border-zinc-700 text-xs font-semibold text-zinc-200 hover:text-white transition-all cursor-pointer flex items-center gap-1.5 mr-1 shadow-sm"
-                >
-                  {t('detail.viewAll')} ({similarMedia.length})
-                </button>
+              <div className="flex items-center gap-1.5">
                 <button
                   onClick={() => scrollCarousel('left')}
                   className="w-6 h-6 rounded-lg bg-zinc-800/80 hover:bg-zinc-700/90 text-zinc-200 hover:text-white flex items-center justify-center transition-colors cursor-pointer"

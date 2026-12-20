@@ -56,7 +56,7 @@ import {
 import { MediaItem, MediaRequest, AppSettings, ActivityLog, DashboardStats, MediaType, User as UserType, UserRole, UserPermissions } from './types';
 import { useI18n } from './i18n';
 import { getTmdbPosterSrc, getTmdbPosterSrcSet, POSTER_SIZES, prefetchPosters } from './utils/imagePerf';
-import { cachedFetchJson } from './utils/clientCache';
+import { cachedFetchJson, invalidateClientCache } from './utils/clientCache';
 import DiscoverView from './components/DiscoverView';
 import { DiskSpaceStatsCard } from './components/DiskSpaceStatsCard';
 import { PageSuspenseSkeleton, PosterGridSkeleton } from './components/Skeleton';
@@ -401,7 +401,42 @@ export default function App() {
       const res = await fetch(`/api/requests?lang=${activeLang}&t=${Date.now()}`, { cache: 'no-store' });
       if (!res.ok) return;
       const data = await res.json();
-      if (data.requests) setRequests(data.requests);
+      if (data.requests) {
+        const incoming: MediaRequest[] = data.requests;
+        setRequests((prev) => {
+          const changed =
+            prev.length !== incoming.length ||
+            incoming.some((r) => {
+              const old = prev.find((p) => p.id === r.id);
+              return !old || old.status !== r.status || old.progress !== r.progress;
+            });
+          if (changed) {
+            invalidateClientCache('/api/media/details');
+          }
+          return incoming;
+        });
+        // Immediately reflect live request status changes (e.g. downloading -> available) on the currently open detail page
+        setSelectedMedia((prev) => {
+          if (!prev) return prev;
+          const prevTmdb = String(prev.tmdbId || prev.id.replace(/^(movie_|tv_|jellyfin_)/, ''));
+          const matchedReq = incoming.find(
+            (r) =>
+              r.mediaId === prev.id ||
+              (r.tmdbId && String(r.tmdbId) === prevTmdb && r.type === prev.type) ||
+              (r.title && prev.title && r.title.toLowerCase() === prev.title.toLowerCase() && r.type === prev.type)
+          );
+          if (matchedReq && (matchedReq.status !== prev.status || matchedReq.progress !== prev.progress)) {
+            if (matchedReq.status === 'available' || matchedReq.status === 'partially_available' || prev.status !== 'available') {
+              return {
+                ...prev,
+                status: matchedReq.status,
+                progress: matchedReq.progress !== undefined ? matchedReq.progress : prev.progress,
+              };
+            }
+          }
+          return prev;
+        });
+      }
     } catch (err) {
       console.error(err);
     }
@@ -924,9 +959,17 @@ export default function App() {
               };
             }
 
+            // Never let a stale cached details.status downgrade an already-available status
+            const resolvedStatus =
+              (prev.status === 'available' && details.status !== 'available')
+                ? 'available'
+                : (details.status && details.status !== 'none' ? details.status : prev.status);
+
             return {
               ...prev,
               ...details,
+              status: resolvedStatus,
+              progress: resolvedStatus === 'available' ? 100 : (details.progress !== undefined ? details.progress : prev.progress),
               collection: details.collection || prev.collection,
               title: (details.title && details.title !== "Média simulé" && details.title !== "Média") ? details.title : prev.title,
               overview: (details.overview && !details.overview.includes("Synopsis de média simulé") && details.overview !== "Synopsis non disponible.") ? details.overview : prev.overview,
