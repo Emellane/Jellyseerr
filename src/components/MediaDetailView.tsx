@@ -1156,7 +1156,7 @@ export default function MediaDetailView({
               {/* Synopsis Section */}
               <div className="space-y-2.5">
                 <h3 className="text-[11px] font-extrabold text-zinc-400 uppercase tracking-wider font-mono flex items-center gap-2">
-                  <Sparkles size={13} className="text-zinc-400" /> {t('detail.overview')}
+                  {t('detail.overview')}
                 </h3>
                 <p className="text-sm text-zinc-200 leading-relaxed font-sans font-normal bg-[#111113] p-5 rounded-2xl border border-zinc-800">
                   {media.overview || t('detail.noOverview')}
@@ -1738,9 +1738,10 @@ export default function MediaDetailView({
                 title={t('detail.recommendationsSubtitle')}
               >
                 <h3 className="text-base sm:text-lg font-bold text-white group-hover:text-white flex items-center gap-2 transition-colors">
-                  <Sparkles size={18} className="text-zinc-300 group-hover:scale-110 transition-transform" /> 
                   <span>{t('detail.recommendationsTitle')}</span>
-                  <ChevronRight size={16} className="text-zinc-300 opacity-60 group-hover:opacity-100 group-hover:translate-x-1 transition-all" />
+                  <span className="w-6 h-6 rounded-lg bg-zinc-800/80 group-hover:bg-zinc-700 flex items-center justify-center text-zinc-200 group-hover:text-white transition-colors">
+                    <ChevronRight size={13} strokeWidth={2.5} />
+                  </span>
                 </h3>
                 <p className="text-xs text-gray-400">{t('detail.recommendationsSubtitle')}</p>
               </div>

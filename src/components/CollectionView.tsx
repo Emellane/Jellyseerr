@@ -419,8 +419,7 @@ export const CollectionView: React.FC<CollectionViewProps> = ({
         <div className="space-y-4 pt-6 border-t border-zinc-800">
           <div className="flex items-center justify-between">
             <h2 className="text-lg font-bold text-white tracking-tight flex items-center gap-2">
-              <Sparkles size={16} className="text-zinc-400" />
-              <span>Recommandations & Titres Similaires</span>
+              <span>{t('detail.recommendationsTitle')}</span>
             </h2>
             <span className="text-xs text-zinc-500 font-mono hidden sm:inline">
               {collection.recommendations.length} titres
