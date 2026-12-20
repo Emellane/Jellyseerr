@@ -3293,7 +3293,7 @@ app.get("/api/media/details", async (req, res) => {
       let rawData: any = null;
       if (targetTmdbId) {
         try {
-          rawData = await fetchFromTMDB(`/${type}/${targetTmdbId}`, "&language=fr-FR&append_to_response=credits,keywords", db.settings);
+          rawData = await fetchFromTMDB(`/${type}/${targetTmdbId}`, "&language=fr-FR&append_to_response=credits,keywords,images&include_image_language=null", db.settings);
         } catch (e) {
           rawData = null;
         }
@@ -3347,7 +3347,7 @@ app.get("/api/media/details", async (req, res) => {
           }) || searchRes.results[0];
           
           if (matchedItem && matchedItem.id) {
-            detailsData = await fetchFromTMDB(`/${type}/${matchedItem.id}`, "&language=fr-FR&append_to_response=credits,keywords", db.settings).catch(() => null);
+            detailsData = await fetchFromTMDB(`/${type}/${matchedItem.id}`, "&language=fr-FR&append_to_response=credits,keywords,images&include_image_language=null", db.settings).catch(() => null);
           }
         }
       }
@@ -3445,8 +3445,23 @@ app.get("/api/media/details", async (req, res) => {
   const posterUrl = detailsData.poster_path 
     ? `https://image.tmdb.org/t/p/w500${detailsData.poster_path}` 
     : "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=600";
-  const backdropUrl = detailsData.backdrop_path 
-    ? `https://image.tmdb.org/t/p/original${detailsData.backdrop_path}` 
+  const pickBestBackdropPath = (data: any): string | null => {
+    const backdrops = Array.isArray(data?.images?.backdrops) ? data.images.backdrops : [];
+    if (backdrops.length === 0) return data?.backdrop_path || null;
+    const textless = backdrops.filter((b: any) => !b.iso_639_1 && b.file_path && (Number(b.aspect_ratio) || 1.77) >= 1.5);
+    const candidates = textless.length > 0 ? textless : backdrops.filter((b: any) => b.file_path);
+    if (candidates.length === 0) return data?.backdrop_path || null;
+    const score = (b: any) => {
+      const voteScore = (Number(b.vote_average) || 0) * Math.log((Number(b.vote_count) || 0) + 1);
+      const resBonus = (Number(b.width) || 0) >= 3000 ? 1.2 : (Number(b.width) || 0) >= 1920 ? 0.5 : 0;
+      return voteScore + resBonus;
+    };
+    const best = [...candidates].sort((a, b) => score(b) - score(a))[0];
+    return best?.file_path || data?.backdrop_path || null;
+  };
+  const bestBackdropPath = pickBestBackdropPath(detailsData);
+  const backdropUrl = bestBackdropPath
+    ? `https://image.tmdb.org/t/p/original${bestBackdropPath}`
     : "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=1200";
   const genres = (detailsData.genres || []).map((g: any) => g.name);
 
