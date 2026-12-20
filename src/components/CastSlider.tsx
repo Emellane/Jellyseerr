@@ -107,17 +107,17 @@ export const CastSlider: React.FC<CastSliderProps> = ({ mediaId, mediaType, onSe
 
           <button
             onClick={() => scroll('left')}
-            className="p-1.5 rounded-lg bg-[#111113] hover:bg-zinc-800 border border-zinc-800 text-zinc-400 hover:text-white transition-all cursor-pointer"
+            className="w-8 h-8 rounded-xl bg-zinc-800/80 hover:bg-zinc-700/90 text-zinc-200 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
             aria-label={t('detail.previous')}
           >
-            <ChevronLeft size={15} />
+            <ChevronLeft size={16} strokeWidth={2.5} />
           </button>
           <button
             onClick={() => scroll('right')}
-            className="p-1.5 rounded-lg bg-[#111113] hover:bg-zinc-800 border border-zinc-800 text-zinc-400 hover:text-white transition-all cursor-pointer"
+            className="w-8 h-8 rounded-xl bg-zinc-800/80 hover:bg-zinc-700/90 text-zinc-200 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
             aria-label={t('detail.next')}
           >
-            <ChevronRight size={15} />
+            <ChevronRight size={16} strokeWidth={2.5} />
           </button>
         </div>
       </div>
