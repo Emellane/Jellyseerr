@@ -2718,12 +2718,75 @@ function buildTmdbDiscoverSort(sort: string, type: "movie" | "tv"): string {
   }
 }
 
+function matchesLocalGenre(item: MediaItem, genreFilter: string): boolean {
+  const f = genreFilter.trim().toLowerCase();
+  if (!f) return true;
+  if (!Array.isArray(item.genres) || item.genres.length === 0) return false;
+  return item.genres.some((g) => {
+    const gLower = String(g || "").toLowerCase();
+    switch (f) {
+      case "action": return gLower.includes("action");
+      case "aventure": return gLower.includes("aventure") || gLower.includes("adventure");
+      case "animation": return gLower.includes("animation");
+      case "comédie":
+      case "comedie": return gLower.includes("comédie") || gLower.includes("comedie") || gLower.includes("comedy");
+      case "crime": return gLower.includes("crime") || gLower.includes("policier");
+      case "documentaire": return gLower.includes("documentaire") || gLower.includes("documentary");
+      case "drame": return gLower.includes("drame") || gLower.includes("drama");
+      case "famille": return gLower.includes("famille") || gLower.includes("family") || gLower.includes("familial");
+      case "fantastique": return gLower.includes("fantastique") || gLower.includes("fantasy");
+      case "horreur": return gLower.includes("horreur") || gLower.includes("horror") || gLower.includes("épouvante");
+      case "mystère": return gLower.includes("mystère") || gLower.includes("mystere") || gLower.includes("mystery");
+      case "romance": return gLower.includes("romance");
+      case "sci-fi":
+      case "scifi": return gLower.includes("sci-fi") || gLower.includes("science-fiction") || gLower.includes("science fiction");
+      case "thriller": return gLower.includes("thriller");
+      default: return gLower.includes(f);
+    }
+  });
+}
+
+function sortLocalAvailable(items: MediaItem[], sort: string): MediaItem[] {
+  const copy = [...items];
+  switch (sort) {
+    case "release_desc":
+      return copy.sort((a, b) => (b.releaseDate || "").localeCompare(a.releaseDate || ""));
+    case "rating_desc":
+      return copy.sort((a, b) => (b.rating || 0) - (a.rating || 0) || (b.releaseDate || "").localeCompare(a.releaseDate || ""));
+    case "title_asc":
+      return copy.sort((a, b) => (a.title || "").localeCompare(b.title || "", "fr", { sensitivity: "base" }));
+    case "popular":
+    default:
+      return copy.sort((a, b) => (b.releaseDate || "").localeCompare(a.releaseDate || "") || (b.rating || 0) - (a.rating || 0));
+  }
+}
+
 app.get("/api/media/movies", async (req, res) => {
   const page = Math.max(1, parseInt(req.query.page as string) || 1);
   const sort = String(req.query.sort || "popular");
   const genre = String(req.query.genre || "").trim().toLowerCase();
+  const availableOnly = req.query.availableOnly === "true" || req.query.availableOnly === "1";
 
   try {
+    if (availableOnly) {
+      const limit = 30;
+      const offset = (page - 1) * limit;
+      const sqliteDB = await getSQLiteDB();
+      const localMovies = dbGetMovies(sqliteDB, 5000, 0).filter(
+        (m) => m.status === "available"
+      );
+      const filtered = genre ? localMovies.filter((m) => matchesLocalGenre(m, genre)) : localMovies;
+      const sorted = sortLocalAvailable(filtered, sort);
+      const slice = sorted.slice(offset, offset + limit);
+      return res.json({
+        results: normalizeMediaImages(slice),
+        page,
+        hasMore: offset + limit < sorted.length,
+        total: sorted.length,
+        totalPages: Math.max(1, Math.ceil(sorted.length / limit))
+      });
+    }
+
     const db = getDB();
     const genreId = genre ? MOVIE_GENRE_NAME_TO_TMDB_ID[genre] : undefined;
     const genreParam = genreId ? `&with_genres=${genreId}` : "";
@@ -2773,8 +2836,30 @@ app.get("/api/media/series", async (req, res) => {
   const page = Math.max(1, parseInt(req.query.page as string) || 1);
   const sort = String(req.query.sort || "popular");
   const genre = String(req.query.genre || "").trim().toLowerCase();
+  const availableOnly = req.query.availableOnly === "true" || req.query.availableOnly === "1";
 
   try {
+    if (availableOnly) {
+      const limit = 30;
+      const offset = (page - 1) * limit;
+      const sqliteDB = await getSQLiteDB();
+      const localSeries = dbGetSeries(sqliteDB, 5000, 0).filter(
+        (s) => s.status === "available" || s.status === "partially_available"
+      );
+      const filtered = genre ? localSeries.filter((s) => matchesLocalGenre(s, genre)) : localSeries;
+      const sorted = sortLocalAvailable(filtered, sort);
+      const slice = sorted.slice(offset, offset + limit);
+      const db = getDB();
+      const crossReferenced = await crossReferenceWithJellyfinAndRequests(slice, db.settings, db);
+      return res.json({
+        results: normalizeMediaImages(crossReferenced),
+        page,
+        hasMore: offset + limit < sorted.length,
+        total: sorted.length,
+        totalPages: Math.max(1, Math.ceil(sorted.length / limit))
+      });
+    }
+
     const db = getDB();
     const genreId = genre ? TV_GENRE_NAME_TO_TMDB_ID[genre] : undefined;
     const genreParam = genreId ? `&with_genres=${genreId}` : "";

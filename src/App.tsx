@@ -91,6 +91,7 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedGenre, setSelectedGenre] = useState<string | null>(null);
   const [catalogSort, setCatalogSort] = useState<'popular' | 'release_desc' | 'rating_desc' | 'title_asc'>('popular');
+  const [availableOnly, setAvailableOnly] = useState(false);
   const [isSearching, setIsSearching] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
   
@@ -619,7 +620,7 @@ export default function App() {
     }
     try {
       let endpoint = `/api/media/discover?page=${targetPage}`;
-      const extraParams = `&sort=${encodeURIComponent(catalogSort)}${selectedGenre ? `&genre=${encodeURIComponent(selectedGenre)}` : ''}`;
+      const extraParams = `&sort=${encodeURIComponent(catalogSort)}${selectedGenre ? `&genre=${encodeURIComponent(selectedGenre)}` : ''}${availableOnly ? '&availableOnly=true' : ''}`;
       if (tab === 'movies') endpoint = `/api/media/movies?page=${targetPage}${extraParams}`;
       else if (tab === 'series') endpoint = `/api/media/series?page=${targetPage}${extraParams}`;
       
@@ -682,7 +683,7 @@ export default function App() {
     return () => observer.disconnect();
   }, [hasMoreMedia, isLoadingMoreMedia, isMediaLoading, mediaPage, activeTab]);
 
-  // Fetch discover items when active tab, sort, or genre changes (for movies/series tabs)
+  // Fetch discover items when active tab, sort, genre, or availableOnly changes
   useEffect(() => {
     if (activeTab === 'discover' || activeTab === 'movies' || activeTab === 'series') {
       fetchDiscover(activeTab, 1);
@@ -690,7 +691,7 @@ export default function App() {
     if (activeTab === 'downloads') {
       fetchDownloads();
     }
-  }, [activeTab, catalogSort, selectedGenre]);
+  }, [activeTab, catalogSort, selectedGenre, availableOnly]);
 
   // Scroll to top of window on page/view navigation change (including SearchResultsView)
   useEffect(() => {
@@ -1910,17 +1911,19 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Filter toggle button matching Seerr screenshot */}
+                {/* Available-only toggle button */}
                 <button
-                  onClick={() => setSelectedGenre(selectedGenre ? null : 'Action')}
+                  type="button"
+                  onClick={() => setAvailableOnly(prev => !prev)}
                   className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 border transition-all cursor-pointer ${
-                    selectedGenre
-                      ? 'bg-white text-zinc-950 border-white shadow-sm'
+                    availableOnly
+                      ? 'bg-emerald-500 text-zinc-950 border-emerald-400 shadow-sm font-bold'
                       : 'bg-[#111113] border-zinc-800 text-gray-300 hover:text-white hover:border-gray-700'
                   }`}
+                  title="Afficher uniquement les titres disponibles dans votre médiathèque Jellyfin"
                 >
-                  <Filter size={14} />
-                  <span>{selectedGenre ? `Filtre : ${selectedGenre}` : '0 filtre actif'}</span>
+                  <CheckCircle size={14} />
+                  <span>Disponibles uniquement</span>
                 </button>
               </div>
             </div>
