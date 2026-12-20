@@ -1944,7 +1944,6 @@ export default function App() {
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
               {trendingMedia
                 .filter(item => activeTab === 'discover' || (activeTab === 'movies' ? item.type === 'movie' : item.type === 'tv'))
-                .filter(item => matchesGenre(item, selectedGenre))
                 .map((item) => (
                   <motion.div
                     key={item.id}
