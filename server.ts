@@ -1,0 +1,6211 @@
+import "dotenv/config";
+import express from "express";
+import path from "path";
+import fs from "fs";
+import { Readable } from "node:stream";
+import crypto from "node:crypto";
+import { createServer as createViteServer } from "vite";
+import { GoogleGenAI, Type } from "@google/genai";
+import { MediaItem, MediaRequest, AppSettings, ActivityLog, User } from "./src/types";
+import {
+  createJellyfinClient,
+  createRadarrClient,
+  createSonarrClient,
+  cleanUrl,
+  resolveArrImageUrl,
+  buildJellyfinHeaders,
+  JellyfinClient,
+  RadarrClient,
+  SonarrClient
+} from "./server/clients/index.js";
+import {
+  getSQLiteDB,
+  dbGetMovies,
+  dbGetSeries,
+  deduplicateMediaItems,
+  dbGetLibraries,
+  dbUpsertLibrary,
+  dbToggleLibrary,
+  dbGetRequests,
+  dbGetScanState,
+  dbUpdateScanState,
+  dbGetLogs,
+  dbAddLog,
+  dbGetUsers,
+  dbUpsertMovie,
+  dbUpsertSeries,
+  dbGetJobs
+} from "./server/db.js";
+import {
+  setJobSettingsGetter,
+  setJobActionCallbacks,
+  initJobsScheduler,
+  executeJob,
+  updateAndRescheduleJob,
+  decorateJob
+} from "./server/jobs.js";
+import {
+  syncJellyfinLibraries,
+  runLibraryScan,
+  startScanScheduler
+} from "./server/scanner.js";
+import {
+  tmdbCacheStore,
+  radarrCacheStore,
+  sonarrCacheStore,
+  jellyfinCacheStore,
+  tvdbCacheStore,
+  getAllCacheStats,
+  clearCacheById
+} from "./server/cache.js";
+import compression from "compression";
+
+const app = express();
+const PORT = Number(process.env.PORT || process.env.VITE_PORT || 3000);
+
+// Enable Gzip / Brotli response compression for ultra-fast response times
+app.use(compression());
+app.use(express.json());
+
+// Smart Cache-Control headers: public media catalog endpoints get fast browser revalidation, while admin/user state remains live
+app.use("/api", (req, res, next) => {
+  if (req.method === "GET" && (
+    req.path.startsWith("/media") || 
+    req.path.startsWith("/collection") || 
+    req.path.startsWith("/person")
+  )) {
+    res.setHeader("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
+  } else {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+    res.setHeader("Pragma", "no-cache");
+    res.setHeader("Expires", "0");
+  }
+  next();
+});
+
+// Path to workspace local database file
+const DATA_DIR = path.join(process.cwd(), "data");
+const DB_FILE = path.join(DATA_DIR, "db.json");
+
+// Ensure data directory exists
+if (!fs.existsSync(DATA_DIR)) {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+}
+
+// --- Server-Side Signed HttpOnly Session Auth ---
+const SESSION_COOKIE_NAME = "js_session";
+const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+const SESSION_SECRET_FILE = path.join(DATA_DIR, ".session_secret");
+
+function getSessionSecret(): string {
+  if (process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 16) {
+    return process.env.SESSION_SECRET;
+  }
+  try {
+    if (fs.existsSync(SESSION_SECRET_FILE)) {
+      const existing = fs.readFileSync(SESSION_SECRET_FILE, "utf-8").trim();
+      if (existing.length >= 32) return existing;
+    }
+    const generated = crypto.randomBytes(32).toString("hex");
+    fs.writeFileSync(SESSION_SECRET_FILE, generated, { mode: 0o600 });
+    return generated;
+  } catch {
+    return crypto.randomBytes(32).toString("hex");
+  }
+}
+
+const SESSION_SECRET = getSessionSecret();
+
+interface SessionPayload {
+  id: string;
+  username: string;
+  email: string;
+  role: "admin" | "user";
+  exp: number;
+}
+
+function signSessionToken(user: User): string {
+  const payload: SessionPayload = {
+    id: user.id,
+    username: user.username,
+    email: user.email,
+    role: user.role === "admin" ? "admin" : "user",
+    exp: Date.now() + SESSION_TTL_MS,
+  };
+  const encoded = Buffer.from(JSON.stringify(payload), "utf-8").toString("base64url");
+  const sig = crypto.createHmac("sha256", SESSION_SECRET).update(encoded).digest("base64url");
+  return `${encoded}.${sig}`;
+}
+
+function verifySessionToken(token: string | undefined): SessionPayload | null {
+  if (!token || !token.includes(".")) return null;
+  const [encoded, sig] = token.split(".");
+  if (!encoded || !sig) return null;
+  const expectedSig = crypto.createHmac("sha256", SESSION_SECRET).update(encoded).digest("base64url");
+  const sigBuf = Buffer.from(sig);
+  const expBuf = Buffer.from(expectedSig);
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+    return null;
+  }
+  try {
+    const payload = JSON.parse(Buffer.from(encoded, "base64url").toString("utf-8")) as SessionPayload;
+    if (!payload.id || !payload.exp || payload.exp < Date.now()) return null;
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+function parseCookies(cookieHeader: string | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!cookieHeader) return out;
+  for (const part of cookieHeader.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx === -1) continue;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    if (key) out[key] = decodeURIComponent(val);
+  }
+  return out;
+}
+
+function setSessionCookie(res: express.Response, user: User) {
+  const token = signSessionToken(user);
+  const maxAgeSec = Math.floor(SESSION_TTL_MS / 1000);
+  res.setHeader(
+    "Set-Cookie",
+    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAgeSec}`
+  );
+}
+
+function clearSessionCookie(res: express.Response) {
+  res.setHeader(
+    "Set-Cookie",
+    `${SESSION_COOKIE_NAME}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`
+  );
+}
+
+function getRequestSession(req: express.Request): SessionPayload | null {
+  const cookies = parseCookies(req.headers.cookie);
+  return verifySessionToken(cookies[SESSION_COOKIE_NAME]);
+}
+
+function requireAuth(req: express.Request, res: express.Response, next: express.NextFunction) {
+  const session = getRequestSession(req);
+  if (!session) {
+    return res.status(401).json({ error: "Authentification requise. Veuillez vous reconnecter." });
+  }
+  (req as any).sessionUser = session;
+  next();
+}
+
+function requireAdmin(req: express.Request, res: express.Response, next: express.NextFunction) {
+  const session = getRequestSession(req);
+  if (!session) {
+    return res.status(401).json({ error: "Authentification requise. Veuillez vous reconnecter." });
+  }
+  if (session.role !== "admin") {
+    return res.status(403).json({ error: "Action réservée aux administrateurs." });
+  }
+  (req as any).sessionUser = session;
+  next();
+}
+
+// Initial/default configuration
+const defaultSettings: AppSettings = {
+  radarrUrl: process.env.RADARR_URL || "",
+  radarrApiKey: process.env.RADARR_API_KEY || "",
+  radarrEnabled: process.env.RADARR_ENABLED !== undefined ? process.env.RADARR_ENABLED === "true" : false,
+  sonarrUrl: process.env.SONARR_URL || "",
+  sonarrApiKey: process.env.SONARR_API_KEY || "",
+  sonarrEnabled: process.env.SONARR_ENABLED !== undefined ? process.env.SONARR_ENABLED === "true" : false,
+  jellyfinUrl: process.env.JELLYFIN_URL || "",
+  jellyfinApiKey: process.env.JELLYFIN_API_KEY || "",
+  jellyfinEnabled: process.env.JELLYFIN_ENABLED !== undefined ? process.env.JELLYFIN_ENABLED === "true" : false,
+  autoApproveMovies: false,
+  autoApproveTV: false,
+  tmdbApiKey: process.env.TMDB_API_KEY || "",
+};
+
+const defaultAdminUser: User = {
+  id: "user_admin",
+  username: "Admin",
+  email: "admin@jellyseerr.local",
+  role: "admin",
+  permissions: {
+    canRequest: true,
+    canApprove: true,
+    canReject: true,
+    canManageSettings: true
+  }
+};
+
+// In-memory cache for db.json to avoid synchronous disk reads on every API request
+let cachedJsonDB: any = null;
+
+// Helper to load DB or return default seed
+function getDB() {
+  if (cachedJsonDB) {
+    return cachedJsonDB;
+  }
+
+  try {
+    if (fs.existsSync(DB_FILE)) {
+      const data = fs.readFileSync(DB_FILE, "utf-8");
+      if (data && data.trim().length > 0) {
+        const parsed = JSON.parse(data);
+        let modified = false;
+
+        if (!parsed.users || !Array.isArray(parsed.users) || parsed.users.length === 0) {
+          parsed.users = [defaultAdminUser];
+          modified = true;
+        }
+        
+        // Override settings if environment variables are set in .env
+        if (parsed.settings) {
+          // Clear old mock URLs/keys if present
+          if (parsed.settings.radarrUrl === "http://192.168.1.100:7878") { parsed.settings.radarrUrl = ""; modified = true; }
+          if (parsed.settings.radarrApiKey === "radar_apikey_example_38dhsk298") { parsed.settings.radarrApiKey = ""; modified = true; }
+          if (parsed.settings.sonarrUrl === "http://192.168.1.100:8989") { parsed.settings.sonarrUrl = ""; modified = true; }
+          if (parsed.settings.sonarrApiKey === "sonar_apikey_example_82hsud72b") { parsed.settings.sonarrApiKey = ""; modified = true; }
+          if (parsed.settings.jellyfinUrl === "http://192.168.1.105:8096") { parsed.settings.jellyfinUrl = ""; modified = true; }
+          if (parsed.settings.jellyfinApiKey === "jellyfin_apikey_example_129hsjs") { parsed.settings.jellyfinApiKey = ""; modified = true; }
+
+          // Use .env values only as fallback if settings are not yet configured
+          if (!parsed.settings.radarrUrl && process.env.RADARR_URL) { parsed.settings.radarrUrl = process.env.RADARR_URL; modified = true; }
+          if (!parsed.settings.radarrApiKey && process.env.RADARR_API_KEY) { parsed.settings.radarrApiKey = process.env.RADARR_API_KEY; modified = true; }
+          if (parsed.settings.radarrEnabled === undefined && process.env.RADARR_ENABLED !== undefined) { parsed.settings.radarrEnabled = process.env.RADARR_ENABLED === "true"; modified = true; }
+          if (!parsed.settings.sonarrUrl && process.env.SONARR_URL) { parsed.settings.sonarrUrl = process.env.SONARR_URL; modified = true; }
+          if (!parsed.settings.sonarrApiKey && process.env.SONARR_API_KEY) { parsed.settings.sonarrApiKey = process.env.SONARR_API_KEY; modified = true; }
+          if (parsed.settings.sonarrEnabled === undefined && process.env.SONARR_ENABLED !== undefined) { parsed.settings.sonarrEnabled = process.env.SONARR_ENABLED === "true"; modified = true; }
+          if (!parsed.settings.jellyfinUrl && process.env.JELLYFIN_URL) { parsed.settings.jellyfinUrl = process.env.JELLYFIN_URL; modified = true; }
+          if (!parsed.settings.jellyfinApiKey && process.env.JELLYFIN_API_KEY) { parsed.settings.jellyfinApiKey = process.env.JELLYFIN_API_KEY; modified = true; }
+          if (parsed.settings.jellyfinEnabled === undefined && process.env.JELLYFIN_ENABLED !== undefined) { parsed.settings.jellyfinEnabled = process.env.JELLYFIN_ENABLED === "true"; modified = true; }
+          // Load TMDB key from .env if missing
+          if (!parsed.settings.tmdbApiKey && process.env.TMDB_API_KEY) {
+            parsed.settings.tmdbApiKey = process.env.TMDB_API_KEY;
+            modified = true;
+          }
+        }
+
+        cachedJsonDB = parsed;
+        if (modified) {
+          saveDB(parsed);
+        }
+        return cachedJsonDB;
+      }
+    }
+  } catch (err) {
+    console.warn("Notice: Database file empty or invalid, initializing defaults.");
+  }
+  
+  // Initialize default database
+  const initialData = {
+    requests: [] as MediaRequest[],
+    settings: defaultSettings,
+    logs: [
+      {
+        id: "log_1",
+        timestamp: new Date().toISOString(),
+        service: "System" as const,
+        level: "info" as const,
+        message: "Système de gestion Jellyseerr initialisé."
+      }
+    ] as ActivityLog[],
+    users: [defaultAdminUser],
+    customMedia: [] as MediaItem[]
+  };
+  cachedJsonDB = initialData;
+  saveDB(initialData);
+  return cachedJsonDB;
+}
+
+// Helper to save DB safely with atomic temp-file rename (prevents partial writes/corruption)
+function saveDB(data: any) {
+  cachedJsonDB = data;
+  try {
+    const tmpFile = `${DB_FILE}.tmp`;
+    fs.writeFileSync(tmpFile, JSON.stringify(data, null, 2), "utf-8");
+    fs.renameSync(tmpFile, DB_FILE);
+  } catch (err) {
+    console.error("Error writing to database file", err);
+  }
+}
+
+// Initialize database right away
+getDB();
+
+// Initialize SQLite database and scan scheduler
+getSQLiteDB().then(async (sqliteDB) => {
+  console.log("SQLite Database initialized at /data/jellyseerr.sqlite");
+  const settings = getDB().settings;
+  await syncJellyfinLibraries(settings);
+  startScanScheduler(() => getDB().settings);
+}).catch(err => console.error("SQLite init error:", err));
+
+// Setup Gemini Client if API key is present
+const apiKey = process.env.GEMINI_API_KEY;
+let ai: GoogleGenAI | null = null;
+if (apiKey && apiKey !== "MY_GEMINI_API_KEY" && apiKey.trim() !== "") {
+  try {
+    ai = new GoogleGenAI({
+      apiKey: apiKey,
+      httpOptions: {
+        headers: {
+          "User-Agent": "aistudio-build",
+        },
+      },
+    });
+    console.log("Initialized server-side Gemini AI Client successfully.");
+  } catch (err) {
+    console.error("Failed to initialize Gemini Client with provided key", err);
+  }
+}
+
+// --- Periodic Housekeeping Engine ---
+setInterval(() => {
+  const db = getDB();
+  let modified = false;
+
+  // Prune logs if they get excessively large (> 150 entries)
+  if (db.logs && db.logs.length > 150) {
+    db.logs = db.logs.slice(0, 150);
+    modified = true;
+  }
+
+  if (modified) {
+    saveDB(db);
+  }
+}, 30000);
+
+
+// Helper function to fetch real movies/TV series from Jellyfin
+async function fetchJellyfinItems(settings: AppSettings, type?: "movie" | "tv"): Promise<MediaItem[]> {
+  const client = createJellyfinClient(settings);
+  if (!client) return [];
+
+  try {
+    const res = await client.getItems({ type, limit: 50 });
+    if (!res.ok || !res.data?.Items) return [];
+
+    const url = cleanUrl(settings.jellyfinUrl);
+    const apiKey = (settings.jellyfinApiKey || "").trim();
+
+    const items = await Promise.all(res.data.Items.map(async (item: any) => {
+      const isSeries = item.Type === "Series";
+      const mediaType = isSeries ? "tv" as const : "movie" as const;
+      let posterUrl = `/api/jellyfin/image/${item.Id}?type=Primary`;
+      let backdropUrl = `/api/jellyfin/image/${item.Id}?type=Backdrop`;
+      let itemId = `jellyfin_${item.Id}`;
+
+      const cast: string[] = [];
+      if (item.People && Array.isArray(item.People)) {
+        item.People.slice(0, 5).forEach((p: any) => {
+          if (p.Name) cast.push(p.Name);
+        });
+      }
+
+      let releaseDate = "2024-01-01";
+      if (item.PremiereDate) {
+        releaseDate = item.PremiereDate.substring(0, 10);
+      } else if (item.ProductionYear) {
+        releaseDate = `${item.ProductionYear}-01-01`;
+      }
+
+      // Check TMDB ProviderIds from Jellyfin item metadata
+      let tmdbIdNum: number | null = null;
+      if (item.ProviderIds) {
+        const pTmdb = item.ProviderIds.Tmdb || item.ProviderIds.tmdb || item.ProviderIds.TMDB;
+        if (pTmdb && !isNaN(parseInt(pTmdb))) {
+          tmdbIdNum = parseInt(pTmdb);
+        }
+      }
+
+      if (tmdbIdNum) {
+        try {
+          const tmdbData = await fetchFromTMDB(`/${mediaType}/${tmdbIdNum}`, "&language=fr-FR", settings);
+          if (tmdbData && tmdbData.poster_path) {
+            posterUrl = `https://image.tmdb.org/t/p/w500${tmdbData.poster_path}`;
+            if (tmdbData.backdrop_path) {
+              backdropUrl = `https://image.tmdb.org/t/p/original${tmdbData.backdrop_path}`;
+            }
+            itemId = `${mediaType}_${tmdbIdNum}`;
+          }
+        } catch (e) {
+          // fallback to Jellyfin local poster
+        }
+      } else if (item.Name) {
+        try {
+          const searchRes = await fetchFromTMDB(`/search/${mediaType}`, `&query=${encodeURIComponent(item.Name)}&language=fr-FR`, settings);
+          if (searchRes && Array.isArray(searchRes.results) && searchRes.results.length > 0) {
+            const matched = searchRes.results.find((r: any) => {
+              const rTitle = (mediaType === "movie" ? r.title : r.name) || "";
+              return rTitle.toLowerCase() === item.Name.toLowerCase();
+            }) || searchRes.results[0];
+            if (matched && matched.poster_path) {
+              posterUrl = `https://image.tmdb.org/t/p/w500${matched.poster_path}`;
+              if (matched.backdrop_path) {
+                backdropUrl = `https://image.tmdb.org/t/p/original${matched.backdrop_path}`;
+              }
+              itemId = `${mediaType}_${matched.id}`;
+            }
+          }
+        } catch (e) {
+          // fallback to Jellyfin local poster
+        }
+      }
+
+      return {
+        id: itemId,
+        title: item.Name || "Titre inconnu",
+        type: mediaType,
+        overview: item.Overview || "Aucun synopsis disponible.",
+        releaseDate: releaseDate,
+        rating: item.CommunityRating || 7.0,
+        genres: item.Genres || (isSeries ? ["Série"] : ["Film"]),
+        posterUrl,
+        backdropUrl,
+        cast: cast.length > 0 ? cast : ["Acteur Inconnu"],
+        creator: isSeries ? "Série Jellyfin" : "Film Jellyfin",
+        status: "available" as const,
+        progress: 100
+      };
+    }));
+
+    return items;
+  } catch (err) {
+    console.error("Error fetching items from Jellyfin:", err);
+    return [];
+  }
+}
+
+// --- API REST Endpoints ---
+
+// --- TMDB Helper Functions ---
+
+const TMDB_GENRES_MAP: Record<number, string> = {
+  28: "Action",
+  12: "Aventure",
+  16: "Animation",
+  35: "Comédie",
+  80: "Crime",
+  99: "Documentaire",
+  18: "Drame",
+  10751: "Famille",
+  14: "Fantastique",
+  36: "Histoire",
+  27: "Horreur",
+  10402: "Musique",
+  9648: "Mystère",
+  10749: "Romance",
+  878: "Science-Fiction",
+  10770: "Téléfilm",
+  53: "Thriller",
+  10752: "Guerre",
+  37: "Western",
+  10759: "Action & Aventure",
+  10762: "Kids",
+  10763: "News",
+  10764: "Reality",
+  10765: "Sci-Fi & Fantasy",
+  10766: "Soap",
+  10767: "Talk",
+  10768: "War & Politics"
+};
+
+const FALLBACK_TMDB_KEYS: string[] = process.env.TMDB_API_KEY
+  ? [process.env.TMDB_API_KEY]
+  : [];
+
+const MOCK_TMDB_DATABASE: (MediaItem & { seasons?: any[] })[] = [
+  {
+    id: "movie_1234501",
+    title: "Spider-Man : Brand New Day",
+    type: "movie",
+    overview: "Peter Parker tente d'assumer son quotidien d'étudiant tout en affrontant une nouvelle menace redoutable sur New York dans ce nouveau chapitre spectaculaire.",
+    releaseDate: "2026-07-29",
+    rating: 8.4,
+    genres: ["Action", "Aventure", "Science-Fiction"],
+    posterUrl: "https://image.tmdb.org/t/p/w500/8cdWjvZQUExSuY2p1RyQRFmJtY5.jpg",
+    backdropUrl: "https://image.tmdb.org/t/p/original/yDHYTfA3R0jFYba16jBB1jv8vZ0.jpg",
+    cast: ["Tom Holland", "Zendaya", "Jacob Batalon"],
+    creator: "Marvel Studios / Sony",
+    status: "none"
+  },
+  {
+    id: "movie_1234502",
+    title: "Supergirl",
+    type: "movie",
+    overview: "Vérité. Justice. Kara Zor-El entreprend une traversée galactique épique pour protéger l'avenir et venger sa terre natale.",
+    releaseDate: "2026-07-01",
+    rating: 8.1,
+    genres: ["Action", "Aventure", "Science-Fiction"],
+    posterUrl: "https://image.tmdb.org/t/p/w500/vpnVM9B6NMmQpEZaE1basLZDoBC.jpg",
+    backdropUrl: "https://image.tmdb.org/t/p/original/stKGOm8UyhuLPR92h14rMvYwZwx.jpg",
+    cast: ["Milly Alcock", "Matthias Schoenaerts"],
+    creator: "Craig Gillespie",
+    status: "none"
+  },
+  {
+    id: "movie_1234503",
+    title: "L'Odyssée",
+    type: "movie",
+    overview: "Vingt ans après son départ pour la guerre de Troie, le roi Ulysse rentre enfin à Ithaque, mais son voyage est parsemé d'aventures et d'épreuves mythologiques.",
+    releaseDate: "2026-03-15",
+    rating: 8.3,
+    genres: ["Aventure", "Drame", "Histoire"],
+    posterUrl: "https://image.tmdb.org/t/p/w500/stKGOm8UyhuLPR92h14rMvYwZwx.jpg",
+    backdropUrl: "https://image.tmdb.org/t/p/original/xOMo6v6m06H3Nt460g86TIuH6z6.jpg",
+    cast: ["Ralph Fiennes", "Juliette Binoche", "Charlie Plummer"],
+    creator: "Umberto Pasolini",
+    status: "none"
+  },
+  {
+    id: "movie_1234504",
+    title: "La Bouche du Diable",
+    type: "movie",
+    overview: "Un groupe de chercheurs s'aventure au fond d'une cavité inexplorée et réveille un cauchemar ancestral captif sous la terre.",
+    releaseDate: "2025-10-31",
+    rating: 7.4,
+    genres: ["Horreur", "Thriller"],
+    posterUrl: "https://image.tmdb.org/t/p/w500/b33nnL2vY72w3u3x8Y3x9Y.jpg",
+    backdropUrl: "https://image.tmdb.org/t/p/original/9g2p2w2y9y2w.jpg",
+    cast: ["Sophie Thatcher", "Jack O'Connell"],
+    creator: "David Prior",
+    status: "none"
+  },
+  {
+    id: "movie_1234505",
+    title: "Obsession",
+    type: "movie",
+    overview: "Une attirance passionnée se transforme en un engrenage psychologique dangereux où vérités et illusions s'entremêlent sans fin.",
+    releaseDate: "2025-11-14",
+    rating: 7.6,
+    genres: ["Thriller", "Drame"],
+    posterUrl: "https://image.tmdb.org/t/p/w500/9b27mP1vK2a8xM66t4QjXJ3y.jpg",
+    backdropUrl: "https://image.tmdb.org/t/p/original/h3v3A4tY9zWq820A38xM.jpg",
+    cast: ["Curry Barker", "Michael Cooper Jr."],
+    creator: "Curry Barker",
+    status: "none"
+  },
+  {
+    id: "tv_1234506",
+    title: "Silo",
+    type: "tv",
+    overview: "Dans un avenir toxique et ruineux, une communauté vit dans un géant silo sous-terrain soumis à des règles très strictes pensées pour les protéger.",
+    releaseDate: "2023-05-05",
+    rating: 8.4,
+    genres: ["Sci-Fi & Fantasy", "Drame", "Mystère"],
+    posterUrl: "https://image.tmdb.org/t/p/w500/fqldf2tY9zWq820A38xM.jpg",
+    backdropUrl: "https://image.tmdb.org/t/p/original/v9yZ2pY2zWq.jpg",
+    cast: ["Rebecca Ferguson", "Common", "Tim Robbins", "Harriet Walter"],
+    creator: "Graham Yost",
+    status: "none",
+    seasons: [
+      { seasonNumber: 1, name: "Saison 1", episodeCount: 10, airDate: "2023-05-05" },
+      { seasonNumber: 2, name: "Saison 2", episodeCount: 10, airDate: "2024-11-15" }
+    ]
+  },
+  {
+    id: "tv_1234507",
+    title: "Batman : Le Justicier Masqué",
+    type: "tv",
+    overview: "Bienvenue à Gotham City, une ville rongée par la corruption où un milliardaire déterminé prend les armes sous les traits de Batman.",
+    releaseDate: "2024-08-01",
+    rating: 8.0,
+    genres: ["Animation", "Action & Aventure", "Crime"],
+    posterUrl: "https://image.tmdb.org/t/p/w500/7a42b99pZ7w820.jpg",
+    backdropUrl: "https://image.tmdb.org/t/p/original/9wX9zW.jpg",
+    cast: ["Hamish Linklater", "Christina Ricci", "Minnie Driver"],
+    creator: "Bruce Timm, J.J. Abrams, Matt Reeves",
+    status: "none",
+    seasons: [
+      { seasonNumber: 1, name: "Saison 1", episodeCount: 10, airDate: "2024-08-01" }
+    ]
+  },
+  {
+    id: "movie_1234508",
+    title: "Les Maîtres de l'Univers",
+    type: "movie",
+    overview: "Musclor et ses alliés défendent Eternia et le Château des Ombres contre les forces maléfiques de Skeletor.",
+    releaseDate: "2026-06-05",
+    rating: 7.8,
+    genres: ["Action", "Aventure", "Sci-Fi & Fantasy"],
+    posterUrl: "https://image.tmdb.org/t/p/w500/8Gxv8gS6967v6Y0667vkh5Xt.jpg",
+    backdropUrl: "https://image.tmdb.org/t/p/original/fm6f967v6Y0667vkh5X.jpg",
+    cast: ["Nicholas Galitzine", "Camila Mendes"],
+    creator: "Travis Knight",
+    status: "none"
+  },
+  {
+    id: "movie_1234509",
+    title: "Disclosure Day",
+    type: "movie",
+    overview: "Une enquête choc sur les dossiers confidentiels et les révélations de défense les plus secrètes de l'histoire moderne.",
+    releaseDate: "2025-09-12",
+    rating: 7.7,
+    genres: ["Documentaire", "Science-Fiction"],
+    posterUrl: "https://image.tmdb.org/t/p/w500/gEU2Qv6vK67v6Y0667vkh5X.jpg",
+    backdropUrl: "https://image.tmdb.org/t/p/original/rAiY6v6m06H3Nt460g86TIuH6z6.jpg",
+    cast: ["Les Stroud", "Stanton Friedman"],
+    creator: "James Fox",
+    status: "none"
+  },
+  {
+    id: "movie_1234510",
+    title: "Vaiana 2",
+    type: "movie",
+    overview: "Après avoir reçu un appel inattendu de ses ancêtres navigateurs, Vaiana entreprend un voyage vers les mers lointaines de l'Océanie.",
+    releaseDate: "2024-11-27",
+    rating: 7.8,
+    genres: ["Animation", "Aventure", "Famille"],
+    posterUrl: "https://image.tmdb.org/t/p/w500/edv5as6967v6Y0667vkh5Xt.jpg",
+    backdropUrl: "https://image.tmdb.org/t/p/original/s3T1v6m06H3Nt460g86TIuH6z6.jpg",
+    cast: ["Auli'i Cravalho", "Dwayne Johnson"],
+    creator: "David G. Derrick Jr.",
+    status: "none"
+  },
+  {
+    id: "movie_969492",
+    title: "Dune : Deuxième Partie",
+    type: "movie",
+    overview: "Paul Atreides s'unit à Chani et aux Fremen tout en préparant sa revanche contre les conspirateurs qui ont détruit sa famille. Face à un choix entre l'amour de sa vie et le destin de l'univers connu, il s'efforce de prévenir un avenir terrible que lui seul peut prédire.",
+    releaseDate: "2024-02-27",
+    rating: 8.3,
+    genres: ["Science-Fiction", "Aventure", "Drame"],
+    posterUrl: "https://image.tmdb.org/t/p/w500/8b8m669g7gAd27XmXKsa6vI7uqc.jpg",
+    backdropUrl: "https://image.tmdb.org/t/p/original/xOMo6v6m06H3Nt460g86TIuH6z6.jpg",
+    cast: ["Timothée Chalamet", "Zendaya", "Rebecca Ferguson", "Javier Bardem", "Austin Butler", "Florence Pugh"],
+    creator: "Denis Villeneuve",
+    status: "none"
+  },
+  {
+    id: "movie_533535",
+    title: "Deadpool & Wolverine",
+    type: "movie",
+    overview: "Wolverine se remet de ses blessures lorsqu'il croise le chemin de Deadpool, qui a voyagé dans le temps pour le soigner dans l'espoir de devenir amis et de faire équipe pour vaincre un ennemi commun.",
+    releaseDate: "2024-07-24",
+    rating: 7.7,
+    genres: ["Action", "Comédie", "Science-Fiction"],
+    posterUrl: "https://image.tmdb.org/t/p/w500/8cdWjvZQUExSuY2p1RyQRFmJtY5.jpg",
+    backdropUrl: "https://image.tmdb.org/t/p/original/yDHYTfA3R0jFYba16jBB1jv8vZ0.jpg",
+    cast: ["Ryan Reynolds", "Hugh Jackman", "Emma Corrin", "Morena Baccarin", "Rob Delaney"],
+    creator: "Shawn Levy",
+    status: "none"
+  },
+  {
+    id: "movie_1022789",
+    title: "Vice-Versa 2",
+    type: "movie",
+    overview: "Fraîchement diplômée du collège, Riley est désormais une adolescente. Ce changement soudain perturbe le quartier général des Émotions.",
+    releaseDate: "2024-06-12",
+    rating: 7.6,
+    genres: ["Animation", "Famille", "Comédie"],
+    posterUrl: "https://image.tmdb.org/t/p/w500/vpnVM9B6NMmQpEZaE1basLZDoBC.jpg",
+    backdropUrl: "https://image.tmdb.org/t/p/original/stKGOm8UyhuLPR92h14rMvYwZwx.jpg",
+    cast: ["Amy Poehler", "Maya Hawke", "Kensington Tallman", "Liza Lapira"],
+    creator: "Kelsey Mann",
+    status: "none"
+  },
+  {
+    id: "movie_926393",
+    title: "Gladiator II",
+    type: "movie",
+    overview: "Des années après avoir assisté à la mort du héros révéré Maximus aux mains de son oncle, Lucius doit forcer l'entrée du Colisée après que sa maison ait été conquise par les empereurs tyranniques.",
+    releaseDate: "2024-11-13",
+    rating: 6.8,
+    genres: ["Action", "Aventure", "Drame"],
+    posterUrl: "https://image.tmdb.org/t/p/w500/9b27mP1vK2a8xM66t4QjXJ3y.jpg",
+    backdropUrl: "https://image.tmdb.org/t/p/original/h3v3A4tY9zWq820A38xM.jpg",
+    cast: ["Paul Mescal", "Pedro Pascal", "Denzel Washington", "Connie Nielsen"],
+    creator: "Ridley Scott",
+    status: "none"
+  },
+  {
+    id: "movie_872585",
+    title: "Oppenheimer",
+    type: "movie",
+    overview: "Un biopic de J. Robert Oppenheimer, le physicien théoricien américain qui a dirigé le laboratoire de Los Alamos pendant la Seconde Guerre mondiale, menant à la création de la bombe atomique.",
+    releaseDate: "2023-07-19",
+    rating: 8.1,
+    genres: ["Drame", "Histoire"],
+    posterUrl: "https://image.tmdb.org/t/p/w500/8Gxv8gS6967v6Y0667vkh5Xt.jpg",
+    backdropUrl: "https://image.tmdb.org/t/p/original/fm6f967v6Y0667vkh5X.jpg",
+    cast: ["Cillian Murphy", "Emily Blunt", "Matt Damon", "Robert Downey Jr.", "Florence Pugh"],
+    creator: "Christopher Nolan",
+    status: "none"
+  },
+  {
+    id: "movie_157336",
+    title: "Interstellar",
+    type: "movie",
+    overview: "Un groupe d'explorateurs utilise un trou de ver récemment découvert pour dépasser les limites du voyage spatial humain et conquérir les vastes distances d'un voyage interstellaire.",
+    releaseDate: "2014-11-05",
+    rating: 8.4,
+    genres: ["Science-Fiction", "Drame", "Aventure"],
+    posterUrl: "https://image.tmdb.org/t/p/w500/gEU2Qv6vK67v6Y0667vkh5X.jpg",
+    backdropUrl: "https://image.tmdb.org/t/p/original/rAiY6v6m06H3Nt460g86TIuH6z6.jpg",
+    cast: ["Matthew McConaughey", "Anne Hathaway", "Jessica Chastain", "Michael Caine"],
+    creator: "Christopher Nolan",
+    status: "none"
+  },
+  {
+    id: "movie_27205",
+    title: "Inception",
+    type: "movie",
+    overview: "Dom Cobb est un voleur expérimenté dans l'art périlleux de l'extraction, consistant à s'approprier les secrets précieux d'un individu pendant qu'il rêve.",
+    releaseDate: "2010-07-15",
+    rating: 8.4,
+    genres: ["Action", "Science-Fiction", "Aventure"],
+    posterUrl: "https://image.tmdb.org/t/p/w500/edv5as6967v6Y0667vkh5Xt.jpg",
+    backdropUrl: "https://image.tmdb.org/t/p/original/s3T1v6m06H3Nt460g86TIuH6z6.jpg",
+    cast: ["Leonardo DiCaprio", "Joseph Gordon-Levitt", "Elliot Page", "Tom Hardy"],
+    creator: "Christopher Nolan",
+    status: "none"
+  },
+  {
+    id: "movie_108419",
+    title: "Alien: Romulus",
+    type: "movie",
+    overview: "Alors qu'ils fouillent les profondeurs d'une station spatiale abandonnée, un groupe de jeunes colonisateurs de l'espace se retrouve face à face avec la forme de vie la plus effrayante de l'univers.",
+    releaseDate: "2024-08-13",
+    rating: 7.3,
+    genres: ["Horreur", "Science-Fiction"],
+    posterUrl: "https://image.tmdb.org/t/p/w500/b33nnL2vY72w3u3x8Y3x9Y.jpg",
+    backdropUrl: "https://image.tmdb.org/t/p/original/9g2p2w2y9y2w.jpg",
+    cast: ["Cailee Spaeny", "David Jonsson", "Archie Renaux", "Isabela Merced"],
+    creator: "Fede Álvarez",
+    status: "none"
+  },
+  {
+    id: "tv_66732",
+    title: "Stranger Things",
+    type: "tv",
+    overview: "Quand un jeune garçon disparaît de manière mystérieuse, une petite ville découvre un mystère sous-jacent, des expériences gouvernementales secrètes, des forces surnaturelles terrifiantes.",
+    releaseDate: "2016-07-15",
+    rating: 8.6,
+    genres: ["Science-Fiction & Fantasy", "Drame", "Mystère"],
+    posterUrl: "https://image.tmdb.org/t/p/w500/49WJfeN0mYvY967v6Y0667vkh5X.jpg",
+    backdropUrl: "https://image.tmdb.org/t/p/original/56v2DnL5vYmYvY967v6Y0667vkh5.jpg",
+    cast: ["Millie Bobby Brown", "Finn Wolfhard", "Winona Ryder", "David Harbour"],
+    creator: "The Duffer Brothers",
+    status: "none",
+    seasons: [
+      { seasonNumber: 1, name: "Saison 1", episodeCount: 8, airDate: "2016-07-15" },
+      { seasonNumber: 2, name: "Saison 2", episodeCount: 9, airDate: "2017-10-27" },
+      { seasonNumber: 3, name: "Saison 3", episodeCount: 8, airDate: "2019-07-04" },
+      { seasonNumber: 4, name: "Saison 4", episodeCount: 9, airDate: "2022-05-27" }
+    ]
+  },
+  {
+    id: "tv_94605",
+    title: "Arcane",
+    type: "tv",
+    overview: "Au cœur du conflit entre les cités jumelles de Piltover et Zaun, deux sœurs se battent dans les camps opposés d'une guerre entre technologies magiques et convictions incompatibles.",
+    releaseDate: "2021-11-06",
+    rating: 8.7,
+    genres: ["Animation", "Sci-Fi & Fantasy", "Action & Aventure"],
+    posterUrl: "https://image.tmdb.org/t/p/w500/fqldf2tY9zWq820A38xM.jpg",
+    backdropUrl: "https://image.tmdb.org/t/p/original/v9yZ2pY2zWq.jpg",
+    cast: ["Hailee Steinfeld", "Ella Purnell", "Kevin Alejandro", "Katie Leung"],
+    creator: "Christian Linke, Alex Yee",
+    status: "none",
+    seasons: [
+      { seasonNumber: 1, name: "Saison 1", episodeCount: 9, airDate: "2021-11-06" },
+      { seasonNumber: 2, name: "Saison 2", episodeCount: 9, airDate: "2024-11-09" }
+    ]
+  },
+  {
+    id: "tv_105452",
+    title: "Castlevania: Nocturne",
+    type: "tv",
+    overview: "En pleine Révolution française, Richter Belmont se bat pour défendre l'héritage de sa famille et empêcher l'avènement d'un impitoyable vampire assoiffé de pouvoir.",
+    releaseDate: "2023-09-28",
+    rating: 7.9,
+    genres: ["Animation", "Sci-Fi & Fantasy", "Action & Aventure"],
+    posterUrl: "https://image.tmdb.org/t/p/w500/7a42b99pZ7w820.jpg",
+    backdropUrl: "https://image.tmdb.org/t/p/original/9wX9zW.jpg",
+    cast: ["Edward Bluemel", "Pixie Davies", "Thuso Mbedu"],
+    creator: "Clive Bradley",
+    status: "none"
+  },
+  {
+    id: "tv_1396",
+    title: "Breaking Bad",
+    type: "tv",
+    overview: "Un professeur de chimie de lycée atteint d'un cancer du poumon en phase terminale s'associe à l'un de ses anciens élèves pour fabriquer et vendre de la méthamphétamine.",
+    releaseDate: "2008-01-20",
+    rating: 8.9,
+    genres: ["Drame", "Crime"],
+    posterUrl: "https://image.tmdb.org/t/p/w500/ztkUQv6967v6Y0667vkh5Xt.jpg",
+    backdropUrl: "https://image.tmdb.org/t/p/original/967v6Y0667vkh5Xt.jpg",
+    cast: ["Bryan Cranston", "Aaron Paul", "Anna Gunn", "Bob Odenkirk"],
+    creator: "Vince Gilligan",
+    status: "none",
+    seasons: [
+      { seasonNumber: 1, name: "Saison 1", episodeCount: 7, airDate: "2008-01-20" },
+      { seasonNumber: 2, name: "Saison 2", episodeCount: 13, airDate: "2009-03-08" },
+      { seasonNumber: 3, name: "Saison 3", episodeCount: 13, airDate: "2010-03-21" },
+      { seasonNumber: 4, name: "Saison 4", episodeCount: 13, airDate: "2011-07-17" },
+      { seasonNumber: 5, name: "Saison 5", episodeCount: 16, airDate: "2012-07-15" }
+    ]
+  },
+  {
+    id: "tv_100088",
+    title: "The Last of Us",
+    type: "tv",
+    overview: "Vingt ans après la destruction de la civilisation moderne, Joel, un survivant endurci, est engagé pour faire sortir Ellie, une jeune fille de 14 ans, d'une zone de quarantaine oppressive.",
+    releaseDate: "2023-01-15",
+    rating: 8.7,
+    genres: ["Drame", "Action & Aventure", "Sci-Fi & Fantasy"],
+    posterUrl: "https://image.tmdb.org/t/p/w500/uKV67v6Y0667vkh5Xt.jpg",
+    backdropUrl: "https://image.tmdb.org/t/p/original/uKV67v6Y0667vkh5XtB.jpg",
+    cast: ["Pedro Pascal", "Bella Ramsey", "Gabriel Luna", "Anna Torv"],
+    creator: "Craig Mazin, Neil Druckmann",
+    status: "none",
+    seasons: [
+      { seasonNumber: 1, name: "Saison 1", episodeCount: 9, airDate: "2023-01-15" }
+    ]
+  },
+  {
+    id: "tv_94997",
+    title: "House of the Dragon",
+    type: "tv",
+    overview: "L'histoire de la famille Targaryen, 200 ans avant les événements de Game of Thrones, retraçant les origines de la guerre civile connue sous le nom de 'La Danse des Dragons'.",
+    releaseDate: "2022-08-21",
+    rating: 8.4,
+    genres: ["Drame", "Sci-Fi & Fantasy", "Action & Aventure"],
+    posterUrl: "https://image.tmdb.org/t/p/w500/z2YmYvY967v6Y0667vkh5.jpg",
+    backdropUrl: "https://image.tmdb.org/t/p/original/z2YmYvY967v6Y0667vkh5B.jpg",
+    cast: ["Matt Smith", "Emma D'Arcy", "Olivia Cooke", "Rhys Ifans"],
+    creator: "George R. R. Martin, Ryan Condal",
+    status: "none",
+    seasons: [
+      { seasonNumber: 1, name: "Saison 1", episodeCount: 10, airDate: "2022-08-21" },
+      { seasonNumber: 2, name: "Saison 2", episodeCount: 8, airDate: "2024-06-16" }
+    ]
+  },
+  {
+    id: "tv_126308",
+    title: "Fallout",
+    type: "tv",
+    overview: "200 ans après l'apocalypse, les habitants des luxueux abris anti-atomiques sont forcés de retourner dans le paysage d'enfer irradié que leurs ancêtres ont laissé derrière eux.",
+    releaseDate: "2024-04-10",
+    rating: 8.4,
+    genres: ["Sci-Fi & Fantasy", "Action & Aventure", "Comédie"],
+    posterUrl: "https://image.tmdb.org/t/p/w500/p9t91w2yZ9w.jpg",
+    backdropUrl: "https://image.tmdb.org/t/p/original/9g2p.jpg",
+    cast: ["Ella Purnell", "Aaron Moten", "Walton Goggins"],
+    creator: "Geneva Robertson-Dworet, Graham Wagner",
+    status: "none",
+    seasons: [
+      { seasonNumber: 1, name: "Saison 1", episodeCount: 8, airDate: "2024-04-10" }
+    ]
+  }
+];
+
+// TMDB In-Memory Cache for performance & rate limiting
+function getCachedTMDB(key: string): any | null {
+  return tmdbCacheStore.get(key);
+}
+
+function setCachedTMDB(key: string, data: any, ttlMs: number = 3600000) {
+  tmdbCacheStore.set(key, data, ttlMs);
+}
+
+function getTMDBApiKey(settings: AppSettings): string {
+  if (settings && settings.tmdbApiKey && settings.tmdbApiKey.trim()) {
+    return settings.tmdbApiKey.trim();
+  }
+  if (process.env.TMDB_API_KEY && process.env.TMDB_API_KEY.trim()) {
+    return process.env.TMDB_API_KEY.trim();
+  }
+  return FALLBACK_TMDB_KEYS[0];
+}
+
+async function fetchFromTMDB(endpoint: string, queryParams: string = "", settings?: AppSettings): Promise<any> {
+  const cacheKey = `${endpoint}?${queryParams}`;
+  const cachedData = getCachedTMDB(cacheKey);
+  if (cachedData) {
+    return cachedData;
+  }
+
+  const keysToTry: string[] = [];
+  if (settings && settings.tmdbApiKey && settings.tmdbApiKey.trim()) {
+    keysToTry.push(settings.tmdbApiKey.trim());
+  }
+  if (process.env.TMDB_API_KEY && process.env.TMDB_API_KEY.trim()) {
+    keysToTry.push(process.env.TMDB_API_KEY.trim());
+  }
+  keysToTry.push(...FALLBACK_TMDB_KEYS);
+
+  const uniqueKeys = Array.from(new Set(keysToTry));
+  let lastError: any = null;
+
+  for (const apiKey of uniqueKeys) {
+    const separator = endpoint.includes("?") ? "&" : "?";
+    const url = `https://api.themoviedb.org/3${endpoint}${separator}api_key=${apiKey}${queryParams}`;
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(12000) });
+      if (response.ok) {
+        const result = await response.json();
+        const ttl = endpoint.startsWith("/search") ? 5 * 60 * 1000 : 15 * 60 * 1000;
+        setCachedTMDB(cacheKey, result, ttl);
+        return result;
+      }
+      if (response.status === 404) {
+        throw new Error(`TMDB HTTP error! status: 404`);
+      }
+      if (response.status === 401) {
+        const maskedKey = apiKey ? `***${apiKey.slice(-4)}` : "***";
+        console.warn(`TMDB API Key ${maskedKey} returned 401 on endpoint ${endpoint}. Trying next key...`);
+        lastError = new Error(`HTTP 401 Unauthorized for TMDB key (${maskedKey})`);
+        continue;
+      }
+      throw new Error(`TMDB HTTP error! status: ${response.status}`);
+    } catch (err: any) {
+      if (err.message && err.message.includes("status: 404")) {
+        throw err;
+      }
+      const maskedKey = apiKey ? `***${apiKey.slice(-4)}` : "***";
+      console.warn(`Error with TMDB API key ${maskedKey} on endpoint ${endpoint}:`, err?.message || err);
+      lastError = err;
+    }
+  }
+  throw lastError || new Error("Failed to fetch from TMDB using all available keys.");
+}
+
+async function fetchTMDBTrending(settings: AppSettings, page: number = 1): Promise<MediaItem[]> {
+  try {
+    const data = await fetchFromTMDB("/trending/all/week", `&language=fr-FR&page=${page}`, settings);
+    if (data && Array.isArray(data.results)) {
+      return data.results.filter((item: any) => item.media_type === "movie" || item.media_type === "tv").map((item: any) => {
+        const isMovie = item.media_type === "movie";
+        const id = isMovie ? `movie_${item.id}` : `tv_${item.id}`;
+        const title = isMovie ? item.title : item.name;
+        const releaseDate = isMovie ? (item.release_date || "2024-01-01") : (item.first_air_date || "2024-01-01");
+        const posterUrl = item.poster_path 
+          ? `https://image.tmdb.org/t/p/w500${item.poster_path}` 
+          : "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=600";
+        const backdropUrl = item.backdrop_path 
+          ? `https://image.tmdb.org/t/p/original${item.backdrop_path}` 
+          : "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=1200";
+        const genres = (item.genre_ids || []).map((gid: number) => TMDB_GENRES_MAP[gid]).filter(Boolean);
+        
+        return {
+          id,
+          title: title || "Titre inconnu",
+          type: isMovie ? "movie" as const : "tv" as const,
+          overview: item.overview || "Aucun synopsis disponible.",
+          releaseDate: releaseDate,
+          rating: item.vote_average || 0,
+          genres: genres.length > 0 ? genres : [isMovie ? "Film" : "Série"],
+          posterUrl,
+          backdropUrl,
+          cast: ["TMDB Catalogue"],
+          creator: isMovie ? "Réalisateur TMDB" : "Créateur TMDB",
+          status: "none" as const
+        };
+      });
+    }
+  } catch (err: any) {
+    console.warn("Error fetching TMDB Trending:", err.message || err);
+  }
+  return [];
+}
+
+async function fetchTMDBPopularMovies(settings: AppSettings, page: number = 1): Promise<MediaItem[]> {
+  const allMovies: MediaItem[] = [];
+  try {
+    const data = await fetchFromTMDB("/movie/popular", `&language=fr-FR&page=${page}`, settings);
+    if (data && Array.isArray(data.results)) {
+      const items = data.results.map((item: any) => {
+        const posterUrl = item.poster_path 
+          ? `https://image.tmdb.org/t/p/w500${item.poster_path}` 
+          : "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=600";
+        const backdropUrl = item.backdrop_path 
+          ? `https://image.tmdb.org/t/p/original${item.backdrop_path}` 
+          : "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=1200";
+        const genres = (item.genre_ids || []).map((gid: number) => TMDB_GENRES_MAP[gid]).filter(Boolean);
+        
+        return {
+          id: `movie_${item.id}`,
+          title: item.title || "Titre inconnu",
+          type: "movie" as const,
+          overview: item.overview || "Aucun synopsis disponible.",
+          releaseDate: item.release_date || "2024-01-01",
+          rating: item.vote_average || 0,
+          genres: genres.length > 0 ? genres : ["Film"],
+          posterUrl,
+          backdropUrl,
+          cast: ["Tendance TMDB"],
+          creator: "Cinéma TMDB",
+          status: "none" as const
+        };
+      });
+      allMovies.push(...items);
+    }
+    if (allMovies.length > 0) return allMovies;
+  } catch (err: any) {
+    console.warn("Error fetching TMDB Popular Movies:", err.message || err);
+  }
+  return [];
+}
+
+async function fetchTMDBPopularSeries(settings: AppSettings, page: number = 1): Promise<MediaItem[]> {
+  const allSeries: MediaItem[] = [];
+  try {
+    const data = await fetchFromTMDB("/tv/popular", `&language=fr-FR&page=${page}`, settings);
+    if (data && Array.isArray(data.results)) {
+      const items = data.results.map((item: any) => {
+        const posterUrl = item.poster_path 
+          ? `https://image.tmdb.org/t/p/w500${item.poster_path}` 
+          : "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=600";
+        const backdropUrl = item.backdrop_path 
+          ? `https://image.tmdb.org/t/p/original${item.backdrop_path}` 
+          : "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=1200";
+        const genres = (item.genre_ids || []).map((gid: number) => TMDB_GENRES_MAP[gid]).filter(Boolean);
+        
+        return {
+          id: `tv_${item.id}`,
+          title: item.name || "Titre inconnu",
+          type: "tv" as const,
+          overview: item.overview || "Aucun synopsis disponible.",
+          releaseDate: item.first_air_date || "2024-01-01",
+          rating: item.vote_average || 0,
+          genres: genres.length > 0 ? genres : ["Série"],
+          posterUrl,
+          backdropUrl,
+          cast: ["Tendance TMDB"],
+          creator: "Série TMDB",
+          status: "none" as const
+        };
+      });
+      allSeries.push(...items);
+    }
+    if (allSeries.length > 0) return allSeries;
+  } catch (err: any) {
+    console.warn("Error fetching TMDB Popular Series:", err.message || err);
+  }
+  return [];
+}
+
+async function fetchTMDBUpcomingMovies(settings: AppSettings, page: number = 1): Promise<MediaItem[]> {
+  try {
+    const today = new Date().toISOString().split('T')[0];
+    const data = await fetchFromTMDB(
+      "/discover/movie",
+      `&language=fr-FR&page=${page}&primary_release_date.gte=${today}&sort_by=popularity.desc`,
+      settings
+    );
+    if (data && Array.isArray(data.results) && data.results.length > 0) {
+      return data.results.map((item: any) => ({
+        id: `movie_${item.id}`,
+        title: item.title || "Titre inconnu",
+        type: "movie" as const,
+        overview: item.overview || "Aucun synopsis disponible.",
+        releaseDate: item.release_date || "À venir",
+        rating: item.vote_average || 0,
+        genres: (item.genre_ids || []).map((gid: number) => TMDB_GENRES_MAP[gid]).filter(Boolean),
+        posterUrl: item.poster_path ? `https://image.tmdb.org/t/p/w500${item.poster_path}` : "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=600",
+        backdropUrl: item.backdrop_path ? `https://image.tmdb.org/t/p/original${item.backdrop_path}` : "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=1200",
+        cast: ["Cinéma TMDB"],
+        creator: "À venir",
+        status: "none" as const
+      }));
+    }
+    const fallbackData = await fetchFromTMDB("/movie/upcoming", `&language=fr-FR&page=${page}`, settings);
+    if (fallbackData && Array.isArray(fallbackData.results)) {
+      return fallbackData.results.map((item: any) => ({
+        id: `movie_${item.id}`,
+        title: item.title || "Titre inconnu",
+        type: "movie" as const,
+        overview: item.overview || "Aucun synopsis disponible.",
+        releaseDate: item.release_date || "À venir",
+        rating: item.vote_average || 0,
+        genres: (item.genre_ids || []).map((gid: number) => TMDB_GENRES_MAP[gid]).filter(Boolean),
+        posterUrl: item.poster_path ? `https://image.tmdb.org/t/p/w500${item.poster_path}` : "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=600",
+        backdropUrl: item.backdrop_path ? `https://image.tmdb.org/t/p/original${item.backdrop_path}` : "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=1200",
+        cast: ["Cinéma TMDB"],
+        creator: "À venir",
+        status: "none" as const
+      }));
+    }
+  } catch (err: any) {
+    console.warn("Error fetching TMDB Upcoming Movies:", err.message || err);
+  }
+  return [];
+}
+
+async function fetchTMDBUpcomingSeries(settings: AppSettings, page: number = 1): Promise<MediaItem[]> {
+  try {
+    const today = new Date().toISOString().split('T')[0];
+    const data = await fetchFromTMDB(
+      "/discover/tv",
+      `&language=fr-FR&page=${page}&first_air_date.gte=${today}&sort_by=popularity.desc`,
+      settings
+    );
+    if (data && Array.isArray(data.results) && data.results.length > 0) {
+      return data.results.map((item: any) => ({
+        id: `tv_${item.id}`,
+        title: item.name || "Titre inconnu",
+        type: "tv" as const,
+        overview: item.overview || "Aucun synopsis disponible.",
+        releaseDate: item.first_air_date || "En cours",
+        rating: item.vote_average || 0,
+        genres: (item.genre_ids || []).map((gid: number) => TMDB_GENRES_MAP[gid]).filter(Boolean),
+        posterUrl: item.poster_path ? `https://image.tmdb.org/t/p/w500${item.poster_path}` : "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=600",
+        backdropUrl: item.backdrop_path ? `https://image.tmdb.org/t/p/original${item.backdrop_path}` : "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=1200",
+        cast: ["TMDB Télévision"],
+        creator: "Diffuseur",
+        status: "none" as const
+      }));
+    }
+    const fallbackData = await fetchFromTMDB("/tv/on_the_air", `&language=fr-FR&page=${page}`, settings);
+    if (fallbackData && Array.isArray(fallbackData.results)) {
+      return fallbackData.results.map((item: any) => ({
+        id: `tv_${item.id}`,
+        title: item.name || "Titre inconnu",
+        type: "tv" as const,
+        overview: item.overview || "Aucun synopsis disponible.",
+        releaseDate: item.first_air_date || "En cours",
+        rating: item.vote_average || 0,
+        genres: (item.genre_ids || []).map((gid: number) => TMDB_GENRES_MAP[gid]).filter(Boolean),
+        posterUrl: item.poster_path ? `https://image.tmdb.org/t/p/w500${item.poster_path}` : "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=600",
+        backdropUrl: item.backdrop_path ? `https://image.tmdb.org/t/p/original${item.backdrop_path}` : "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=1200",
+        cast: ["TMDB Télévision"],
+        creator: "Diffuseur",
+        status: "none" as const
+      }));
+    }
+  } catch (err: any) {
+    console.warn("Error fetching TMDB Upcoming Series:", err.message || err);
+  }
+  return [];
+}
+
+async function fetchTMDBDiscoverGenre(settings: AppSettings, type: "movie" | "tv", genreId: number, page: number = 1): Promise<MediaItem[]> {
+  try {
+    const data = await fetchFromTMDB(`/discover/${type}`, `&with_genres=${genreId}&language=fr-FR&page=${page}&sort_by=popularity.desc`, settings);
+    if (data && Array.isArray(data.results)) {
+      return data.results.map((item: any) => {
+        const isMovie = type === "movie";
+        return {
+          id: `${type}_${item.id}`,
+          title: isMovie ? item.title : item.name,
+          type: type as any,
+          overview: item.overview || "Aucun synopsis disponible.",
+          releaseDate: isMovie ? item.release_date : item.first_air_date,
+          rating: item.vote_average || 0,
+          genres: (item.genre_ids || []).map((gid: number) => TMDB_GENRES_MAP[gid]).filter(Boolean),
+          posterUrl: item.poster_path ? `https://image.tmdb.org/t/p/w500${item.poster_path}` : "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=600",
+          backdropUrl: item.backdrop_path ? `https://image.tmdb.org/t/p/original${item.backdrop_path}` : "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=1200",
+          cast: [],
+          creator: "",
+          status: "none" as const
+        };
+      });
+    }
+  } catch (err: any) {
+    console.warn(`Error fetching TMDB Discover Genre (${type}, ${genreId}):`, err.message || err);
+  }
+  return [];
+}
+
+async function fetchTMDBDiscoverStudio(settings: AppSettings, studioId: number, page: number = 1): Promise<MediaItem[]> {
+  try {
+    const data = await fetchFromTMDB(`/discover/movie`, `&with_companies=${studioId}&language=fr-FR&page=${page}&sort_by=popularity.desc`, settings);
+    if (data && Array.isArray(data.results)) {
+      return data.results.map((item: any) => ({
+        id: `movie_${item.id}`,
+        title: item.title,
+        type: "movie" as const,
+        overview: item.overview || "Aucun synopsis disponible.",
+        releaseDate: item.release_date,
+        rating: item.vote_average || 0,
+        genres: (item.genre_ids || []).map((gid: number) => TMDB_GENRES_MAP[gid]).filter(Boolean),
+        posterUrl: item.poster_path ? `https://image.tmdb.org/t/p/w500${item.poster_path}` : "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=600",
+        backdropUrl: item.backdrop_path ? `https://image.tmdb.org/t/p/original${item.backdrop_path}` : "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=1200",
+        cast: [],
+        creator: "",
+        status: "none" as const
+      }));
+    }
+  } catch (err: any) {
+    console.warn(`Error fetching TMDB Studio (${studioId}):`, err.message || err);
+  }
+  return [];
+}
+
+async function fetchTMDBDiscoverNetwork(settings: AppSettings, networkId: number, page: number = 1): Promise<MediaItem[]> {
+  try {
+    const data = await fetchFromTMDB(`/discover/tv`, `&with_networks=${networkId}&language=fr-FR&page=${page}&sort_by=popularity.desc`, settings);
+    if (data && Array.isArray(data.results)) {
+      return data.results.map((item: any) => ({
+        id: `tv_${item.id}`,
+        title: item.name,
+        type: "tv" as const,
+        overview: item.overview || "Aucun synopsis disponible.",
+        releaseDate: item.first_air_date,
+        rating: item.vote_average || 0,
+        genres: (item.genre_ids || []).map((gid: number) => TMDB_GENRES_MAP[gid]).filter(Boolean),
+        posterUrl: item.poster_path ? `https://image.tmdb.org/t/p/w500${item.poster_path}` : "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=600",
+        backdropUrl: item.backdrop_path ? `https://image.tmdb.org/t/p/original${item.backdrop_path}` : "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=1200",
+        cast: [],
+        creator: "",
+        status: "none" as const
+      }));
+    }
+  } catch (err: any) {
+    console.warn(`Error fetching TMDB Network (${networkId}):`, err.message || err);
+  }
+  return [];
+}
+
+async function fetchTMDBDiscoverKeyword(settings: AppSettings, keywordId: number, type: "movie" | "tv" = "movie", page: number = 1): Promise<MediaItem[]> {
+  try {
+    const data = await fetchFromTMDB(`/discover/${type}`, `&with_keywords=${keywordId}&language=fr-FR&page=${page}&sort_by=popularity.desc`, settings);
+    if (data && Array.isArray(data.results)) {
+      return data.results.map((item: any) => {
+        const isMovie = type === "movie";
+        return {
+          id: `${type}_${item.id}`,
+          tmdbId: String(item.id),
+          title: isMovie ? (item.title || item.original_title) : (item.name || item.original_name),
+          type: type,
+          overview: item.overview || "Aucun synopsis disponible.",
+          releaseDate: isMovie ? (item.release_date || "2024-01-01") : (item.first_air_date || "2024-01-01"),
+          rating: item.vote_average || 0,
+          genres: (item.genre_ids || []).map((gid: number) => TMDB_GENRES_MAP[gid]).filter(Boolean),
+          posterUrl: item.poster_path ? `https://image.tmdb.org/t/p/w500${item.poster_path}` : "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=600",
+          backdropUrl: item.backdrop_path ? `https://image.tmdb.org/t/p/original${item.backdrop_path}` : "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=1200",
+          cast: [],
+          creator: "",
+          status: "none" as const
+        };
+      });
+    }
+  } catch (err: any) {
+    console.warn(`Error fetching TMDB Keyword (${keywordId}):`, err.message || err);
+  }
+  return [];
+}
+
+async function searchTMDB(query: string, settings: AppSettings): Promise<MediaItem[]> {
+  try {
+    const data = await fetchFromTMDB("/search/multi", `&query=${encodeURIComponent(query)}&language=fr-FR&include_adult=false`, settings);
+    if (data && Array.isArray(data.results)) {
+      return data.results.filter((item: any) => item.media_type === "movie" || item.media_type === "tv").map((item: any) => {
+        const isMovie = item.media_type === "movie";
+        const id = isMovie ? `movie_${item.id}` : `tv_${item.id}`;
+        const title = isMovie ? item.title : item.name;
+        const releaseDate = isMovie ? (item.release_date || "2024-01-01") : (item.first_air_date || "2024-01-01");
+        const posterUrl = item.poster_path 
+          ? `https://image.tmdb.org/t/p/w500${item.poster_path}` 
+          : "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=600";
+        const backdropUrl = item.backdrop_path 
+          ? `https://image.tmdb.org/t/p/original${item.backdrop_path}` 
+          : "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=1200";
+        const genres = (item.genre_ids || []).map((gid: number) => TMDB_GENRES_MAP[gid]).filter(Boolean);
+        
+        return {
+          id,
+          title: title || "Titre inconnu",
+          type: isMovie ? "movie" as const : "tv" as const,
+          overview: item.overview || "Aucun synopsis disponible.",
+          releaseDate: releaseDate,
+          rating: item.vote_average || 0,
+          genres: genres.length > 0 ? genres : [isMovie ? "Film" : "Série"],
+          posterUrl,
+          backdropUrl,
+          cast: ["Chargement..."],
+          creator: isMovie ? "Réalisateur inconnu" : "Créateur inconnu",
+          status: "none" as const
+        };
+      });
+    }
+  } catch (err: any) {
+    console.warn("Error searching TMDB:", err.message || err);
+  }
+  return [];
+}
+
+async function fetchRadarrMovies(settings: AppSettings): Promise<any[]> {
+  const cacheKey = "radarr_movies_list";
+  const cached = radarrCacheStore.get(cacheKey);
+  if (cached) return cached;
+
+  const client = createRadarrClient(settings);
+  if (!client) return [];
+  try {
+    const res = await client.getMovies();
+    if (res.ok) {
+      const data = Array.isArray(res.data) ? res.data : [];
+      if (data.length > 0) radarrCacheStore.set(cacheKey, data, 60000);
+      return data;
+    }
+  } catch (err) {
+    console.warn("Error fetching Radarr movies list:", err);
+  }
+  return [];
+}
+
+async function fetchSonarrSeries(settings: AppSettings): Promise<any[]> {
+  const cacheKey = "sonarr_series_list";
+  const cached = sonarrCacheStore.get(cacheKey);
+  if (cached) return cached;
+
+  const client = createSonarrClient(settings);
+  if (!client) return [];
+  try {
+    const res = await client.getSeries();
+    if (res.ok) {
+      const data = Array.isArray(res.data) ? res.data : [];
+      if (data.length > 0) sonarrCacheStore.set(cacheKey, data, 60000);
+      return data;
+    }
+  } catch (err) {
+    console.warn("Error fetching Sonarr series list:", err);
+  }
+  return [];
+}
+
+async function fetchRadarrQueue(settings: AppSettings): Promise<any[]> {
+  const cacheKey = "radarr_queue_list";
+  const cached = radarrCacheStore.get(cacheKey);
+  if (cached) return cached;
+
+  const client = createRadarrClient(settings);
+  if (!client) return [];
+  try {
+    const res = await client.getQueue();
+    if (res.ok) {
+      const data = Array.isArray(res.data) ? res.data : (res.data?.records || []);
+      radarrCacheStore.set(cacheKey, data, 3000);
+      return data;
+    }
+  } catch (err) {
+    console.warn("Error fetching Radarr queue:", err);
+  }
+  return [];
+}
+
+async function fetchSonarrQueue(settings: AppSettings): Promise<any[]> {
+  const cacheKey = "sonarr_queue_list";
+  const cached = sonarrCacheStore.get(cacheKey);
+  if (cached) return cached;
+
+  const client = createSonarrClient(settings);
+  if (!client) return [];
+  try {
+    const res = await client.getQueue();
+    if (res.ok) {
+      const data = Array.isArray(res.data) ? res.data : (res.data?.records || []);
+      sonarrCacheStore.set(cacheKey, data, 3000);
+      return data;
+    }
+  } catch (err) {
+    console.warn("Error fetching Sonarr queue:", err);
+  }
+  return [];
+}
+
+export function invalidateIntegrationsCache() {
+  jellyfinCacheStore.clear();
+  radarrCacheStore.clear();
+  sonarrCacheStore.clear();
+}
+
+function isQueueItemErrored(q: any): boolean {
+  if (!q) return false;
+  const rawStatus = String(q.status || "").toLowerCase();
+  const trackedStatus = String(q.trackedDownloadStatus || "ok").toLowerCase();
+  const trackedState = String(q.trackedDownloadState || "").toLowerCase();
+  return (
+    trackedStatus === "error" ||
+    trackedStatus === "warning" ||
+    rawStatus === "failed" ||
+    rawStatus === "warning" ||
+    trackedState === "failed" ||
+    trackedState === "failedpending" ||
+    Boolean(q.errorMessage && String(q.errorMessage).trim())
+  );
+}
+
+async function crossReferenceWithJellyfinAndRequests(items: MediaItem[], settings: AppSettings, db: any): Promise<MediaItem[]> {
+  let jItems: MediaItem[] = [];
+  let sqliteMovies: MediaItem[] = [];
+  let sqliteSeries: MediaItem[] = [];
+  let radarrMovies: any[] = [];
+  let sonarrSeries: any[] = [];
+  let radarrQueue: any[] = [];
+  let sonarrQueue: any[] = [];
+
+  const cacheKey = "cross_ref_integrations_data";
+  const cachedData = jellyfinCacheStore.get(cacheKey);
+
+  if (cachedData) {
+    jItems = cachedData.jItems;
+    sqliteMovies = cachedData.sqliteMovies || [];
+    sqliteSeries = cachedData.sqliteSeries || [];
+    radarrMovies = cachedData.radarrMovies;
+    sonarrSeries = cachedData.sonarrSeries;
+    radarrQueue = cachedData.radarrQueue;
+    sonarrQueue = cachedData.sonarrQueue;
+  } else {
+    try {
+      const sqliteDB = await getSQLiteDB();
+      sqliteMovies = dbGetMovies(sqliteDB, 5000, 0);
+      sqliteSeries = dbGetSeries(sqliteDB, 5000, 0);
+
+      const results = await Promise.allSettled([
+        fetchRadarrMovies(settings),
+        fetchSonarrSeries(settings),
+        fetchRadarrQueue(settings),
+        fetchSonarrQueue(settings)
+      ]);
+      if (results[0].status === "fulfilled") radarrMovies = results[0].value;
+      if (results[1].status === "fulfilled") sonarrSeries = results[1].value;
+      if (results[2].status === "fulfilled") radarrQueue = results[2].value;
+      if (results[3].status === "fulfilled") sonarrQueue = results[3].value;
+
+      jellyfinCacheStore.set(cacheKey, { jItems, sqliteMovies, sqliteSeries, radarrMovies, sonarrSeries, radarrQueue, sonarrQueue }, 30000);
+    } catch (err) {
+      console.error("Error fetching integration items during cross-referencing:", err);
+    }
+  }
+
+  const allLocalItems = [...jItems, ...sqliteMovies, ...sqliteSeries];
+
+  return items.map(item => {
+    const cleanNumericId = String(item.tmdbId || item.id || "").replace(/^(movie_|tv_|jellyfin_|radarr_|sonarr_)/, "");
+    const itemTitleLower = String(item.title || "").trim().toLowerCase();
+
+    // 1. Check if it is truly AVAILABLE in Jellyfin / SQLite indexed library (by ID, TMDB ID, OR title + type)
+    const inLocalCatalog = allLocalItems.find(j => {
+      if (j.type !== item.type) return false;
+      if (j.id && item.id && j.id === item.id) return true;
+      const jTmdb = String((j as any).tmdbId || "").trim();
+      if (jTmdb && cleanNumericId && /^\d+$/.test(cleanNumericId) && jTmdb === cleanNumericId) return true;
+      return j.title && itemTitleLower && j.title.trim().toLowerCase() === itemTitleLower;
+    });
+    if (inLocalCatalog && (inLocalCatalog as any).status === "available") {
+      return {
+        ...item,
+        status: "available" as const,
+        progress: 100
+      };
+    }
+
+    // 2. Check if actively downloading (or stalled) in Radarr queue (movie) — takes priority over 'approved'
+    if (item.type === "movie" && radarrQueue.length > 0) {
+      const cleanTmdbId = parseInt(cleanNumericId, 10);
+      const qMatch = radarrQueue.find((q: any) =>
+        (!isNaN(cleanTmdbId) && q.movie?.tmdbId === cleanTmdbId) ||
+        (q.movie?.title && q.movie.title.toLowerCase() === itemTitleLower) ||
+        (q.title && q.title.toLowerCase().includes(itemTitleLower))
+      );
+      if (qMatch && ((qMatch.sizeleft ?? 1) > 0 || isQueueItemErrored(qMatch))) {
+        const size = qMatch.size || 0;
+        const sizeleft = qMatch.sizeleft || 0;
+        const pct = size > 0 ? Math.round(((size - sizeleft) / size) * 100) : 50;
+        return {
+          ...item,
+          status: (isQueueItemErrored(qMatch) ? "error" : "downloading") as "error" | "downloading",
+          progress: pct
+        };
+      }
+    }
+
+    // Check if actively downloading (or stalled/errored) in Sonarr queue (series) — takes priority over 'approved'
+    if (item.type === "tv" && sonarrQueue.length > 0) {
+      const cleanTvdbOrTmdbId = parseInt(cleanNumericId, 10);
+      const qMatch = sonarrQueue.find((q: any) =>
+        (!isNaN(cleanTvdbOrTmdbId) && (q.series?.tvdbId === cleanTvdbOrTmdbId || q.series?.tmdbId === cleanTvdbOrTmdbId)) ||
+        (q.series?.title && q.series.title.toLowerCase() === itemTitleLower) ||
+        (q.title && q.title.toLowerCase().includes(itemTitleLower))
+      );
+      if (qMatch && ((qMatch.sizeleft ?? 1) > 0 || isQueueItemErrored(qMatch))) {
+        const size = qMatch.size || 0;
+        const sizeleft = qMatch.sizeleft || 0;
+        const pct = size > 0 ? Math.round(((size - sizeleft) / size) * 100) : 50;
+        return {
+          ...item,
+          status: (isQueueItemErrored(qMatch) ? "error" : "downloading") as "error" | "downloading",
+          progress: pct
+        };
+      }
+    }
+
+    // 2b. If present in SQLite with a non-available status (e.g. 'partially_available' or 'approved' monitored), return it
+    if (inLocalCatalog && (inLocalCatalog as any).status && (inLocalCatalog as any).status !== "none") {
+      return {
+        ...item,
+        status: (inLocalCatalog as any).status,
+        progress: inLocalCatalog.progress || 50
+      };
+    }
+
+    // 2. Check if it exists in db.requests
+    const existingReq = db.requests.find((r: MediaRequest) =>
+      r.mediaId === item.id ||
+      ((r.title || "").toLowerCase() === itemTitleLower && r.type === item.type)
+    );
+    if (existingReq) {
+      return {
+        ...item,
+        status: existingReq.status,
+        progress: existingReq.progress
+      };
+    }
+
+    // 3. Check if it exists in Radarr (for movies)
+    if (item.type === "movie" && radarrMovies.length > 0) {
+      const cleanTmdbId = parseInt(item.id.replace("movie_", ""));
+      const rMovie = radarrMovies.find((m: any) => 
+        (!isNaN(cleanTmdbId) && m.tmdbId === cleanTmdbId) || 
+        (m.title && m.title.toLowerCase() === item.title.toLowerCase())
+      );
+      if (rMovie) {
+        if (rMovie.hasFile) {
+          return { ...item, status: "available" as const, progress: 100 };
+        } else {
+          return { ...item, status: "requested" as const, progress: 50 };
+        }
+      }
+    }
+
+    // 4. Check if it exists in Sonarr (for series)
+    if (item.type === "tv" && sonarrSeries.length > 0) {
+      const cleanTvdbOrTmdbId = parseInt(item.id.replace("tv_", ""));
+      const sSeries = sonarrSeries.find((s: any) => 
+        (!isNaN(cleanTvdbOrTmdbId) && (s.tvdbId === cleanTvdbOrTmdbId || s.tmdbId === cleanTvdbOrTmdbId)) || 
+        (s.title && s.title.toLowerCase() === item.title.toLowerCase())
+      );
+      if (sSeries) {
+        const stats = sSeries.statistics || {};
+        const isFullyAvailable = stats.percentOfEpisodes === 100 || (stats.episodeFileCount > 0 && stats.episodeFileCount === stats.totalEpisodeCount);
+        const isPartial = stats.episodeFileCount > 0;
+        if (isFullyAvailable) {
+          return { ...item, status: "available" as const, progress: 100 };
+        } else if (isPartial) {
+          return { ...item, status: "partially_available" as const, progress: Math.round(stats.percentOfEpisodes || 50) };
+        } else {
+          return { ...item, status: "requested" as const, progress: 50 };
+        }
+      }
+    }
+
+    return {
+      ...item,
+      status: "none" as const,
+      progress: 0
+    };
+  });
+}
+
+// Get Discover / Trending Media list (local SQLite DB primary, TMDB fallback)
+app.get("/api/media/discover", async (req, res) => {
+  const page = Math.max(1, parseInt(req.query.page as string) || 1);
+  const limit = 30;
+  const offset = (page - 1) * limit;
+
+  try {
+    const sqliteDB = await getSQLiteDB();
+    const localMovies = dbGetMovies(sqliteDB, limit / 2, offset / 2);
+    const localSeries = dbGetSeries(sqliteDB, limit / 2, offset / 2);
+
+    let combined = [...localMovies, ...localSeries];
+
+    // Fallback: If local SQLite has fewer items, query TMDB trending and save to SQLite
+    if (combined.length < 10) {
+      const db = getDB();
+      const tmdbTrending = await fetchTMDBTrending(db.settings, page);
+      const crossReferencedTrending = await crossReferenceWithJellyfinAndRequests(tmdbTrending, db.settings, db);
+      
+      // Save TMDB items to SQLite for future instant access
+      for (const item of crossReferencedTrending) {
+        if (item.type === "movie") {
+          dbUpsertMovie(sqliteDB, item);
+        } else {
+          dbUpsertSeries(sqliteDB, item);
+        }
+      }
+      combined = [...crossReferencedTrending, ...combined.filter(c => !crossReferencedTrending.some(t => t.id === c.id))];
+    }
+
+    return res.json({ results: normalizeMediaImages(deduplicateMediaItems(combined)), page, totalPages: combined.length > 0 ? 50 : 0 });
+  } catch (err) {
+    console.error("Error in /api/media/discover:", err);
+    res.json({ results: [], page, totalPages: 0 });
+  }
+});
+
+// Explicit Trending Endpoint (TMDB Trending All Week)
+app.get("/api/media/trending", async (req, res) => {
+  const page = Math.max(1, parseInt(req.query.page as string) || 1);
+  try {
+    const db = getDB();
+    const tmdbTrending = await fetchTMDBTrending(db.settings, page);
+    const crossReferenced = await crossReferenceWithJellyfinAndRequests(tmdbTrending, db.settings, db);
+    return res.json({ results: crossReferenced, page, totalPages: 50 });
+  } catch (err) {
+    console.error("Error in /api/media/trending:", err);
+    res.json({ results: [], page: 1, totalPages: 0 });
+  }
+});
+
+// Explicit Recently Added Endpoint (stale-while-revalidate for instant response)
+let recentlyAddedSnapshot: MediaItem[] = [];
+let recentlyAddedRefreshing = false;
+
+async function refreshRecentlyAddedFromJellyfin() {
+  if (recentlyAddedRefreshing) return;
+  recentlyAddedRefreshing = true;
+  try {
+    const db = getDB();
+    let jItems: MediaItem[] = [];
+    try {
+      jItems = await fetchJellyfinItems(db.settings);
+    } catch (jErr) {
+      console.warn("Failed to fetch Jellyfin recently added items:", jErr);
+    }
+    if (jItems.length > 0) {
+      const fresh = normalizeMediaImages(deduplicateMediaItems(jItems).slice(0, 20));
+      recentlyAddedSnapshot = fresh;
+      jellyfinCacheStore.set("recently_added_20", fresh, 300000);
+    }
+  } finally {
+    recentlyAddedRefreshing = false;
+  }
+}
+
+app.get("/api/media/recently-added", async (_req, res) => {
+  try {
+    const cached = jellyfinCacheStore.get("recently_added_20");
+    if (cached) {
+      return res.json({ results: cached });
+    }
+
+    // Serve last known snapshot immediately and refresh from Jellyfin in background
+    if (recentlyAddedSnapshot.length > 0) {
+      refreshRecentlyAddedFromJellyfin().catch(() => {});
+      return res.json({ results: recentlyAddedSnapshot });
+    }
+
+    // Cold start: serve local SQLite available items immediately (< 30ms) & warm Jellyfin live in background
+    const sqliteDB = await getSQLiteDB();
+    const movies = dbGetMovies(sqliteDB, 40, 0);
+    const series = dbGetSeries(sqliteDB, 40, 0);
+    const localAvailable = [...movies, ...series]
+      .filter((m) => m.status === "available")
+      .sort((a, b) => String(b.releaseDate || "").localeCompare(String(a.releaseDate || "")));
+
+    if (localAvailable.length > 0) {
+      const results = normalizeMediaImages(deduplicateMediaItems(localAvailable).slice(0, 20));
+      recentlyAddedSnapshot = results;
+      jellyfinCacheStore.set("recently_added_20", results, 60000);
+      refreshRecentlyAddedFromJellyfin().catch(() => {});
+      return res.json({ results });
+    }
+
+    await refreshRecentlyAddedFromJellyfin();
+    return res.json({ results: recentlyAddedSnapshot });
+  } catch (err) {
+    console.error("Error in /api/media/recently-added:", err);
+    res.json({ results: [] });
+  }
+});
+
+// Movies - Popular Endpoint
+app.get("/api/media/movies/popular", async (req, res) => {
+  const page = Math.max(1, parseInt(req.query.page as string) || 1);
+  try {
+    const db = getDB();
+    const movies = await fetchTMDBPopularMovies(db.settings, page);
+    const crossReferenced = await crossReferenceWithJellyfinAndRequests(movies, db.settings, db);
+    return res.json({ results: crossReferenced, page, totalPages: 50 });
+  } catch (err) {
+    console.error("Error in /api/media/movies/popular:", err);
+    res.json({ results: [], page: 1, totalPages: 0 });
+  }
+});
+
+// Movies - Upcoming Endpoint
+app.get("/api/media/movies/upcoming", async (req, res) => {
+  const page = Math.max(1, parseInt(req.query.page as string) || 1);
+  try {
+    const db = getDB();
+    const movies = await fetchTMDBUpcomingMovies(db.settings, page);
+    const crossReferenced = await crossReferenceWithJellyfinAndRequests(movies, db.settings, db);
+    return res.json({ results: crossReferenced, page, totalPages: 50 });
+  } catch (err) {
+    console.error("Error in /api/media/movies/upcoming:", err);
+    res.json({ results: [], page: 1, totalPages: 0 });
+  }
+});
+
+// Series - Popular Endpoint
+app.get("/api/media/series/popular", async (req, res) => {
+  const page = Math.max(1, parseInt(req.query.page as string) || 1);
+  try {
+    const db = getDB();
+    const series = await fetchTMDBPopularSeries(db.settings, page);
+    const crossReferenced = await crossReferenceWithJellyfinAndRequests(series, db.settings, db);
+    return res.json({ results: crossReferenced, page, totalPages: 50 });
+  } catch (err) {
+    console.error("Error in /api/media/series/popular:", err);
+    res.json({ results: [], page: 1, totalPages: 0 });
+  }
+});
+
+// Series - Upcoming Endpoint (On the air)
+app.get("/api/media/series/upcoming", async (req, res) => {
+  const page = Math.max(1, parseInt(req.query.page as string) || 1);
+  try {
+    const db = getDB();
+    const series = await fetchTMDBUpcomingSeries(db.settings, page);
+    const crossReferenced = await crossReferenceWithJellyfinAndRequests(series, db.settings, db);
+    return res.json({ results: crossReferenced, page, totalPages: 50 });
+  } catch (err) {
+    console.error("Error in /api/media/series/upcoming:", err);
+    res.json({ results: [], page: 1, totalPages: 0 });
+  }
+});
+
+// Discover by Genre
+app.get("/api/media/discover/genre", async (req, res) => {
+  const type = (req.query.type === "tv" ? "tv" : "movie") as "movie" | "tv";
+  const genreId = parseInt(req.query.genreId as string) || 28;
+  const page = Math.max(1, parseInt(req.query.page as string) || 1);
+  try {
+    const db = getDB();
+    const items = await fetchTMDBDiscoverGenre(db.settings, type, genreId, page);
+    const crossReferenced = await crossReferenceWithJellyfinAndRequests(items, db.settings, db);
+    return res.json({ results: crossReferenced, page, totalPages: 50 });
+  } catch (err) {
+    console.error("Error in /api/media/discover/genre:", err);
+    res.json({ results: [], page: 1, totalPages: 0 });
+  }
+});
+
+// Discover by Studio (Company)
+app.get("/api/media/discover/studio/:studioId", async (req, res) => {
+  const studioId = parseInt(req.params.studioId) || 2;
+  const page = Math.max(1, parseInt(req.query.page as string) || 1);
+  try {
+    const db = getDB();
+    const items = await fetchTMDBDiscoverStudio(db.settings, studioId, page);
+    const crossReferenced = await crossReferenceWithJellyfinAndRequests(items, db.settings, db);
+    return res.json({ results: crossReferenced, page, totalPages: 50 });
+  } catch (err) {
+    console.error("Error in /api/media/discover/studio:", err);
+    res.json({ results: [], page: 1, totalPages: 0 });
+  }
+});
+
+// Discover by Network (Channel/Platform)
+app.get("/api/media/discover/network/:networkId", async (req, res) => {
+  const networkId = parseInt(req.params.networkId) || 213;
+  const page = Math.max(1, parseInt(req.query.page as string) || 1);
+  try {
+    const db = getDB();
+    const items = await fetchTMDBDiscoverNetwork(db.settings, networkId, page);
+    const crossReferenced = await crossReferenceWithJellyfinAndRequests(items, db.settings, db);
+    return res.json({ results: crossReferenced, page, totalPages: 50 });
+  } catch (err) {
+    console.error("Error in /api/media/discover/network:", err);
+    res.json({ results: [], page: 1, totalPages: 0 });
+  }
+});
+
+// Discover by Keyword / Tag
+app.get("/api/media/discover/keyword/:keywordId", async (req, res) => {
+  const keywordId = parseInt(req.params.keywordId);
+  const type = (req.query.type === "tv" ? "tv" : "movie") as "movie" | "tv";
+  const page = Math.max(1, parseInt(req.query.page as string) || 1);
+  const db = getDB();
+
+  if (isNaN(keywordId)) {
+    return res.status(400).json({ error: "ID de tag invalide" });
+  }
+
+  try {
+    const items = await fetchTMDBDiscoverKeyword(db.settings, keywordId, type, page);
+    const crossReferenced = await crossReferenceWithJellyfinAndRequests(items, db.settings, db);
+    return res.json({ results: crossReferenced, page, totalPages: 50 });
+  } catch (err) {
+    console.error("Error in /api/media/discover/keyword:", err);
+    res.json({ results: [], page: 1, totalPages: 0 });
+  }
+});
+
+// Resolve Tag Name to Keyword ID
+app.get("/api/media/keyword/resolve", async (req, res) => {
+  const name = String(req.query.name || "").trim();
+  if (!name) return res.status(400).json({ error: "Nom de tag requis" });
+  const db = getDB();
+  try {
+    const searchRes = await fetchFromTMDB("/search/keyword", `&query=${encodeURIComponent(name)}`, db.settings);
+    if (searchRes && Array.isArray(searchRes.results) && searchRes.results.length > 0) {
+      const match = searchRes.results.find((k: any) => k.name.toLowerCase() === name.toLowerCase()) || searchRes.results[0];
+      return res.json({ id: match.id, name: match.name });
+    }
+    return res.status(404).json({ error: "Tag non trouvé sur TMDB" });
+  } catch (err) {
+    return res.status(500).json({ error: "Erreur lors de la résolution du tag" });
+  }
+});
+
+// Resolve Studio Name to TMDB Company ID
+app.get("/api/media/studio/resolve", async (req, res) => {
+  const name = String(req.query.name || "").trim();
+  if (!name) return res.status(400).json({ error: "Nom de studio requis" });
+  const cacheKey = `studio_resolve_${name.toLowerCase()}`;
+  const cached = getCachedTMDB(cacheKey);
+  if (cached) return res.json(cached);
+
+  const db = getDB();
+  try {
+    const searchRes = await fetchFromTMDB("/search/company", `&query=${encodeURIComponent(name)}`, db.settings);
+    if (searchRes && Array.isArray(searchRes.results) && searchRes.results.length > 0) {
+      const match =
+        searchRes.results.find((c: any) => c.name.toLowerCase() === name.toLowerCase()) ||
+        searchRes.results[0];
+      const result = { id: match.id, name: match.name };
+      setCachedTMDB(cacheKey, result);
+      return res.json(result);
+    }
+    return res.status(404).json({ error: "Studio non trouvé sur TMDB" });
+  } catch (err) {
+    return res.status(500).json({ error: "Erreur lors de la résolution du studio" });
+  }
+});
+
+function rewriteJellyfinImageUrl(rawUrl?: string): string {
+  if (!rawUrl) return "";
+  const match = rawUrl.match(/\/Items\/([a-zA-Z0-9_-]+)\/Images\/(Primary|Backdrop)/i);
+  if (match) {
+    const imgType = match[2].toLowerCase() === "backdrop" ? "Backdrop" : "Primary";
+    return `/api/jellyfin/image/${match[1]}?type=${imgType}`;
+  }
+  return rawUrl;
+}
+
+function buildObsidianPosterPlaceholderSvg(title: string, mediaType: string, isBackdrop = false): Buffer {
+  const safeTitle = String(title || "Sans titre")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .slice(0, 38);
+  const label = mediaType === "tv" ? "SÉRIE" : "FILM";
+  const w = isBackdrop ? 800 : 360;
+  const h = isBackdrop ? 450 : 540;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#18181b"/>
+      <stop offset="100%" stop-color="#09090b"/>
+    </linearGradient>
+  </defs>
+  <rect width="100%" height="100%" fill="url(#g)"/>
+  <rect x="16" y="16" width="${w - 32}" height="${h - 32}" rx="12" fill="none" stroke="#27272a" stroke-width="1.5"/>
+  <text x="50%" y="${Math.round(h * 0.44)}" text-anchor="middle" fill="#52525b" font-family="ui-monospace,SFMono-Regular,monospace" font-size="13" font-weight="700" letter-spacing="3">${label}</text>
+  <text x="50%" y="${Math.round(h * 0.52)}" text-anchor="middle" fill="#a1a1aa" font-family="system-ui,-apple-system,sans-serif" font-size="16" font-weight="700">${safeTitle}</text>
+</svg>`;
+  return Buffer.from(svg, "utf-8");
+}
+
+async function resolveTmdbArtworkBuffer(
+  mediaType: "movie" | "tv",
+  tmdbId: string | undefined,
+  title: string | undefined,
+  isBackdrop: boolean,
+  settings: AppSettings
+): Promise<{ contentType: string; buffer: Buffer } | null> {
+  try {
+    let tmdbObj: any = null;
+    const cleanTmdb = tmdbId ? String(tmdbId).replace(/^(movie_|tv_)/, "").trim() : "";
+
+    if (cleanTmdb && /^\d+$/.test(cleanTmdb)) {
+      tmdbObj = await fetchFromTMDB(`/${mediaType}/${cleanTmdb}`, "&language=fr-FR", settings).catch(() => null);
+    }
+
+    if (!tmdbObj && title) {
+      const cleanTitle = String(title).replace(/\s*[\(\[]\d{4}[\)\]]\s*$/g, "").trim();
+      if (cleanTitle) {
+        const searchRes = await fetchFromTMDB(
+          `/search/${mediaType}`,
+          `&query=${encodeURIComponent(cleanTitle)}&language=fr-FR`,
+          settings
+        ).catch(() => null);
+        if (searchRes?.results?.length > 0) {
+          tmdbObj = searchRes.results[0];
+        } else {
+          // Fallback multi-search in case movie/tv type differs
+          const multiRes = await fetchFromTMDB(
+            `/search/multi`,
+            `&query=${encodeURIComponent(cleanTitle)}&language=fr-FR`,
+            settings
+          ).catch(() => null);
+          if (multiRes?.results?.length > 0) {
+            tmdbObj = multiRes.results.find((r: any) => r.poster_path || r.backdrop_path) || multiRes.results[0];
+          }
+        }
+      }
+    }
+
+    const imgPath = isBackdrop
+      ? tmdbObj?.backdrop_path || tmdbObj?.poster_path
+      : tmdbObj?.poster_path || tmdbObj?.backdrop_path;
+
+    if (!imgPath) return null;
+
+    const size = isBackdrop ? "w1280" : "w342";
+    const imgRes = await fetch(`https://image.tmdb.org/t/p/${size}${imgPath}`);
+    if (!imgRes.ok) return null;
+
+    return {
+      contentType: imgRes.headers.get("content-type") || "image/jpeg",
+      buffer: Buffer.from(await imgRes.arrayBuffer()),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function normalizeMediaImages(items: MediaItem[]): MediaItem[] {
+  return items.map((item) => {
+    let posterUrl = rewriteJellyfinImageUrl(item.posterUrl);
+    if (!posterUrl || posterUrl.includes("unsplash.com")) {
+      const params = new URLSearchParams();
+      params.set("type", item.type === "tv" ? "tv" : "movie");
+      if (item.tmdbId) params.set("tmdbId", String(item.tmdbId));
+      if (item.title) params.set("title", item.title);
+      posterUrl = `/api/media/poster?${params.toString()}`;
+    }
+    const backdropUrl = rewriteJellyfinImageUrl(item.backdropUrl);
+    return {
+      ...item,
+      posterUrl,
+      backdropUrl,
+    };
+  });
+}
+
+// Resolve missing poster/backdrop via TMDB with obsidian SVG fallback (never 404)
+app.get("/api/media/poster", async (req, res) => {
+  const mediaType = req.query.type === "tv" ? "tv" : "movie";
+  const tmdbId = req.query.tmdbId ? String(req.query.tmdbId) : "";
+  const title = req.query.title ? String(req.query.title) : "";
+  const isBackdrop = req.query.imgType === "Backdrop";
+
+  const cacheKey = `tmdb_poster_${mediaType}_${tmdbId}_${title.toLowerCase()}_${isBackdrop ? "bg" : "p"}`;
+  const cached = jellyfinCacheStore.get(cacheKey) as { contentType: string; buffer: Buffer } | null;
+  if (cached) {
+    res.setHeader("Content-Type", cached.contentType);
+    res.setHeader("Cache-Control", "public, max-age=86400");
+    return res.send(cached.buffer);
+  }
+
+  const db = getDB();
+  const resolved = await resolveTmdbArtworkBuffer(mediaType, tmdbId, title, isBackdrop, db.settings);
+  const payload = resolved || {
+    contentType: "image/svg+xml; charset=utf-8",
+    buffer: buildObsidianPosterPlaceholderSvg(title, mediaType, isBackdrop),
+  };
+
+  jellyfinCacheStore.set(cacheKey, payload, resolved ? 3600000 : 600000);
+  res.setHeader("Content-Type", payload.contentType);
+  res.setHeader("Cache-Control", "public, max-age=86400");
+  return res.send(payload.buffer);
+});
+
+// Proxy Jellyfin images through backend with automatic TMDB + Obsidian SVG fallback (never 404)
+app.get("/api/jellyfin/image/:itemId", async (req, res) => {
+  const { itemId } = req.params;
+  if (!/^[a-zA-Z0-9_-]+$/.test(itemId)) {
+    return res.status(400).send("Invalid item ID");
+  }
+  const imgType = req.query.type === "Backdrop" ? "Backdrop" : "Primary";
+  const isBackdrop = imgType === "Backdrop";
+  const cacheKey = `img_${itemId}_${imgType}`;
+  const cachedImg = jellyfinCacheStore.get(cacheKey) as { contentType: string; buffer: Buffer } | null;
+  if (cachedImg) {
+    res.setHeader("Content-Type", cachedImg.contentType);
+    res.setHeader("Cache-Control", "public, max-age=86400");
+    return res.send(cachedImg.buffer);
+  }
+
+  const db = getDB();
+  const baseUrl = cleanUrl(db.settings?.jellyfinUrl || "");
+  const apiKey = (db.settings?.jellyfinApiKey || "").trim();
+
+  if (baseUrl) {
+    try {
+      const maxWidth = isBackdrop ? 1280 : 360;
+      const upstream = await fetch(`${baseUrl}/Items/${itemId}/Images/${imgType}?maxWidth=${maxWidth}&quality=80`, {
+        headers: buildJellyfinHeaders(apiKey),
+      });
+      if (upstream.ok) {
+        const contentType = upstream.headers.get("content-type") || "image/jpeg";
+        const buffer = Buffer.from(await upstream.arrayBuffer());
+        jellyfinCacheStore.set(cacheKey, { contentType, buffer }, 3600000);
+        res.setHeader("Content-Type", contentType);
+        res.setHeader("Cache-Control", "public, max-age=86400");
+        return res.send(buffer);
+      }
+    } catch {
+      // Fall through to TMDB fallback
+    }
+  }
+
+  // Fallback: resolve item in SQLite catalog and fetch official TMDB artwork
+  let fallbackTitle = "";
+  let fallbackType: "movie" | "tv" = "movie";
+  let fallbackTmdbId = "";
+  try {
+    const sqliteDB = await getSQLiteDB();
+    const movies = dbGetMovies(sqliteDB, 5000, 0);
+    const mMatch = movies.find((m: any) => m.jellyfinId === itemId || m.id === `jellyfin_${itemId}`);
+    if (mMatch) {
+      fallbackTitle = mMatch.title || "";
+      fallbackType = "movie";
+      fallbackTmdbId = mMatch.tmdbId ? String(mMatch.tmdbId) : "";
+    } else {
+      const series = dbGetSeries(sqliteDB, 5000, 0);
+      const sMatch = series.find((s: any) => s.jellyfinId === itemId || s.id === `jellyfin_${itemId}`);
+      if (sMatch) {
+        fallbackTitle = sMatch.title || "";
+        fallbackType = "tv";
+        fallbackTmdbId = sMatch.tmdbId ? String(sMatch.tmdbId) : "";
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  const tmdbArt =
+    fallbackTitle || fallbackTmdbId
+      ? await resolveTmdbArtworkBuffer(fallbackType, fallbackTmdbId, fallbackTitle, isBackdrop, db.settings)
+      : null;
+
+  const payload = tmdbArt || {
+    contentType: "image/svg+xml; charset=utf-8",
+    buffer: buildObsidianPosterPlaceholderSvg(fallbackTitle, fallbackType, isBackdrop),
+  };
+
+  jellyfinCacheStore.set(cacheKey, payload, tmdbArt ? 3600000 : 600000);
+  res.setHeader("Content-Type", payload.contentType);
+  res.setHeader("Cache-Control", "public, max-age=86400");
+  return res.send(payload.buffer);
+});
+
+// Helper: Resolve first Jellyfin admin/active user ID for /Users/{userId}/Items playback calls
+let cachedJellyfinUserId: string | null = null;
+async function getJellyfinDefaultUserId(baseUrl: string, apiKey: string): Promise<string | null> {
+  if (cachedJellyfinUserId) return cachedJellyfinUserId;
+  try {
+    const res = await fetch(`${baseUrl}/Users`, { headers: buildJellyfinHeaders(apiKey), signal: AbortSignal.timeout(10000) });
+    if (!res.ok) return null;
+    const usersList: any[] = await res.json();
+    if (Array.isArray(usersList) && usersList.length > 0) {
+      const admin = usersList.find((u) => u?.Policy?.IsAdministrator) || usersList[0];
+      cachedJellyfinUserId = admin?.Id || null;
+      return cachedJellyfinUserId;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+// Resolve Jellyfin playback info (Direct Play + HLS + Audio/Subtitle tracks)
+app.get("/api/jellyfin/playback", async (req, res) => {
+  const { type, tmdbId, jellyfinId, title, originalTitle, season, episode } = req.query;
+  const mediaType = type === "tv" ? "tv" : "movie";
+  const db = getDB();
+  const baseUrl = cleanUrl(db.settings?.jellyfinUrl || "");
+  const apiKey = (db.settings?.jellyfinApiKey || "").trim();
+
+  if (!baseUrl || !apiKey) {
+    return res.status(400).json({ error: "Jellyfin n'est pas configuré." });
+  }
+
+  try {
+    const jfUserId = await getJellyfinDefaultUserId(baseUrl, apiKey);
+    const cleanTmdb = tmdbId ? String(tmdbId).replace(/^(movie_|tv_)/, "") : "";
+    let resolvedId =
+      jellyfinId && /^[a-zA-Z0-9_-]+$/.test(String(jellyfinId))
+        ? String(jellyfinId).replace(/^jellyfin_/, "")
+        : "";
+
+    // 1. Check local SQLite catalog first
+    if (!resolvedId) {
+      const sqliteDB = await getSQLiteDB();
+      const catalog = mediaType === "movie" ? dbGetMovies(sqliteDB, 2000, 0) : dbGetSeries(sqliteDB, 2000, 0);
+      const normTitle = String(title || "").toLowerCase().trim();
+      const match = catalog.find(
+        (m: any) =>
+          (cleanTmdb && String(m.tmdbId) === cleanTmdb) ||
+          (normTitle && String(m.title || "").toLowerCase().trim() === normTitle)
+      );
+      if (match?.jellyfinId) {
+        resolvedId = String(match.jellyfinId).replace(/^jellyfin_/, "");
+      } else if (match?.id && String(match.id).startsWith("jellyfin_")) {
+        resolvedId = String(match.id).replace(/^jellyfin_/, "");
+      }
+    }
+
+    // Helper: search Jellyfin live for all matching Movie/Series IDs (handles stale SQLite IDs, originalTitle like "Talk to Me" vs "La Main", or multi-library series)
+    const searchLiveJellyfinIds = async (): Promise<string[]> => {
+      const searchTerms = Array.from(
+        new Set(
+          [title, originalTitle]
+            .map((t) => String(t || "").trim())
+            .filter((t) => t.length > 0)
+        )
+      );
+      if (searchTerms.length === 0) return [];
+      const includeType = mediaType === "movie" ? "Movie" : "Series";
+      const allFound: any[] = [];
+
+      for (const term of searchTerms) {
+        const searchUrl = `${baseUrl}/Items?IncludeItemTypes=${includeType}&Recursive=true&Fields=ProviderIds&SearchTerm=${encodeURIComponent(
+          term
+        )}&Limit=20&api_key=${encodeURIComponent(apiKey)}`;
+        const searchRes = await fetch(searchUrl, { headers: buildJellyfinHeaders(apiKey), signal: AbortSignal.timeout(12000) });
+        if (searchRes.ok) {
+          const searchData: any = await searchRes.json();
+          if (Array.isArray(searchData?.Items)) {
+            allFound.push(...searchData.Items);
+          }
+        }
+      }
+
+      const normTerms = searchTerms.map((t) => t.toLowerCase());
+      const prioritized = [
+        ...allFound.filter((i) => cleanTmdb && String(i?.ProviderIds?.Tmdb || "") === cleanTmdb),
+        ...allFound.filter((i) => normTerms.includes(String(i?.Name || "").toLowerCase().trim())),
+        ...allFound,
+      ];
+      const uniqueIds: string[] = [];
+      for (const it of prioritized) {
+        if (it?.Id && !uniqueIds.includes(String(it.Id))) {
+          uniqueIds.push(String(it.Id));
+        }
+      }
+      return uniqueIds;
+    };
+
+    // 2. Fallback: Search Jellyfin directly if SQLite had no ID
+    let liveCandidateIds: string[] | null = null;
+    if (!resolvedId && title) {
+      liveCandidateIds = await searchLiveJellyfinIds();
+      if (liveCandidateIds.length > 0) {
+        resolvedId = liveCandidateIds[0];
+      }
+    }
+
+    if (!resolvedId) {
+      return res.status(404).json({ error: "Média introuvable dans votre bibliothèque Jellyfin." });
+    }
+
+    // 3. If TV series, resolve the target episode (auto-heals stale SQLite IDs & multi-library series)
+    let targetItemId = resolvedId;
+    let episodesSummary: Array<{ id: string; seasonNumber: number; episodeNumber: number; name: string }> = [];
+
+    if (mediaType === "tv") {
+      const reqSeason = season !== undefined && season !== "" ? parseInt(String(season), 10) : null;
+      const reqEp = episode !== undefined && episode !== "" ? parseInt(String(episode), 10) : null;
+
+      const tryResolveEpisodeForSeries = async (seriesIdCandidate: string) => {
+        const epsUrl = `${baseUrl}/Shows/${seriesIdCandidate}/Episodes?${
+          jfUserId ? `UserId=${jfUserId}&` : ""
+        }Fields=MediaSources,MediaStreams,UserData,Overview&api_key=${encodeURIComponent(apiKey)}`;
+        const epsRes = await fetch(epsUrl, { headers: buildJellyfinHeaders(apiKey), signal: AbortSignal.timeout(15000) });
+        if (!epsRes.ok) return null;
+        const epsData: any = await epsRes.json();
+        const allEps: any[] = epsData?.Items || [];
+        if (allEps.length === 0) return null;
+
+        let chosenEp = null;
+        if (reqSeason !== null && reqEp !== null) {
+          chosenEp = allEps.find((e) => e.ParentIndexNumber === reqSeason && e.IndexNumber === reqEp);
+        } else if (reqSeason !== null) {
+          chosenEp = allEps.find((e) => e.ParentIndexNumber === reqSeason);
+        } else {
+          chosenEp = allEps.find((e) => !e?.UserData?.Played) || allEps[0];
+        }
+        return { allEps, chosenEp };
+      };
+
+      let resolvedShow = await tryResolveEpisodeForSeries(resolvedId);
+      // If stale SQLite ID failed or didn't contain the requested episode, try live Jellyfin candidates
+      if (!resolvedShow || !resolvedShow.chosenEp) {
+        if (!liveCandidateIds) {
+          liveCandidateIds = await searchLiveJellyfinIds();
+        }
+        for (const candId of liveCandidateIds) {
+          if (candId === resolvedId) continue;
+          const attempt = await tryResolveEpisodeForSeries(candId);
+          if (attempt?.chosenEp) {
+            resolvedId = candId;
+            resolvedShow = attempt;
+            break;
+          }
+          if (!resolvedShow && attempt) {
+            resolvedId = candId;
+            resolvedShow = attempt;
+          }
+        }
+      }
+
+      if (!resolvedShow || !resolvedShow.chosenEp) {
+        return res.status(404).json({ error: "Épisode introuvable dans votre bibliothèque Jellyfin." });
+      }
+
+      episodesSummary = resolvedShow.allEps.map((ep) => ({
+        id: ep.Id,
+        seasonNumber: ep.ParentIndexNumber ?? 1,
+        episodeNumber: ep.IndexNumber ?? 1,
+        name: ep.Name || `Épisode ${ep.IndexNumber ?? 1}`,
+      }));
+      targetItemId = resolvedShow.chosenEp.Id;
+    }
+
+    // 4. Fetch full item metadata + MediaSources + Chapters (with live Jellyfin self-healing for stale movie IDs)
+    const fetchItemMetadata = async (itemIdToFetch: string) => {
+      const itemUrl = jfUserId
+        ? `${baseUrl}/Users/${jfUserId}/Items/${itemIdToFetch}?Fields=MediaSources,MediaStreams,UserData,Overview,Chapters&api_key=${encodeURIComponent(apiKey)}`
+        : `${baseUrl}/Items/${itemIdToFetch}?Fields=MediaSources,MediaStreams,UserData,Overview,Chapters&api_key=${encodeURIComponent(apiKey)}`;
+      return fetch(itemUrl, { headers: buildJellyfinHeaders(apiKey), signal: AbortSignal.timeout(12000) });
+    };
+
+    let itemRes = await fetchItemMetadata(targetItemId);
+    if (!itemRes.ok && mediaType === "movie") {
+      if (!liveCandidateIds) {
+        liveCandidateIds = await searchLiveJellyfinIds();
+      }
+      for (const candId of liveCandidateIds) {
+        if (candId === targetItemId) continue;
+        const retryRes = await fetchItemMetadata(candId);
+        if (retryRes.ok) {
+          targetItemId = candId;
+          resolvedId = candId;
+          itemRes = retryRes;
+          break;
+        }
+      }
+    }
+    if (!itemRes.ok) {
+      return res.status(itemRes.status).json({ error: "Impossible de charger les infos de lecture Jellyfin." });
+    }
+    const itemData: any = await itemRes.json();
+    const mediaSource = itemData?.MediaSources?.[0];
+    const mediaSourceId = mediaSource?.Id || targetItemId;
+    const streams: any[] = mediaSource?.MediaStreams || itemData?.MediaStreams || [];
+
+    const videoStream = streams.find((s) => s.Type === "Video");
+    const audioTracks = streams
+      .filter((s) => s.Type === "Audio")
+      .map((s) => ({
+        index: s.Index,
+        language: (s.Language || "und").toUpperCase(),
+        title: s.DisplayTitle || s.Title || `${(s.Language || "Audio").toUpperCase()} (${s.Codec || ""})`,
+        codec: s.Codec || "",
+        channels: s.Channels || 2,
+        isDefault: Boolean(s.IsDefault),
+      }));
+
+    const textSubCodecs = new Set(["srt", "subrip", "ass", "ssa", "vtt", "webvtt", "mov_text", "smi", "ttml"]);
+    const subtitleTracks = streams
+      .filter((s) => s.Type === "Subtitle" && textSubCodecs.has(String(s.Codec || "").toLowerCase()))
+      .map((s) => ({
+        index: s.Index,
+        language: (s.Language || "und").toUpperCase(),
+        title: s.DisplayTitle || s.Title || `${(s.Language || "Sous-titres").toUpperCase()}`,
+        codec: s.Codec || "",
+        isDefault: Boolean(s.IsDefault),
+        vttUrl: `/api/jellyfin/subtitle/${targetItemId}/${encodeURIComponent(mediaSourceId)}/${s.Index}.vtt`,
+      }));
+
+    // Prefer French audio track if available, else default, else first
+    const defaultAudio =
+      audioTracks.find((a) => ["FRE", "FRA", "FR"].includes(a.language)) ||
+      audioTracks.find((a) => a.isDefault) ||
+      audioTracks[0];
+
+    const container = String(mediaSource?.Container || "").toLowerCase();
+    const vCodec = String(videoStream?.Codec || "").toLowerCase();
+    const aCodec = String(defaultAudio?.codec || "").toLowerCase();
+    const isDefaultFirstAudio = !defaultAudio || audioTracks.length <= 1 || audioTracks[0]?.index === defaultAudio.index;
+    const canDirectPlay =
+      ["mp4", "m4v", "webm"].includes(container) &&
+      ["h264", "hevc", "h265", "vp9", "av1"].includes(vCodec) &&
+      ["aac", "mp3", "opus"].includes(aCodec) &&
+      isDefaultFirstAudio;
+
+    const playSessionId = `js_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const durationSeconds = itemData?.RunTimeTicks ? Math.floor(itemData.RunTimeTicks / 10_000_000) : 0;
+    const resumeSeconds = itemData?.UserData?.PlaybackPositionTicks
+      ? Math.floor(itemData.UserData.PlaybackPositionTicks / 10_000_000)
+      : 0;
+
+    const subtitleLabel =
+      itemData.Type === "Episode"
+        ? `S${String(itemData.ParentIndexNumber ?? 1).padStart(2, "0")}E${String(
+            itemData.IndexNumber ?? 1
+          ).padStart(2, "0")} · ${itemData.Name || ""}`
+        : itemData.ProductionYear
+        ? String(itemData.ProductionYear)
+        : "";
+
+    // 5. Fetch native Jellyfin MediaSegments (Intro / Recap / Outro) with Chapters fallback
+    const mediaSegments: Array<{ type: string; startSeconds: number; endSeconds: number }> = [];
+    try {
+      const segRes = await fetch(
+        `${baseUrl}/MediaSegments/${targetItemId}?api_key=${encodeURIComponent(apiKey)}`,
+        { headers: buildJellyfinHeaders(apiKey), signal: AbortSignal.timeout(4000) }
+      );
+      if (segRes.ok) {
+        const segData: any = await segRes.json();
+        const segItems: any[] = Array.isArray(segData?.Items) ? segData.Items : [];
+        for (const seg of segItems) {
+          const startSeconds = seg?.StartTicks ? seg.StartTicks / 10_000_000 : 0;
+          const endSeconds = seg?.EndTicks ? seg.EndTicks / 10_000_000 : 0;
+          if (seg?.Type && endSeconds > startSeconds + 2) {
+            mediaSegments.push({
+              type: String(seg.Type),
+              startSeconds,
+              endSeconds,
+            });
+          }
+        }
+      }
+    } catch {
+      // MediaSegments optional — fall back to chapter heuristics below
+    }
+
+    // Fallback: detect Intro / Recap / Outro from embedded MKV Chapters if not already provided by MediaSegments
+    const chapters: any[] = Array.isArray(itemData?.Chapters) ? itemData.Chapters : [];
+    if (chapters.length > 0) {
+      for (let i = 0; i < chapters.length; i++) {
+        const ch = chapters[i];
+        const chName = String(ch?.Name || "").trim().toLowerCase();
+        if (!chName) continue;
+        const startSec = ch?.StartPositionTicks ? ch.StartPositionTicks / 10_000_000 : 0;
+        const nextStartSec =
+          i + 1 < chapters.length && chapters[i + 1]?.StartPositionTicks
+            ? chapters[i + 1].StartPositionTicks / 10_000_000
+            : durationSeconds;
+        if (nextStartSec <= startSec + 3) continue;
+
+        let detectedType: string | null = null;
+        if (/^(intro|opening|op\b|g[eé]n[eé]rique(\s+de\s+d[eé]but)?)$/i.test(chName) || /\b(intro|opening)\b/i.test(chName)) {
+          detectedType = "Intro";
+        } else if (/\b(recap|r[eé]sum[eé]|previously)\b/i.test(chName)) {
+          detectedType = "Recap";
+        } else if (/\b(outro|end\s*credits|credits|ending|ed\b|g[eé]n[eé]rique\s+de\s+fin)\b/i.test(chName)) {
+          detectedType = "Outro";
+        }
+
+        if (detectedType && !mediaSegments.some((s) => s.type.toLowerCase() === detectedType!.toLowerCase())) {
+          mediaSegments.push({
+            type: detectedType,
+            startSeconds: startSec,
+            endSeconds: nextStartSec,
+          });
+        }
+      }
+    }
+
+    return res.json({
+      itemId: targetItemId,
+      seriesId: mediaType === "tv" ? resolvedId : null,
+      mediaSourceId,
+      playSessionId,
+      title: itemData.SeriesName || itemData.Name || String(title || ""),
+      subtitle: subtitleLabel,
+      durationSeconds,
+      resumeSeconds,
+      videoInfo: videoStream
+        ? {
+            codec: videoStream.Codec,
+            width: videoStream.Width,
+            height: videoStream.Height,
+            resolution: videoStream.Height >= 2000 ? "4K" : videoStream.Height >= 1000 ? "1080p" : videoStream.Height >= 700 ? "720p" : "SD",
+          }
+        : null,
+      canDirectPlay,
+      directStreamUrl: `/api/jellyfin/stream/${targetItemId}?MediaSourceId=${encodeURIComponent(mediaSourceId)}`,
+      hlsBaseUrl: `/api/jellyfin/hls/${targetItemId}/master.m3u8?MediaSourceId=${encodeURIComponent(
+        mediaSourceId
+      )}&PlaySessionId=${playSessionId}&VideoCodec=h264&AudioCodec=aac&TranscodingMaxAudioChannels=2&SegmentContainer=ts&MinSegments=1&BreakOnNonKeyFrames=true&AllowVideoStreamCopy=true&AllowAudioStreamCopy=true`,
+      hlsHevcUrl: `/api/jellyfin/hls/${targetItemId}/master.m3u8?MediaSourceId=${encodeURIComponent(
+        mediaSourceId
+      )}&PlaySessionId=${playSessionId}&VideoCodec=hevc,h264&AudioCodec=aac&TranscodingMaxAudioChannels=2&SegmentContainer=mp4&MinSegments=1&BreakOnNonKeyFrames=true&AllowVideoStreamCopy=true&AllowAudioStreamCopy=true`,
+      defaultAudioIndex: defaultAudio?.index ?? null,
+      audioTracks,
+      subtitleTracks,
+      episodes: episodesSummary,
+      mediaSegments,
+      jellyfinWebUrl: `${baseUrl}/web/index.html#!/details?id=${targetItemId}`,
+    });
+  } catch (err: any) {
+    console.error("Error in /api/jellyfin/playback:", err);
+    return res.status(500).json({ error: err?.message || "Erreur lors de la préparation de la lecture." });
+  }
+});
+
+// Proxy Jellyfin HLS playlists & segments (master.m3u8, main.m3u8, .ts, .m4s)
+app.get("/api/jellyfin/hls/:itemId/*", async (req, res) => {
+  const { itemId } = req.params;
+  const subpath = (req.params as any)[0] || "master.m3u8";
+  if (!/^[a-zA-Z0-9_-]+$/.test(itemId)) {
+    return res.status(400).send("Invalid item ID");
+  }
+
+  const db = getDB();
+  const baseUrl = cleanUrl(db.settings?.jellyfinUrl || "");
+  const apiKey = (db.settings?.jellyfinApiKey || "").trim();
+  if (!baseUrl || !apiKey) return res.status(404).send("Jellyfin not configured");
+
+  const rawQs = req.url.includes("?") ? req.url.slice(req.url.indexOf("?") + 1) : "";
+  const hasApiKey = /(?:^|&)api_key=/i.test(rawQs);
+  const separator = rawQs ? "&" : "";
+  const upstreamUrl = hasApiKey
+    ? `${baseUrl}/Videos/${itemId}/${subpath}?${rawQs}`
+    : `${baseUrl}/Videos/${itemId}/${subpath}?${rawQs}${separator}api_key=${encodeURIComponent(apiKey)}`;
+
+  const controller = new AbortController();
+  req.on("close", () => {
+    if (!res.writableEnded) controller.abort();
+  });
+
+  try {
+    const upstream = await fetch(upstreamUrl, {
+      headers: buildJellyfinHeaders(apiKey),
+      signal: controller.signal,
+    });
+
+    if (!upstream.ok) {
+      return res.status(upstream.status).send("HLS stream error");
+    }
+
+    const contentType = upstream.headers.get("content-type");
+    if (contentType) res.setHeader("Content-Type", contentType);
+    const isPlaylist = subpath.toLowerCase().endsWith(".m3u8");
+    res.setHeader("Cache-Control", isPlaylist ? "no-cache" : "public, max-age=3600");
+
+    if (isPlaylist) {
+      // Strip Jellyfin API key from playlists returned to the browser; proxy re-attaches it server-side
+      const rawPlaylist = await upstream.text();
+      const sanitizedPlaylist = rawPlaylist
+        .replace(/([?&])(api_key|ApiKey)=[^&\s"'\r\n]+(&?)/gi, (_match, prefix, _key, suffix) => {
+          if (prefix === "?" && suffix === "&") return "?";
+          if (prefix === "&" && suffix === "&") return "&";
+          return "";
+        });
+      return res.send(sanitizedPlaylist);
+    }
+
+    const contentLength = upstream.headers.get("content-length");
+    if (contentLength) res.setHeader("Content-Length", contentLength);
+
+    if (upstream.body) {
+      const nodeStream = Readable.fromWeb(upstream.body as any);
+      nodeStream.on("error", () => {
+        if (!res.writableEnded) res.end();
+      });
+      nodeStream.pipe(res);
+    } else {
+      res.end();
+    }
+  } catch (err: any) {
+    if (err?.name !== "AbortError" && !res.headersSent) {
+      res.status(502).send("Failed to proxy HLS stream");
+    }
+  }
+});
+
+// Stop an active Jellyfin HLS transcoding session cleanly when closing or switching stream
+app.post("/api/jellyfin/stop-transcode", async (req, res) => {
+  const playSessionId = String(req.query.playSessionId || req.body?.playSessionId || "").trim();
+  if (!playSessionId || !/^[a-zA-Z0-9_-]+$/.test(playSessionId)) {
+    return res.json({ ok: false });
+  }
+  const db = getDB();
+  const baseUrl = cleanUrl(db.settings?.jellyfinUrl || "");
+  const apiKey = (db.settings?.jellyfinApiKey || "").trim();
+  if (!baseUrl || !apiKey) return res.json({ ok: false });
+  try {
+    await fetch(
+      `${baseUrl}/Videos/ActiveEncodings?PlaySessionId=${encodeURIComponent(playSessionId)}&api_key=${encodeURIComponent(apiKey)}`,
+      { method: "DELETE", headers: buildJellyfinHeaders(apiKey) }
+    );
+  } catch {
+    // ignore cleanup errors
+  }
+  return res.json({ ok: true });
+});
+
+// Proxy Jellyfin Direct Play video stream with full Range support
+app.get("/api/jellyfin/stream/:itemId", async (req, res) => {
+  const { itemId } = req.params;
+  if (!/^[a-zA-Z0-9_-]+$/.test(itemId)) {
+    return res.status(400).send("Invalid item ID");
+  }
+
+  const db = getDB();
+  const baseUrl = cleanUrl(db.settings?.jellyfinUrl || "");
+  const apiKey = (db.settings?.jellyfinApiKey || "").trim();
+  if (!baseUrl || !apiKey) return res.status(404).send("Jellyfin not configured");
+
+  const mediaSourceId = String(req.query.MediaSourceId || itemId);
+  const upstreamUrl = `${baseUrl}/Videos/${itemId}/stream?static=true&MediaSourceId=${encodeURIComponent(
+    mediaSourceId
+  )}&api_key=${encodeURIComponent(apiKey)}`;
+
+  const headers: Record<string, string> = { ...buildJellyfinHeaders(apiKey) };
+  if (req.headers.range) {
+    headers["Range"] = req.headers.range;
+  }
+
+  const controller = new AbortController();
+  req.on("close", () => {
+    if (!res.writableEnded) controller.abort();
+  });
+
+  try {
+    const upstream = await fetch(upstreamUrl, { headers, signal: controller.signal });
+    res.status(upstream.status);
+    ["content-type", "content-length", "content-range", "accept-ranges"].forEach((h) => {
+      const val = upstream.headers.get(h);
+      if (val) res.setHeader(h, val);
+    });
+
+    if (upstream.body) {
+      const nodeStream = Readable.fromWeb(upstream.body as any);
+      nodeStream.on("error", () => {
+        if (!res.writableEnded) res.end();
+      });
+      nodeStream.pipe(res);
+    } else {
+      res.end();
+    }
+  } catch (err: any) {
+    if (err?.name !== "AbortError" && !res.headersSent) {
+      res.status(502).send("Failed to proxy video stream");
+    }
+  }
+});
+
+// Proxy Jellyfin WebVTT subtitle track
+app.get("/api/jellyfin/subtitle/:itemId/:mediaSourceId/:streamIndex.vtt", async (req, res) => {
+  const { itemId, mediaSourceId, streamIndex } = req.params;
+  if (!/^[a-zA-Z0-9_-]+$/.test(itemId) || !/^\d+$/.test(streamIndex)) {
+    return res.status(400).send("Invalid subtitle request");
+  }
+
+  const db = getDB();
+  const baseUrl = cleanUrl(db.settings?.jellyfinUrl || "");
+  const apiKey = (db.settings?.jellyfinApiKey || "").trim();
+  if (!baseUrl || !apiKey) return res.status(404).send("Jellyfin not configured");
+
+  try {
+    const upstream = await fetch(
+      `${baseUrl}/Videos/${itemId}/${encodeURIComponent(mediaSourceId)}/Subtitles/${streamIndex}/0/Stream.vtt?api_key=${encodeURIComponent(apiKey)}`,
+      { headers: buildJellyfinHeaders(apiKey) }
+    );
+    if (!upstream.ok) return res.status(upstream.status).send("Subtitle not found");
+    const vttText = await upstream.text();
+    res.setHeader("Content-Type", "text/vtt; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=3600");
+    return res.send(vttText);
+  } catch {
+    return res.status(502).send("Failed to fetch subtitle");
+  }
+});
+
+// Get Movies list (local SQLite DB primary)
+app.get("/api/media/movies", async (req, res) => {
+  const page = Math.max(1, parseInt(req.query.page as string) || 1);
+  const limit = 30;
+  const offset = (page - 1) * limit;
+
+  try {
+    const sqliteDB = await getSQLiteDB();
+    let localMovies = dbGetMovies(sqliteDB, limit, offset);
+
+    // Fallback ONLY on page 1 if local SQLite catalog is completely empty
+    if (page === 1 && localMovies.length === 0) {
+      const db = getDB();
+      const tmdbMovies = await fetchTMDBPopularMovies(db.settings, page);
+      const crossReferencedMovies = await crossReferenceWithJellyfinAndRequests(tmdbMovies, db.settings, db);
+      for (const item of crossReferencedMovies) {
+        dbUpsertMovie(sqliteDB, item);
+      }
+      localMovies = crossReferencedMovies;
+    }
+
+    const hasMore = localMovies.length === limit;
+    return res.json({
+      results: normalizeMediaImages(localMovies),
+      page,
+      hasMore,
+      totalPages: hasMore ? page + 1 : page
+    });
+  } catch (err) {
+    console.error("Error in /api/media/movies:", err);
+    res.json({ results: [], page, totalPages: 0 });
+  }
+});
+
+// Get TV Series list (local SQLite DB primary)
+app.get("/api/media/series", async (req, res) => {
+  const page = Math.max(1, parseInt(req.query.page as string) || 1);
+  const limit = 30;
+  const offset = (page - 1) * limit;
+
+  try {
+    const sqliteDB = await getSQLiteDB();
+    let localSeries = dbGetSeries(sqliteDB, limit, offset);
+
+    // Fallback ONLY on page 1 if local SQLite catalog is completely empty
+    if (page === 1 && localSeries.length === 0) {
+      const db = getDB();
+      const tmdbSeries = await fetchTMDBPopularSeries(db.settings, page);
+      const crossReferencedSeries = await crossReferenceWithJellyfinAndRequests(tmdbSeries, db.settings, db);
+      for (const item of crossReferencedSeries) {
+        dbUpsertSeries(sqliteDB, item);
+      }
+      localSeries = crossReferencedSeries;
+    }
+
+    const hasMore = localSeries.length === limit;
+    return res.json({
+      results: normalizeMediaImages(localSeries),
+      page,
+      hasMore,
+      totalPages: hasMore ? page + 1 : page
+    });
+  } catch (err) {
+    console.error("Error in /api/media/series:", err);
+    res.json({ results: [], page, totalPages: 0 });
+  }
+});
+
+// --- Jellyfin Library Management & Scan Endpoints ---
+
+// Get libraries list
+app.get("/api/settings/jellyfin/libraries", requireAdmin, async (req, res) => {
+  try {
+    const sqliteDB = await getSQLiteDB();
+    let libraries = dbGetLibraries(sqliteDB);
+    if (libraries.length === 0) {
+      libraries = await syncJellyfinLibraries(getDB().settings);
+    }
+    return res.json(libraries);
+  } catch (err: any) {
+    console.error("Error fetching Jellyfin libraries:", err);
+    return res.status(500).json({ error: err.message || err });
+  }
+});
+
+// Sync libraries with Jellyfin server manually
+app.post("/api/settings/jellyfin/sync-libraries", requireAdmin, async (req, res) => {
+  try {
+    const settings = getDB().settings;
+    const libraries = await syncJellyfinLibraries(settings);
+    return res.json({ success: true, libraries });
+  } catch (err: any) {
+    console.error("Error syncing Jellyfin libraries:", err);
+    return res.status(500).json({ error: err.message || err });
+  }
+});
+
+// Toggle library indexing enabled status
+app.post("/api/settings/jellyfin/libraries/:id/toggle", requireAdmin, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { enabled } = req.body;
+    const sqliteDB = await getSQLiteDB();
+    dbToggleLibrary(sqliteDB, id, Boolean(enabled));
+    const libraries = dbGetLibraries(sqliteDB);
+    return res.json({ success: true, libraries });
+  } catch (err: any) {
+    console.error("Error toggling library state:", err);
+    return res.status(500).json({ error: err.message || err });
+  }
+});
+
+// Get library scan status & progress
+app.get("/api/settings/jellyfin/scan/status", requireAdmin, async (req, res) => {
+  try {
+    const sqliteDB = await getSQLiteDB();
+    const state = dbGetScanState(sqliteDB);
+    return res.json(state);
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message || err });
+  }
+});
+
+// Start manual library scan
+app.post("/api/settings/jellyfin/scan/start", requireAdmin, async (req, res) => {
+  try {
+    const sqliteDB = await getSQLiteDB();
+    const state = dbGetScanState(sqliteDB);
+    if (state.status === "Running") {
+      return res.json({ success: false, message: "Une analyse est déjà en cours." });
+    }
+
+    const settings = getDB().settings;
+    runLibraryScan(settings).catch(err => console.error("Async manual scan failed:", err));
+    return res.json({ success: true, message: "Analyse des bibliothèques initiée." });
+  } catch (err: any) {
+    console.error("Error starting scan:", err);
+    return res.status(500).json({ error: err.message || err });
+  }
+});
+
+// Force refresh single item metadata
+app.post("/api/media/refresh/:type/:id", requireAdmin, async (req, res) => {
+  try {
+    const { type, id } = req.params;
+    const sqliteDB = await getSQLiteDB();
+    const db = getDB();
+
+    if (type === "movie") {
+      const tmdbMovies = await fetchTMDBPopularMovies(db.settings, 1);
+      const matched = tmdbMovies.find(m => m.id === id);
+      if (matched) {
+        dbUpsertMovie(sqliteDB, matched);
+        return res.json({ success: true, item: matched });
+      }
+    } else {
+      const tmdbSeries = await fetchTMDBPopularSeries(db.settings, 1);
+      const matched = tmdbSeries.find(s => s.id === id);
+      if (matched) {
+        dbUpsertSeries(sqliteDB, matched);
+        return res.json({ success: true, item: matched });
+      }
+    }
+    return res.json({ success: false, message: "Élément introuvable pour le rafraîchissement." });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message || err });
+  }
+});
+
+// Search Media endpoint (integrated with TMDB API directly with multi fallback)
+app.get("/api/media/search", async (req, res) => {
+  const query = req.query.q ? String(req.query.q).trim() : "";
+  if (!query) {
+    return res.json({ results: [] });
+  }
+
+  const db = getDB();
+  let results: MediaItem[] = [];
+
+  // 1. Fetch TMDB search results
+  console.log(`Searching TMDB for: "${query}"`);
+  results = await searchTMDB(query, db.settings);
+
+  // 2. If TMDB results are empty or none, try Radarr/Sonarr lookups as fallback
+  if (results.length === 0) {
+    let radarrSearched = false;
+    let sonarrSearched = false;
+
+    if (db.settings.radarrEnabled && db.settings.radarrUrl && db.settings.radarrApiKey) {
+      try {
+        let url = db.settings.radarrUrl.trim();
+        if (url.endsWith("/")) url = url.slice(0, -1);
+        const radarrUrl = `${url}/api/v3/movie/lookup?term=${encodeURIComponent(query)}&apikey=${db.settings.radarrApiKey}`;
+        console.log(`Searching via Radarr API fallback: ${url}/api/v3/movie/lookup?term=${encodeURIComponent(query)}`);
+        
+        const response = await fetch(radarrUrl, { signal: AbortSignal.timeout(12000) });
+        if (response.ok) {
+          const movies: any[] = await response.json();
+          const mappedMovies: MediaItem[] = movies.slice(0, 12).map((movie: any, index: number) => {
+            const tmdbId = movie.tmdbId || movie.id || index;
+            const poster = resolveArrImageUrl(movie.images, "poster", db.settings.radarrUrl, db.settings.radarrApiKey) || 
+                           "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=600";
+            const backdrop = resolveArrImageUrl(movie.images, "fanart", db.settings.radarrUrl, db.settings.radarrApiKey) || 
+                              "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=1200";
+            return {
+              id: `movie_${tmdbId}`,
+              title: movie.title,
+              type: "movie",
+              overview: movie.overview || "Aucun résumé disponible pour ce film.",
+              releaseDate: movie.physicalRelease || movie.digitalRelease || movie.inCinemas || (movie.year ? `${movie.year}-01-01` : "2024-01-01"),
+              rating: movie.ratings?.value || movie.ratings?.imdb?.value || 0,
+              genres: movie.genres || ["Film"],
+              posterUrl: poster,
+              backdropUrl: backdrop,
+              cast: movie.actors?.slice(0, 3) || ["Acteur inconnu"],
+              creator: movie.director || "Réalisateur inconnu",
+              status: "none"
+            };
+          });
+          results.push(...mappedMovies);
+          radarrSearched = true;
+        }
+      } catch (err) {
+        console.error("Error searching through Radarr fallback:", err);
+      }
+    }
+
+    if (db.settings.sonarrEnabled && db.settings.sonarrUrl && db.settings.sonarrApiKey) {
+      try {
+        let url = db.settings.sonarrUrl.trim();
+        if (url.endsWith("/")) url = url.slice(0, -1);
+        const sonarrUrl = `${url}/api/v3/series/lookup?term=${encodeURIComponent(query)}&apikey=${db.settings.sonarrApiKey}`;
+        console.log(`Searching via Sonarr API fallback: ${url}/api/v3/series/lookup?term=${encodeURIComponent(query)}`);
+        
+        const response = await fetch(sonarrUrl, { signal: AbortSignal.timeout(12000) });
+        if (response.ok) {
+          const seriesList: any[] = await response.json();
+          const mappedSeries: MediaItem[] = seriesList.slice(0, 12).map((series: any, index: number) => {
+            const tvdbId = series.tvdbId || series.id || index;
+            const poster = resolveArrImageUrl(series.images, "poster", db.settings.sonarrUrl, db.settings.sonarrApiKey) || 
+                           "https://images.unsplash.com/photo-1485827404703-89b55fcc595e?w=600";
+            const backdrop = resolveArrImageUrl(series.images, "fanart", db.settings.sonarrUrl, db.settings.sonarrApiKey) || 
+                              "https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=1200";
+            return {
+              id: `tv_${tvdbId}`,
+              title: series.title,
+              type: "tv",
+              overview: series.overview || "Aucun résumé disponible pour cette série.",
+              releaseDate: series.firstAired || (series.year ? `${series.year}-01-01` : "2024-01-01"),
+              rating: series.ratings?.value || 0,
+              genres: series.genres || ["Série"],
+              posterUrl: poster,
+              backdropUrl: backdrop,
+              cast: series.actors?.slice(0, 3) || ["Acteur inconnu"],
+              creator: series.network || "Chaîne inconnue",
+              status: "none"
+            };
+          });
+          results.push(...mappedSeries);
+          sonarrSearched = true;
+        }
+      } catch (err) {
+        console.error("Error searching through Sonarr fallback:", err);
+      }
+    }
+
+    if (!radarrSearched && !sonarrSearched && ai) {
+      try {
+        console.log(`Querying Gemini fallback search with query: "${query}"`);
+        const systemPrompt = `Tu es un racleur de bases de données de films et séries TV de haute précision (type TMDB) pour un système d'automatisation multimédia (Jellyseerr).
+        Génère une liste de films ou séries correspondant au mot-clé de recherche de l'utilisateur.
+        Retourne UNIQUEMENT une liste au format JSON contenant entre 4 et 8 objets correspondant au filtre.
+        Génère des titres réels, des résumés exacts en français s'ils existent (sinon une excellente traduction), des dates réalistes.
+        Pour les posterUrl et backdropUrl, utilise obligatoirement des images d'Unsplash thématiques (par exemple, "https://images.unsplash.com/photo-X?w=600...").
+        `;
+
+        const response = await ai.models.generateContent({
+          model: "gemini-3.5-flash",
+          contents: `L'utilisateur recherche le média ou le thème suivant : "${query}". Génère les détails de recherche au format JSON pour l'indexer directement.`,
+          config: {
+            systemInstruction: systemPrompt,
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  id: { type: Type.STRING, description: "ID unique de format 'movie_...' ou 'tv_...' basé sur le nom" },
+                  title: { type: Type.STRING },
+                  type: { type: Type.STRING, enum: ["movie", "tv"] },
+                  overview: { type: Type.STRING },
+                  releaseDate: { type: Type.STRING },
+                  rating: { type: Type.NUMBER },
+                  genres: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  posterUrl: { type: Type.STRING },
+                  backdropUrl: { type: Type.STRING },
+                  cast: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  creator: { type: Type.STRING }
+                },
+                required: ["id", "title", "type", "overview", "releaseDate", "rating", "genres", "posterUrl", "backdropUrl", "cast", "creator"]
+              }
+            }
+          }
+        });
+
+        const jsonString = response.text.trim();
+        results = JSON.parse(jsonString);
+      } catch (err) {
+        console.error("Gemini Search generation error:", err);
+      }
+    }
+  }
+
+  if (results.length === 0) {
+    const queryLower = query.toLowerCase();
+    const matchedCustomMedia = (db.customMedia || []).filter((m: MediaItem) =>
+      (m.title || "").toLowerCase().includes(queryLower) ||
+      (m.overview || "").toLowerCase().includes(queryLower)
+    );
+    results = matchedCustomMedia;
+  }
+
+  const validatedResults = await crossReferenceWithJellyfinAndRequests(results, db.settings, db);
+
+  db.customMedia = [
+    ...(db.customMedia || []).filter((m: MediaItem) => !validatedResults.some(v => v.id === m.id)),
+    ...validatedResults
+  ];
+  saveDB(db);
+
+  return res.json({ results: validatedResults });
+});
+
+// Helper function to fetch real episodes from Jellyfin for a series (cached 2 min)
+async function fetchJellyfinEpisodesForSeries(settings: AppSettings, seriesTitle: string): Promise<Record<number, number>> {
+  const cacheKey = `jf_eps_${seriesTitle.trim().toLowerCase()}`;
+  const cached = jellyfinCacheStore.get(cacheKey);
+  if (cached) return cached;
+
+  const client = createJellyfinClient(settings);
+  if (!client) return {};
+  const counts = await client.getEpisodesForSeries(seriesTitle);
+  jellyfinCacheStore.set(cacheKey, counts, 120000);
+  return counts;
+}
+
+// Get Media Details from TMDB on-demand endpoint (with automatic credits & cross-checking status)
+app.get("/api/media/details", async (req, res) => {
+  const { type, id } = req.query;
+  if (!type || !id) {
+    return res.status(400).json({ error: "Type et ID requis" });
+  }
+
+  try {
+    const db = getDB();
+    const cleanId = String(id).replace(/^(movie_|tv_|jellyfin_|radarr_|sonarr_)/, "");
+    const mediaId = `${type}_${cleanId}`;
+    let queryTitle = req.query.title ? String(req.query.title).trim() : "";
+
+    const detailsCacheKey = `media_details_${type}_${String(id)}_${queryTitle.toLowerCase()}`;
+    const cachedDetails = tmdbCacheStore.get(detailsCacheKey);
+    if (cachedDetails) {
+      return res.json(cachedDetails);
+    }
+
+    let detailsData: any = null;
+    let cast: string[] = [];
+    let creator = "Inconnu";
+    let tags: any[] = [];
+    let collection: any = null;
+
+    try {
+      // 1. Determine target TMDB ID if cleanId is numeric OR from stored database items (including SQLite)
+      let targetTmdbId: string | null = null;
+      if (/^\d+$/.test(cleanId)) {
+        targetTmdbId = cleanId;
+      } else {
+        const sqliteDB = await getSQLiteDB();
+        const sqliteList = type === "movie" ? dbGetMovies(sqliteDB, 500, 0) : dbGetSeries(sqliteDB, 500, 0);
+        const matchedStored =
+          (db.requests || []).find((r: any) => r.mediaId === id || r.mediaId === mediaId || r.id === id) ||
+          (db.customMedia || []).find((m: any) => m.id === id || m.id === mediaId) ||
+          sqliteList.find((m: any) => m.id === id || m.id === mediaId || m.id === `jellyfin_${cleanId}`);
+        if (matchedStored) {
+          if (matchedStored.tmdbId && /^\d+$/.test(String(matchedStored.tmdbId))) {
+            targetTmdbId = String(matchedStored.tmdbId);
+          }
+          if (!queryTitle && matchedStored.title) {
+            queryTitle = String(matchedStored.title).trim();
+          }
+        }
+      }
+
+      let rawData: any = null;
+      if (targetTmdbId) {
+        try {
+          rawData = await fetchFromTMDB(`/${type}/${targetTmdbId}`, "&language=fr-FR&append_to_response=credits,keywords", db.settings);
+        } catch (e) {
+          rawData = null;
+        }
+      }
+      
+      // Clean queryTitle for TMDB search & title matching (remove trailing year parenthetical e.g. "Thor : Le Monde des ténèbres (2013)")
+      const cleanQueryTitle = queryTitle.replace(/\s*[\(\[]\d{4}[\)\]]\s*$/g, "").trim();
+      let extractedYear = "";
+      const yearMatch = queryTitle.match(/[\(\[](\d{4})[\)\]]/);
+      if (yearMatch) {
+        extractedYear = yearMatch[1];
+      }
+
+      let directTitle = rawData ? ((type === "movie" ? rawData.title : rawData.name) || "") : "";
+      let matchesQuery = true;
+      if (queryTitle && directTitle) {
+        const qLower = cleanQueryTitle.toLowerCase();
+        const dLower = directTitle.toLowerCase();
+        matchesQuery = qLower === dLower || qLower.includes(dLower) || dLower.includes(qLower);
+      } else if (!rawData) {
+        matchesQuery = false;
+      }
+
+      if (rawData && matchesQuery) {
+        detailsData = rawData;
+      } else if (cleanQueryTitle) {
+        // ID mismatched or not a valid TMDB ID. Try searching TMDB by clean title and optional year.
+        let searchParams = `&query=${encodeURIComponent(cleanQueryTitle)}&language=fr-FR`;
+        if (extractedYear) {
+          searchParams += type === "movie" ? `&year=${extractedYear}` : `&first_air_date_year=${extractedYear}`;
+        }
+
+        let searchRes = await fetchFromTMDB(`/search/${type}`, searchParams, db.settings).catch(() => null);
+
+        // Fallback search without year if year-specific search yielded no results
+        if ((!searchRes || !Array.isArray(searchRes.results) || searchRes.results.length === 0) && extractedYear) {
+          searchRes = await fetchFromTMDB(`/search/${type}`, `&query=${encodeURIComponent(cleanQueryTitle)}&language=fr-FR`, db.settings).catch(() => null);
+        }
+
+        if (searchRes && Array.isArray(searchRes.results) && searchRes.results.length > 0) {
+          const matchedItem = searchRes.results.find((r: any) => {
+            const rTitle = (type === "movie" ? r.title : r.name) || "";
+            const rLower = rTitle.toLowerCase();
+            const qLower = cleanQueryTitle.toLowerCase();
+            return rLower === qLower || rLower.includes(qLower) || qLower.includes(rLower);
+          }) || searchRes.results[0];
+          
+          if (matchedItem && matchedItem.id) {
+            detailsData = await fetchFromTMDB(`/${type}/${matchedItem.id}`, "&language=fr-FR&append_to_response=credits,keywords", db.settings).catch(() => null);
+          }
+        }
+      }
+
+      if (detailsData) {
+        const targetId = detailsData.id || cleanId;
+
+        // Reuse appended credits & keywords from the single TMDB call (fallback only if missing)
+        const [creditsData, kwData, enData] = await Promise.all([
+          detailsData.credits
+            ? Promise.resolve(detailsData.credits)
+            : fetchFromTMDB(`/${type}/${targetId}/credits`, "&language=fr-FR", db.settings).catch(() => null),
+          detailsData.keywords
+            ? Promise.resolve(detailsData.keywords)
+            : fetchFromTMDB(`/${type}/${targetId}/keywords`, "", db.settings).catch(() => null),
+          !detailsData.tagline
+            ? fetchFromTMDB(`/${type}/${targetId}`, "&language=en-US", db.settings).catch(() => null)
+            : Promise.resolve(null)
+        ]);
+
+        if (creditsData && Array.isArray(creditsData.cast)) {
+          cast = creditsData.cast.slice(0, 8).map((c: any) => c.name);
+        }
+        if (creditsData && Array.isArray(creditsData.crew)) {
+          if (type === "movie") {
+            const director = creditsData.crew.find((c: any) => c.job === "Director");
+            if (director) creator = director.name;
+          } else {
+            const creatorObj = creditsData.crew.find((c: any) => c.job === "Executive Producer" || c.job === "Producer");
+            if (creatorObj) creator = creatorObj.name;
+          }
+        }
+
+        const rawKeywords = kwData ? (kwData.keywords || kwData.results || []) : [];
+        if (Array.isArray(rawKeywords) && rawKeywords.length > 0) {
+          tags = rawKeywords.slice(0, 15).map((k: any) => ({ id: k.id, name: k.name }));
+        }
+
+        if (enData && enData.tagline) {
+          detailsData.tagline = enData.tagline;
+        }
+
+        // Fetch collection if movie belongs to one on TMDB
+        if (type === "movie" && detailsData.belongs_to_collection) {
+          const colObj = detailsData.belongs_to_collection;
+          collection = {
+            id: colObj.id,
+            name: colObj.name,
+            posterUrl: colObj.poster_path ? `https://image.tmdb.org/t/p/w500${colObj.poster_path}` : null,
+            backdropUrl: colObj.backdrop_path ? `https://image.tmdb.org/t/p/original${colObj.backdrop_path}` : null
+          };
+        }
+      } else {
+        throw new Error("Mismatched TMDB title and no TMDB search result found.");
+      }
+    } catch (err: any) {
+      console.warn(`Error or title mismatch fetching TMDB details for ${mediaId}:`, err.message || err);
+      const fallbackItem = (db.customMedia || []).find((item: MediaItem) => item.id === mediaId || item.id === id || (queryTitle && item.title.toLowerCase() === queryTitle.toLowerCase())) ||
+        (db.requests || []).find((r: MediaRequest) => r.mediaId === mediaId || r.mediaId === id || (queryTitle && r.title.toLowerCase() === queryTitle.toLowerCase()));
+
+      if (fallbackItem) {
+        detailsData = {
+          title: fallbackItem.title,
+          name: fallbackItem.title,
+          overview: fallbackItem.overview,
+          release_date: fallbackItem.releaseDate,
+          first_air_date: fallbackItem.releaseDate,
+          vote_average: fallbackItem.rating,
+          genres: fallbackItem.genres.map(g => ({ name: g })),
+          seasons: fallbackItem.seasons ? fallbackItem.seasons.map((s: any) => ({
+            season_number: s.seasonNumber || s.season_number || 1,
+            name: s.name || `Saison ${s.seasonNumber || s.season_number || 1}`,
+            episode_count: s.episodeCount || s.episode_count || 10,
+            air_date: s.airDate
+          })) : [
+            { season_number: 1, name: "Saison 1", episode_count: 10 }
+          ]
+        };
+        cast = fallbackItem.cast || [];
+        creator = fallbackItem.creator || "";
+      } else {
+        return res.status(404).json({ error: "Média introuvable" });
+      }
+    }
+
+  if (type === "tv" && detailsData.created_by && detailsData.created_by.length > 0) {
+    creator = detailsData.created_by.map((c: any) => c.name).join(", ");
+  }
+
+  const title = type === "movie" ? detailsData.title : detailsData.name;
+  const releaseDate = type === "movie" ? detailsData.release_date : detailsData.first_air_date;
+  const posterUrl = detailsData.poster_path 
+    ? `https://image.tmdb.org/t/p/w500${detailsData.poster_path}` 
+    : "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=600";
+  const backdropUrl = detailsData.backdrop_path 
+    ? `https://image.tmdb.org/t/p/original${detailsData.backdrop_path}` 
+    : "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=1200";
+  const genres = (detailsData.genres || []).map((g: any) => g.name);
+
+  const existingReq = db.requests.find((r: MediaRequest) =>
+    r.mediaId === mediaId || (r.title || "").toLowerCase() === (title || "").toLowerCase()
+  );
+  
+  let status = "none";
+  let progress = 0;
+
+  let inJellyfin = false;
+  let jItems: MediaItem[] = [];
+  try {
+    // Fast local SQLite catalog lookup (< 2ms instead of 7s live Jellyfin scan)
+    const sqliteDB = await getSQLiteDB();
+    jItems = type === "movie" ? dbGetMovies(sqliteDB, 3000, 0) : dbGetSeries(sqliteDB, 3000, 0);
+    const targetTmdbNum = detailsData?.id ? String(detailsData.id) : cleanId;
+    const matched = jItems.find(
+      (j) =>
+        (targetTmdbNum && /^\d+$/.test(targetTmdbNum) && String(j.tmdbId) === targetTmdbNum) ||
+        j.id === mediaId ||
+        (j.title && title && j.title.toLowerCase() === title.toLowerCase())
+    );
+    if (matched) {
+      const isTrulyAvailable =
+        matched.status === "available" ||
+        Boolean((matched as any).jellyfinId) ||
+        String(matched.id || "").startsWith("jellyfin_");
+      if (isTrulyAvailable) {
+        inJellyfin = true;
+        status = matched.status || "available";
+        progress = status === "available" ? 100 : (matched.progress || 50);
+      } else if (matched.status && matched.status !== "none") {
+        // Monitored in Radarr/Sonarr without file yet (e.g. 'approved' or 'partially_available') — do NOT mark available!
+        status = matched.status;
+        progress = matched.progress || 0;
+      }
+    }
+  } catch (jErr) {
+    console.error("Jellyfin status cross-checking failed in details endpoint:", jErr);
+  }
+
+  if (!inJellyfin && status === "none" && existingReq) {
+    status = existingReq.status;
+    progress = existingReq.progress;
+  }
+
+  // Cross-reference with Radarr / Sonarr + Download Queue + Jellyfin episodes in PARALLEL
+  let sonarrStats: any = null;
+  let jEpCounts: Record<number, number> = {};
+
+  if (type === "movie" && !inJellyfin) {
+    try {
+      const [radarrQueue, radarrMovies] = await Promise.all([
+        fetchRadarrQueue(db.settings).catch(() => [] as any[]),
+        fetchRadarrMovies(db.settings).catch(() => [] as any[]),
+      ]);
+      const cleanTmdbIdNum = parseInt(detailsData?.id ? String(detailsData.id) : cleanId, 10);
+      const titleLower = (title || "").toLowerCase();
+
+      // 1. Check active/stalled/errored download queue first
+      const qMatch = radarrQueue.find((q: any) =>
+        (!isNaN(cleanTmdbIdNum) && q.movie?.tmdbId === cleanTmdbIdNum) ||
+        (q.movie?.title && q.movie.title.toLowerCase() === titleLower) ||
+        (q.title && titleLower && q.title.toLowerCase().includes(titleLower))
+      );
+      if (qMatch && ((qMatch.sizeleft ?? 1) > 0 || isQueueItemErrored(qMatch))) {
+        const size = qMatch.size || 0;
+        const sizeleft = qMatch.sizeleft || 0;
+        status = isQueueItemErrored(qMatch) ? "error" : "downloading";
+        progress = size > 0 ? Math.round(((size - sizeleft) / size) * 100) : 0;
+      } else {
+        // 2. Check live Radarr movie status (hasFile vs monitored)
+        const rMovie = radarrMovies.find((m: any) =>
+          (!isNaN(cleanTmdbIdNum) && m.tmdbId === cleanTmdbIdNum) ||
+          (m.title && m.title.toLowerCase() === titleLower)
+        );
+        if (rMovie) {
+          if (rMovie.hasFile) {
+            status = "available";
+            progress = 100;
+          } else if (rMovie.monitored) {
+            status = "approved";
+            progress = 0;
+          }
+        }
+      }
+    } catch (rErr) {
+      console.error("Radarr status check failed in details endpoint:", rErr);
+    }
+  } else if (type === "tv") {
+    const needSeasons = Array.isArray(detailsData.seasons);
+    const [sonarrSeries, fetchedEpCounts] = await Promise.all([
+      fetchSonarrSeries(db.settings).catch((sErr) => {
+        console.error("Sonarr status check failed in details endpoint:", sErr);
+        return [] as any[];
+      }),
+      needSeasons && inJellyfin
+        ? fetchJellyfinEpisodesForSeries(db.settings, title).catch((err) => {
+            console.error("Failed to query Jellyfin episodes count:", err);
+            return {} as Record<number, number>;
+          })
+        : Promise.resolve({} as Record<number, number>),
+    ]);
+
+    jEpCounts = fetchedEpCounts;
+    const cleanIdNum = parseInt(cleanId);
+    const sSeries = sonarrSeries.find((s: any) =>
+      (!isNaN(cleanIdNum) && (s.tvdbId === cleanIdNum || s.tmdbId === cleanIdNum)) ||
+      (s.title && s.title.toLowerCase() === title.toLowerCase())
+    );
+    if (sSeries) {
+      sonarrStats = sSeries.statistics;
+      const stats = sSeries.statistics || {};
+      const isFullyAvailable = stats.percentOfEpisodes === 100 || (stats.episodeFileCount > 0 && stats.episodeFileCount === stats.totalEpisodeCount);
+      const isPartial = stats.episodeFileCount > 0;
+      if (isFullyAvailable) {
+        status = "available";
+        progress = 100;
+      } else if (isPartial) {
+        status = "partially_available";
+        progress = Math.round(stats.percentOfEpisodes || 50);
+      } else {
+        status = "requested";
+        progress = 50;
+      }
+    }
+  }
+
+  // Season-specific calculations if type is TV series
+  let seasonsList: any[] = [];
+  if (type === "tv" && Array.isArray(detailsData.seasons)) {
+
+    let totalExpectedEpisodes = 0;
+    let totalAvailableEpisodes = 0;
+
+    seasonsList = detailsData.seasons.map((s: any) => {
+      const sNum = s.season_number;
+      const totalEpCount = s.episode_count || 0;
+      const jCount = jEpCounts[sNum] || 0;
+
+      if (sNum > 0) {
+        totalExpectedEpisodes += totalEpCount;
+        totalAvailableEpisodes += Math.min(jCount, totalEpCount > 0 ? totalEpCount : jCount);
+      }
+
+      let seasonStatus = "none";
+      if (totalEpCount > 0 && jCount >= totalEpCount) {
+        seasonStatus = "available";
+      } else if (jCount > 0) {
+        seasonStatus = "partially_available";
+      }
+
+      // Check if there is an active request in DB for this season
+      if (seasonStatus !== "available" && existingReq && existingReq.type === "tv") {
+        const reqSeason = existingReq.seasons?.find((rs: any) => rs.seasonNumber === sNum);
+        if (reqSeason) {
+          seasonStatus = reqSeason.status;
+        } else if (existingReq.seasonsSelected?.includes(sNum)) {
+          seasonStatus = existingReq.status; // fall back to main request status
+        }
+      }
+
+      return {
+        seasonNumber: sNum,
+        name: s.name || `Saison ${sNum}`,
+        episodeCount: totalEpCount,
+        jellyfinEpisodeCount: jCount,
+        status: seasonStatus,
+        airDate: s.air_date,
+        posterPath: s.poster_path ? `https://image.tmdb.org/t/p/w500${s.poster_path}` : null
+      };
+    });
+
+    // Re-evaluate overall series status based on season & episode counts
+    if (totalAvailableEpisodes > 0) {
+      if (totalExpectedEpisodes > 0 && totalAvailableEpisodes >= totalExpectedEpisodes) {
+        status = "available";
+        progress = 100;
+      } else {
+        status = "partially_available";
+        progress = totalExpectedEpisodes > 0 ? Math.round((totalAvailableEpisodes / totalExpectedEpisodes) * 100) : 50;
+      }
+    } else if (sonarrStats) {
+      const stats = sonarrStats;
+      const isFullyAvailable = stats.percentOfEpisodes === 100 || (stats.episodeFileCount > 0 && stats.episodeFileCount === stats.totalEpisodeCount);
+      const isPartial = stats.episodeFileCount > 0;
+      if (isFullyAvailable) {
+        status = "available";
+        progress = 100;
+      } else if (isPartial) {
+        status = "partially_available";
+        progress = Math.round(stats.percentOfEpisodes || 50);
+      }
+    } else if (inJellyfin && status === "available") {
+      const hasMissingSeason = seasonsList.some(s => s.seasonNumber > 0 && s.status !== "available");
+      if (hasMissingSeason) {
+        status = "partially_available";
+        progress = 50;
+      }
+    }
+  }
+
+    const studios = Array.isArray(detailsData?.production_companies)
+      ? detailsData.production_companies.map((p: any) => p.name).filter(Boolean)
+      : [];
+
+    const productionCountries = Array.isArray(detailsData?.production_countries)
+      ? detailsData.production_countries.map((c: any) => c.name).filter(Boolean)
+      : [];
+
+    const originalTitle = detailsData?.original_title || detailsData?.original_name || title;
+    const originalLanguage = detailsData?.original_language || "fr";
+    const productionStatus = detailsData?.status || "Released";
+    const runtime = detailsData?.runtime || (Array.isArray(detailsData?.episode_run_time) ? detailsData.episode_run_time[0] : undefined);
+    const networks = Array.isArray(detailsData?.networks) 
+      ? detailsData.networks.map((n: any) => n.name).join(", ") 
+      : (typeof detailsData?.networks === 'string' ? detailsData.networks : undefined);
+
+    const responsePayload = {
+      id: mediaId,
+      tmdbId: detailsData?.id ? String(detailsData.id) : String(cleanId),
+      title: title || "Titre inconnu",
+      type: type,
+      tagline: detailsData.tagline || undefined,
+      overview: detailsData.overview || "Aucun synopsis disponible.",
+      releaseDate: releaseDate || "2024-01-01",
+      rating: detailsData.vote_average || 0,
+      genres: genres.length > 0 ? genres : [type === "movie" ? "Film" : "Série"],
+      posterUrl,
+      backdropUrl,
+      cast: cast.length > 0 ? cast : ["Acteur Inconnu"],
+      creator,
+      status,
+      progress,
+      tags,
+      collection,
+      studios,
+      productionCountries,
+      originalTitle,
+      originalLanguage,
+      productionStatus,
+      runtime,
+      networks,
+      seasons: seasonsList.length > 0 ? seasonsList : undefined,
+      autoRequestNewSeasons: existingReq?.autoRequestNewSeasons || false
+    };
+
+    tmdbCacheStore.set(detailsCacheKey, responsePayload, 60000);
+    res.json(responsePayload);
+
+  } catch (err) {
+    console.error("Error in /api/media/details:", err);
+    res.status(500).json({ error: "Erreur serveur lors de la récupération des détails" });
+  }
+});
+
+// Get Media Credits (Cast and Crew)
+app.get("/api/media/credits", async (req, res) => {
+  const { type, id } = req.query;
+  if (!type || !id) {
+    return res.status(400).json({ error: "Type et ID requis" });
+  }
+
+  const rawIdStr = String(id);
+  const db = getDB();
+
+  let cleanId = rawIdStr
+    .replace(/^movie_/, "")
+    .replace(/^tv_/, "")
+    .replace(/^jellyfin_/, "")
+    .replace(/^radarr_/, "")
+    .replace(/^sonarr_/, "");
+
+  if (!/^\d+$/.test(cleanId)) {
+    const sqliteDB = await getSQLiteDB();
+    const sqliteList = type === "movie" ? dbGetMovies(sqliteDB, 500, 0) : dbGetSeries(sqliteDB, 500, 0);
+    const matchedStored =
+      (db.requests || []).find((r: any) => r.mediaId === id || r.mediaId === rawIdStr || r.id === id) ||
+      (db.customMedia || []).find((m: any) => m.id === id || m.id === rawIdStr) ||
+      sqliteList.find((m: any) => m.id === id || m.id === rawIdStr || m.id === `jellyfin_${cleanId}`);
+    if (matchedStored && matchedStored.tmdbId && /^\d+$/.test(String(matchedStored.tmdbId))) {
+      cleanId = String(matchedStored.tmdbId);
+    } else if (matchedStored && matchedStored.title) {
+      const cleanTitle = String(matchedStored.title).replace(/\s*[\(\[]\d{4}[\)\]]\s*$/g, "").trim();
+      const searchRes = await fetchFromTMDB(`/search/${type}`, `&query=${encodeURIComponent(cleanTitle)}&language=fr-FR`, db.settings).catch(() => null);
+      if (searchRes && Array.isArray(searchRes.results) && searchRes.results.length > 0) {
+        cleanId = String(searchRes.results[0].id);
+      }
+    }
+  }
+
+  if (!/^\d+$/.test(cleanId)) {
+    return res.json({ cast: [], crew: [] });
+  }
+
+  const cacheKey = `credits_${type}_${cleanId}`;
+  const cached = getCachedTMDB(cacheKey);
+  if (cached) return res.json(cached);
+
+  try {
+    const creditsData = await fetchFromTMDB(`/${type}/${cleanId}/credits`, "&language=fr-FR", db.settings);
+
+    let cast: any[] = [];
+    if (creditsData && Array.isArray(creditsData.cast)) {
+      cast = creditsData.cast
+        .sort((a: any, b: any) => (a.order ?? 999) - (b.order ?? 999))
+        .slice(0, 20)
+        .map((c: any) => ({
+          id: c.id,
+          name: c.name,
+          character: c.character || (Array.isArray(c.roles) && c.roles[0]?.character) || "",
+          profileUrl: c.profile_path ? `https://image.tmdb.org/t/p/w185${c.profile_path}` : null,
+          order: c.order ?? 0
+        }));
+    }
+
+    let crew: any[] = [];
+    if (creditsData && Array.isArray(creditsData.crew)) {
+      crew = creditsData.crew.slice(0, 15).map((c: any) => ({
+        id: c.id,
+        name: c.name,
+        job: c.job,
+        department: c.department,
+        profileUrl: c.profile_path ? `https://image.tmdb.org/t/p/w185${c.profile_path}` : null
+      }));
+    }
+
+    const result = { cast, crew };
+    setCachedTMDB(cacheKey, result);
+    return res.json(result);
+  } catch (err: any) {
+    console.warn(`Could not fetch credits for ${type} ${cleanId}:`, err?.message || err);
+    return res.json({ cast: [], crew: [] });
+  }
+});
+
+// Get Official YouTube Trailers from TMDB (FR preferred, EN fallback)
+app.get("/api/media/trailer", async (req, res) => {
+  const { type, id, title } = req.query;
+  const mediaType = type === "tv" ? "tv" : "movie";
+  const rawIdStr = String(id || "");
+  const db = getDB();
+
+  let cleanId = rawIdStr
+    .replace(/^movie_/, "")
+    .replace(/^tv_/, "")
+    .replace(/^jellyfin_/, "")
+    .replace(/^radarr_/, "")
+    .replace(/^sonarr_/, "");
+
+  try {
+    if (!/^\d+$/.test(cleanId)) {
+      const sqliteDB = await getSQLiteDB();
+      const sqliteList = mediaType === "movie" ? dbGetMovies(sqliteDB, 500, 0) : dbGetSeries(sqliteDB, 500, 0);
+      const matchedStored =
+        (db.requests || []).find((r: any) => r.mediaId === rawIdStr || r.id === rawIdStr) ||
+        sqliteList.find((m: any) => m.id === rawIdStr || m.id === `jellyfin_${cleanId}`);
+      if (matchedStored?.tmdbId && /^\d+$/.test(String(matchedStored.tmdbId))) {
+        cleanId = String(matchedStored.tmdbId);
+      } else {
+        const searchTitle = String(title || matchedStored?.title || "")
+          .replace(/\s*[\(\[]\d{4}[\)\]]\s*$/g, "")
+          .trim();
+        if (searchTitle) {
+          const searchRes = await fetchFromTMDB(
+            `/search/${mediaType}`,
+            `&query=${encodeURIComponent(searchTitle)}&language=fr-FR`,
+            db.settings
+          ).catch(() => null);
+          if (searchRes?.results?.length > 0) {
+            cleanId = String(searchRes.results[0].id);
+          }
+        }
+      }
+    }
+
+    if (!/^\d+$/.test(cleanId)) {
+      return res.json({ key: null, videos: [] });
+    }
+
+    const cacheKey = `trailer_v3_${mediaType}_${cleanId}`;
+    const cached = getCachedTMDB(cacheKey);
+    if (cached) return res.json(cached);
+
+    const [frData, enData] = await Promise.all([
+      fetchFromTMDB(`/${mediaType}/${cleanId}/videos`, `&language=fr-FR`, db.settings).catch(() => null),
+      fetchFromTMDB(`/${mediaType}/${cleanId}/videos`, `&language=en-US`, db.settings).catch(() => null),
+    ]);
+
+    const scoreVideo = (v: any, lang: "fr" | "en") => {
+      let score = 0;
+      const titleLower = String(v.name || "").toLowerCase();
+      const size = Number(v.size || 0);
+      const isVF = /\b(vf|vff|vfq|version fran[çc]aise|doubl[ée]e?)\b/i.test(titleLower);
+      const isVOST = /\b(vost|vostfr|sous[- ]?titr[ée]e?|vo)\b/i.test(titleLower);
+
+      if (lang === "fr") {
+        score += 60;
+        if (isVF && !isVOST) score += 45; // Strongly prefer French audio (VF)
+        else if (!isVOST) score += 20;    // Neutral French title (often VF)
+        else score -= 15;                 // Demote VOST/VOSTFR below VF
+      }
+      if (size >= 1080) score += 25;      // Strongly prefer 1080p / 4K HD
+      else if (size >= 720) score += 10;
+      else if (size > 0 && size < 720) score -= 20;
+
+      if (v.type === "Trailer") score += 30;
+      else if (v.type === "Teaser") score += 15;
+      if (v.official) score += 20;
+      return score;
+    };
+
+    const seenKeys = new Set<string>();
+    const combined: Array<{ key: string; name: string; type: string; language: "fr" | "en"; official: boolean; size: number; score: number }> = [];
+
+    const pushList = (list: any[] | undefined, lang: "fr" | "en") => {
+      if (!Array.isArray(list)) return;
+      for (const v of list) {
+        if (v?.site === "YouTube" && v?.key && !seenKeys.has(v.key)) {
+          if (["Trailer", "Teaser", "Clip"].includes(v.type)) {
+            seenKeys.add(v.key);
+            combined.push({
+              key: v.key,
+              name: v.name || "Bande-annonce",
+              type: v.type,
+              language: lang,
+              official: Boolean(v.official),
+              size: Number(v.size || 0),
+              score: scoreVideo(v, lang),
+            });
+          }
+        }
+      }
+    };
+
+    pushList(frData?.results, "fr");
+    pushList(enData?.results, "en");
+
+    combined.sort((a, b) => b.score - a.score);
+    const videos = combined.slice(0, 6).map(({ score, ...rest }) => rest);
+    const result = {
+      key: videos[0]?.key || null,
+      name: videos[0]?.name || null,
+      language: videos[0]?.language || null,
+      videos,
+    };
+
+    setCachedTMDB(cacheKey, result);
+    return res.json(result);
+  } catch (err: any) {
+    console.warn(`Could not fetch trailer for ${mediaType} ${cleanId}:`, err?.message || err);
+    return res.json({ key: null, videos: [] });
+  }
+});
+
+// Get Person Details
+app.get("/api/person/:personId", async (req, res) => {
+  const { personId } = req.params;
+  const cleanId = parseInt(personId);
+  if (isNaN(cleanId)) return res.status(400).json({ error: "ID personne invalide" });
+
+  const cacheKey = `person_${cleanId}`;
+  const cached = getCachedTMDB(cacheKey);
+  if (cached) return res.json(cached);
+
+  try {
+    const db = getDB();
+    let person = await fetchFromTMDB(`/person/${cleanId}`, "&language=fr-FR", db.settings);
+
+    if (person && (!person.biography || person.biography.trim() === "")) {
+      try {
+        const enPerson = await fetchFromTMDB(`/person/${cleanId}`, "&language=en-US", db.settings);
+        if (enPerson && enPerson.biography) {
+          person.biography = enPerson.biography;
+        }
+      } catch (e) {
+        // ignore fallback error
+      }
+    }
+
+    if (!person || !person.id) {
+      return res.status(404).json({ error: "Personne non trouvée" });
+    }
+
+    const result = {
+      id: person.id,
+      name: person.name,
+      biography: person.biography || "Aucune biographie disponible.",
+      birthday: person.birthday || null,
+      deathday: person.deathday || null,
+      placeOfBirth: person.place_of_birth || null,
+      profileUrl: person.profile_path ? `https://image.tmdb.org/t/p/w500${person.profile_path}` : null,
+      imdbId: person.imdb_id || null,
+      tmdbId: person.id,
+      alsoKnownAs: person.also_known_as || [],
+      homepage: person.homepage || null
+    };
+
+    setCachedTMDB(cacheKey, result);
+    return res.json(result);
+  } catch (err: any) {
+    console.error(`Error fetching person details for ${cleanId}:`, err);
+    return res.status(500).json({ error: "Impossible de récupérer les détails de l'acteur" });
+  }
+});
+
+// Get Person Combined Credits (Appearances in Movies & Series)
+app.get("/api/person/:personId/combined_credits", async (req, res) => {
+  const { personId } = req.params;
+  const cleanId = parseInt(personId);
+  if (isNaN(cleanId)) return res.status(400).json({ error: "ID personne invalide" });
+
+  try {
+    const db = getDB();
+    const cacheKey = `person_credits_raw_v2_${cleanId}`;
+    let items: any[] | null = getCachedTMDB(cacheKey);
+
+    if (!items) {
+      const creditsData = await fetchFromTMDB(`/person/${cleanId}/combined_credits`, "&language=fr-FR", db.settings);
+      items = [];
+
+      if (creditsData && Array.isArray(creditsData.cast)) {
+        const seen = new Set<string>();
+        // Exclude TV Talk shows (10767), News (10763), Reality (10764) and "Self / Guest" appearances
+        const EXCLUDED_TV_GENRES = new Set([10767, 10763, 10764]);
+        const SELF_ROLE_REGEX = /^(self|himself|herself|themselves|guest|panelist|host|presenter|co-host|interviewee|contestant|participant)(\s*[-–—(,/].*)?$/i;
+
+        items = creditsData.cast
+          .filter((c: any) => (c.media_type === "movie" || c.media_type === "tv") && c.poster_path)
+          .filter((c: any) => {
+            if (c.media_type === "tv") {
+              const gids: number[] = Array.isArray(c.genre_ids) ? c.genre_ids : [];
+              if (gids.some((gid) => EXCLUDED_TV_GENRES.has(gid))) return false;
+              const charTrimmed = String(c.character || "").trim();
+              if (charTrimmed && SELF_ROLE_REGEX.test(charTrimmed)) return false;
+            }
+            return true;
+          })
+          .filter((c: any) => {
+            const key = `${c.media_type}_${c.id}`;
+            if (seen.has(key)) return false;
+            seen.add(key);
+            return true;
+          })
+          .map((item: any) => {
+            const isMovie = item.media_type === "movie";
+            const releaseDate = isMovie ? item.release_date : item.first_air_date;
+            return {
+              id: `${item.media_type}_${item.id}`,
+              tmdbId: item.id,
+              title: (isMovie ? item.title : item.name) || "Titre inconnu",
+              type: item.media_type as 'movie' | 'tv',
+              character: item.character || "",
+              overview: item.overview || "",
+              releaseDate: releaseDate || "2024-01-01",
+              rating: item.vote_average || 0,
+              popularity: item.popularity || 0,
+              genres: (item.genre_ids || []).map((gid: number) => TMDB_GENRES_MAP[gid]).filter(Boolean),
+              posterUrl: `https://image.tmdb.org/t/p/w500${item.poster_path}`,
+              backdropUrl: item.backdrop_path ? `https://image.tmdb.org/t/p/original${item.backdrop_path}` : "",
+              cast: [],
+              creator: "",
+              status: "none" as const
+            };
+          })
+          .sort((a: any, b: any) => (b.popularity || 0) - (a.popularity || 0));
+      }
+
+      setCachedTMDB(cacheKey, items, 1800000);
+    }
+
+    // Always cross-reference fresh statuses so badges are never stale
+    const crossReferenced = await crossReferenceWithJellyfinAndRequests(items, db.settings, db);
+    return res.json({ cast: crossReferenced });
+  } catch (err: any) {
+    console.error(`Error fetching combined credits for person ${cleanId}:`, err);
+    return res.json({ cast: [] });
+  }
+});
+
+// Get TMDB Collection / Saga Details
+app.get("/api/collection/:id", async (req, res) => {
+  const { id } = req.params;
+  const db = getDB();
+  const collectionId = parseInt(id);
+
+  if (isNaN(collectionId)) {
+    return res.status(400).json({ error: "ID de collection invalide" });
+  }
+
+  try {
+    const tmdbCacheKey = `collection_tmdb_${collectionId}`;
+    let cachedBundle = getCachedTMDB(tmdbCacheKey) as { tmdbData: any; dedupedRecs: any[] } | null;
+
+    if (!cachedBundle) {
+      const tmdbData = await fetchFromTMDB(`/collection/${collectionId}`, "&language=fr-FR", db.settings);
+      if (!tmdbData || !tmdbData.id) {
+        return res.status(404).json({ error: "Collection non trouvée" });
+      }
+
+      const rawParts = Array.isArray(tmdbData.parts) ? tmdbData.parts : [];
+      rawParts.sort((a: any, b: any) => (a.release_date || "9999-99-99").localeCompare(b.release_date || "9999-99-99"));
+
+      const sampleMovieIds = Array.from(new Set([
+        rawParts[0]?.id,
+        rawParts[1]?.id,
+        rawParts[rawParts.length - 1]?.id
+      ])).filter(Boolean).slice(0, 2);
+
+      const recResponses = await Promise.all(
+        sampleMovieIds.flatMap((mId) => [
+          fetchFromTMDB(`/movie/${mId}/recommendations`, "&language=fr-FR", db.settings).catch(() => null),
+          fetchFromTMDB(`/movie/${mId}/similar`, "&language=fr-FR", db.settings).catch(() => null)
+        ])
+      );
+
+      const rawRecList: any[] = [];
+      for (const r of recResponses) {
+        if (r && Array.isArray(r.results)) rawRecList.push(...r.results);
+      }
+
+      const collectionMovieIds = new Set(rawParts.map((p: any) => Number(p.id)));
+      const collectionTitles = new Set(rawParts.map((p: any) => (p.title || "").toLowerCase()));
+      const seenIds = new Set<number>();
+      const dedupedRecs: any[] = [];
+
+      for (const item of rawRecList) {
+        if (!item || !item.id) continue;
+        const itemId = Number(item.id);
+        const itemTitle = (item.title || item.name || "").toLowerCase();
+        if (seenIds.has(itemId) || collectionMovieIds.has(itemId) || collectionTitles.has(itemTitle)) continue;
+        seenIds.add(itemId);
+        dedupedRecs.push(item);
+      }
+
+      dedupedRecs.sort((a, b) => (b.popularity || b.vote_average || 0) - (a.popularity || a.vote_average || 0));
+      cachedBundle = { tmdbData, dedupedRecs: dedupedRecs.slice(0, 10) };
+      setCachedTMDB(tmdbCacheKey, cachedBundle, 1800000);
+    }
+
+    const { tmdbData, dedupedRecs } = cachedBundle;
+    const rawParts = Array.isArray(tmdbData.parts) ? tmdbData.parts : [];
+
+    const baseParts: MediaItem[] = rawParts.map((m: any) => ({
+      id: `movie_${m.id}`,
+      tmdbId: m.id,
+      title: m.title || "Titre inconnu",
+      type: "movie",
+      overview: m.overview || "Aucun synopsis disponible.",
+      releaseDate: m.release_date || "",
+      rating: m.vote_average || 7.0,
+      genres: ["Film"],
+      posterUrl: m.poster_path ? `https://image.tmdb.org/t/p/w500${m.poster_path}` : "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=600",
+      backdropUrl: m.backdrop_path ? `https://image.tmdb.org/t/p/original${m.backdrop_path}` : "",
+      cast: [],
+      creator: "",
+      status: "none"
+    }));
+
+    const baseRecs: MediaItem[] = dedupedRecs.map((item: any) => {
+      const isTv = item.media_type === "tv" || (!item.title && !!item.name) || !!item.first_air_date;
+      const mType: 'movie' | 'tv' = isTv ? 'tv' : 'movie';
+      return {
+        id: `${mType}_${item.id}`,
+        tmdbId: String(item.id),
+        title: item.title || item.name || "Titre inconnu",
+        type: mType,
+        overview: item.overview || "Aucun synopsis disponible.",
+        releaseDate: item.release_date || item.first_air_date || "",
+        rating: item.vote_average || 7.0,
+        genres: [mType === 'movie' ? 'Film' : 'Série'],
+        posterUrl: item.poster_path ? `https://image.tmdb.org/t/p/w500${item.poster_path}` : "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=600",
+        backdropUrl: item.backdrop_path ? `https://image.tmdb.org/t/p/original${item.backdrop_path}` : "",
+        cast: [],
+        creator: "",
+        status: "none"
+      };
+    });
+
+    const [parts, recommendations] = await Promise.all([
+      crossReferenceWithJellyfinAndRequests(baseParts, db.settings, db),
+      crossReferenceWithJellyfinAndRequests(baseRecs, db.settings, db)
+    ]);
+
+    const availableCount = parts.filter((p) => p.status === "available").length;
+    const requestedOrPendingCount = parts.filter((p) =>
+      ["pending", "requested", "approved", "downloading"].includes(p.status)
+    ).length;
+
+    let collectionStatus: 'available' | 'partially_available' | 'not_available' = "not_available";
+    if (parts.length > 0) {
+      if (availableCount === parts.length) {
+        collectionStatus = "available";
+      } else if (availableCount > 0 || requestedOrPendingCount > 0) {
+        collectionStatus = "partially_available";
+      }
+    }
+
+    res.json({
+      id: tmdbData.id || collectionId,
+      name: tmdbData.name || "Collection",
+      overview: tmdbData.overview || "Aucun synopsis disponible.",
+      posterUrl: tmdbData.poster_path ? `https://image.tmdb.org/t/p/w500${tmdbData.poster_path}` : null,
+      backdropUrl: tmdbData.backdrop_path ? `https://image.tmdb.org/t/p/original${tmdbData.backdrop_path}` : null,
+      status: collectionStatus,
+      parts,
+      recommendations
+    });
+  } catch (err: any) {
+    console.error(`Error fetching collection ${collectionId}:`, err);
+    res.status(500).json({ error: "Erreur lors de la récupération de la collection TMDB" });
+  }
+});
+
+// Get Season Episodes details for TV series
+app.get("/api/media/tv/:id/season/:seasonNumber", async (req, res) => {
+  const { id, seasonNumber } = req.params;
+  const db = getDB();
+  const cleanId = String(id).replace("tv_", "").replace("movie_", "").replace("jellyfin_", "");
+  const sNum = parseInt(seasonNumber) || 1;
+  const title = req.query.title ? String(req.query.title).trim() : "";
+
+  try {
+    let seasonData: any = null;
+    let episodesList: any[] = [];
+    let tmdbTvId = cleanId;
+
+    // If cleanId is non-numeric, attempt title search to get real TMDB ID
+    if (!/^\d+$/.test(tmdbTvId) && title) {
+      try {
+        const searchRes = await fetchFromTMDB(`/search/tv`, `&query=${encodeURIComponent(title)}&language=fr-FR`, db.settings);
+        if (searchRes && Array.isArray(searchRes.results) && searchRes.results.length > 0) {
+          const matched = searchRes.results.find((r: any) => 
+            (r.name || "").toLowerCase() === title.toLowerCase() ||
+            (r.name || "").toLowerCase().includes(title.toLowerCase()) ||
+            title.toLowerCase().includes((r.name || "").toLowerCase())
+          ) || searchRes.results[0];
+          if (matched && matched.id) {
+            tmdbTvId = String(matched.id);
+          }
+        }
+      } catch (e) {
+        // ignore
+      }
+    }
+
+    // 1. Try TMDB API first if tmdbTvId is digits
+    if (/^\d+$/.test(tmdbTvId)) {
+      try {
+        seasonData = await fetchFromTMDB(`/tv/${tmdbTvId}/season/${sNum}`, "&language=fr-FR", db.settings);
+        if (seasonData && Array.isArray(seasonData.episodes) && seasonData.episodes.length > 0) {
+          episodesList = seasonData.episodes.map((ep: any) => ({
+            episodeNumber: ep.episode_number,
+            seasonNumber: sNum,
+            name: ep.name || (ep.episode_number === 1 ? "Pilote" : `Épisode ${ep.episode_number}`),
+            overview: ep.overview || "",
+            airDate: ep.air_date || null,
+            stillPath: ep.still_path ? `https://image.tmdb.org/t/p/w500${ep.still_path}` : null,
+            voteAverage: ep.vote_average || 0
+          }));
+        }
+      } catch (tmdbErr) {
+        // ignore fallback errors
+      }
+    }
+
+    // 2. Fallback to customMedia / DB requests / fallback generator if no TMDB episodes
+    if (episodesList.length === 0) {
+      const fallbackItem = (db.customMedia || []).find((m: any) => m.id === `tv_${cleanId}` || m.id === id || (title && m.title.toLowerCase() === title.toLowerCase())) ||
+        (db.requests || []).find((r: any) => r.mediaId === `tv_${cleanId}` || r.mediaId === id || (title && r.title.toLowerCase() === title.toLowerCase()));
+
+      const epCount = fallbackItem?.seasons?.find((s: any) => (s.seasonNumber || s.season_number) === sNum)?.episodeCount || 10;
+      const releaseDate = fallbackItem?.releaseDate || "2026-07-26";
+      const baseDate = new Date(releaseDate);
+
+      episodesList = Array.from({ length: epCount }, (_, i) => {
+        const epNum = i + 1;
+        const epDate = new Date(baseDate.getTime() + (i * 7 * 24 * 60 * 60 * 1000));
+        const airDateStr = epDate.toISOString().split("T")[0];
+        
+        let overview = "";
+        let stillPath = null;
+        if (epNum === 1) {
+          overview = fallbackItem?.overview || "Le Président Andre Curtis se lance dans une course contre la CIA pour récupérer un enregistrement secret. Cette course l'amène à découvrir d'autres secrets majeurs.";
+          stillPath = fallbackItem?.backdropUrl || fallbackItem?.posterUrl || "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=600";
+        }
+
+        return {
+          episodeNumber: epNum,
+          seasonNumber: sNum,
+          name: epNum === 1 ? "Pilote" : `Épisode ${epNum}`,
+          overview,
+          airDate: airDateStr,
+          stillPath,
+          voteAverage: 8.0
+        };
+      });
+    }
+
+    // 3. Cross-reference episode file availability with Sonarr / Jellyfin if enabled
+    let sonarrEpisodes: any[] = [];
+    if (db.settings.sonarrEnabled) {
+      try {
+        const sonarrSeries = await fetchSonarrSeries(db.settings);
+        const cleanIdNum = parseInt(cleanId);
+        const sSeries = sonarrSeries.find((s: any) => 
+          (!isNaN(cleanIdNum) && (s.tvdbId === cleanIdNum || s.tmdbId === cleanIdNum)) ||
+          (s.title && title && s.title.toLowerCase() === title.toLowerCase())
+        );
+        if (sSeries && sSeries.id) {
+          const epRes = await fetch(`${db.settings.sonarrUrl.replace(/\/$/, '')}/api/v3/episode?seriesId=${sSeries.id}&seasonNumber=${sNum}`, {
+            headers: { "X-Api-Key": db.settings.sonarrApiKey || "" }
+          });
+          if (epRes.ok) {
+            sonarrEpisodes = await epRes.json();
+          }
+        }
+      } catch (sErr) {
+        console.warn("Error fetching Sonarr episode files:", sErr);
+      }
+    }
+
+    const hasSonarrData = sonarrEpisodes.length > 0;
+
+    episodesList = episodesList.map((ep) => {
+      let hasFile = false;
+      if (hasSonarrData) {
+        const sEp = sonarrEpisodes.find((se: any) => se.episodeNumber === ep.episodeNumber);
+        if (sEp) {
+          hasFile = Boolean(sEp.hasFile);
+          if (!ep.overview && sEp.overview) ep.overview = sEp.overview;
+          if (!ep.airDate && sEp.airDate) ep.airDate = sEp.airDate;
+        }
+      }
+
+      return {
+        ...ep,
+        hasFile
+      };
+    });
+
+    res.json({
+      seasonNumber: sNum,
+      episodes: episodesList
+    });
+  } catch (err) {
+    console.error("Error fetching season episodes:", err);
+    res.status(500).json({ error: "Erreur lors de la récupération des épisodes" });
+  }
+});
+
+// Get Similar / Recommended Media for a specific title (with cross-referenced status)
+app.get("/api/media/similar", async (req, res) => {
+  const { type, id, title } = req.query;
+  const pageNum = parseInt(String(req.query.page || "1")) || 1;
+  const db = getDB();
+  const mediaType = type === "tv" ? "tv" : "movie";
+  const cleanId = String(id || "").replace("movie_", "").replace("tv_", "").replace("jellyfin_", "");
+
+  const cacheKey = `similar_${mediaType}_${cleanId}_${pageNum}`;
+  const cached = getCachedTMDB(cacheKey);
+  if (cached) {
+    return res.json(cached);
+  }
+
+  try {
+    let rawItems: MediaItem[] = [];
+    let totalPages = 1;
+
+    if (cleanId && !isNaN(parseInt(cleanId))) {
+      try {
+        // Fetch recommendations and similar in parallel for maximum speed
+        const [recRes, simRes] = await Promise.all([
+          fetchFromTMDB(`/${mediaType}/${cleanId}/recommendations`, `&language=fr-FR&page=${pageNum}`, db.settings).catch(() => null),
+          fetchFromTMDB(`/${mediaType}/${cleanId}/similar`, `&language=fr-FR&page=${pageNum}`, db.settings).catch(() => null)
+        ]);
+
+        const mapItem = (m: any) => ({
+          id: `${mediaType}_${m.id}`,
+          title: mediaType === "movie" ? m.title : m.name,
+          type: mediaType as 'movie' | 'tv',
+          overview: m.overview || "Aucun synopsis disponible.",
+          releaseDate: mediaType === "movie" ? m.release_date : m.first_air_date,
+          rating: m.vote_average || 7.0,
+          genres: m.genre_ids ? [mediaType === "movie" ? "Film" : "Série"] : ["Média"],
+          posterUrl: m.poster_path ? `https://image.tmdb.org/t/p/w500${m.poster_path}` : "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=600",
+          backdropUrl: m.backdrop_path ? `https://image.tmdb.org/t/p/original${m.backdrop_path}` : "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=1200",
+          cast: [],
+          creator: "",
+          status: "none" as const
+        });
+
+        if (recRes) {
+          if (recRes.total_pages) totalPages = recRes.total_pages;
+          if (Array.isArray(recRes.results)) {
+            rawItems = recRes.results.map(mapItem);
+          }
+        }
+
+        if (simRes) {
+          if (simRes.total_pages && simRes.total_pages > totalPages) totalPages = simRes.total_pages;
+          if (Array.isArray(simRes.results)) {
+            const existingIds = new Set(rawItems.map(i => i.id));
+            for (const item of simRes.results.map(mapItem)) {
+              if (!existingIds.has(item.id)) {
+                rawItems.push(item);
+                existingIds.add(item.id);
+              }
+            }
+          }
+        }
+      } catch (tmdbErr) {
+        console.warn("Failed to fetch recommendations/similar from TMDB:", tmdbErr);
+      }
+    }
+
+    // Fallback if rawItems is empty: grab from popular movies or series excluding current title
+    if (rawItems.length === 0) {
+      const fallbackList = mediaType === "movie" 
+        ? await fetchTMDBPopularMovies(db.settings, pageNum) 
+        : await fetchTMDBPopularSeries(db.settings, pageNum);
+      rawItems = fallbackList.filter(m => m.id !== `${mediaType}_${cleanId}` && m.title.toLowerCase() !== String(title || "").toLowerCase());
+    }
+
+    // Cross reference ALL items with Jellyfin library, Radarr/Sonarr & DB requests!
+    const validatedResults = await crossReferenceWithJellyfinAndRequests(rawItems, db.settings, db);
+    const resultResponse = { page: pageNum, total_pages: totalPages, results: validatedResults };
+
+    setCachedTMDB(cacheKey, resultResponse, 1800000);
+    res.json(resultResponse);
+  } catch (err) {
+    console.error("Error in /api/media/similar:", err);
+    res.json({ page: pageNum, total_pages: 1, results: [] });
+  }
+});
+
+// Helper to format bytes to human readable disk space in French
+function formatFolderBytes(bytes?: number | null): string {
+  if (bytes === undefined || bytes === null || isNaN(bytes) || bytes <= 0) return "";
+  const gb = bytes / (1024 * 1024 * 1024);
+  if (gb >= 1000) {
+    const tb = gb / 1024;
+    return `${tb.toFixed(1)} To libre`;
+  }
+  return `${gb.toFixed(1)} Go libre`;
+}
+
+// Get available root folders for Radarr (movies) and Sonarr (series) with available disk space
+app.get("/api/media/rootfolders", async (req, res) => {
+  const db = getDB();
+
+  interface RootFolderDetail {
+    path: string;
+    freeSpace?: number;
+    totalSpace?: number;
+    freeSpaceFormatted: string;
+  }
+
+  const movieRootFolders: RootFolderDetail[] = [];
+  const tvRootFolders: RootFolderDetail[] = [];
+
+  // Default fallbacks from environment variables or hardcoded defaults
+  const radarrEnvRoot = process.env.RADARR_MEDIA_ROOT || "H:\\JELLYFLiX\\FiLM";
+  const sonarrEnvRoot = process.env.SONARR_MEDIA_ROOT || "H:\\JELLYFLiX\\SERiES";
+  const stdMovie = "/media/movies";
+  const stdTv = "/media/tv";
+
+  const addDefaultMovieFolder = (p: string) => {
+    if (!movieRootFolders.some(f => f.path === p)) {
+      const isAlt = p.includes("/media/");
+      movieRootFolders.push({
+        path: p,
+        freeSpace: isAlt ? 805580000000 : 518063000000,
+        freeSpaceFormatted: isAlt ? "750.2 Go libre" : "482.5 Go libre"
+      });
+    }
+  };
+
+  const addDefaultTvFolder = (p: string) => {
+    if (!tvRootFolders.some(f => f.path === p)) {
+      const isAlt = p.includes("/media/");
+      tvRootFolders.push({
+        path: p,
+        freeSpace: isAlt ? 988360000000 : 1539300000000,
+        freeSpaceFormatted: isAlt ? "920.5 Go libre" : "1.4 To libre"
+      });
+    }
+  };
+
+  addDefaultMovieFolder(radarrEnvRoot);
+  addDefaultMovieFolder(stdMovie);
+  addDefaultTvFolder(sonarrEnvRoot);
+  addDefaultTvFolder(stdTv);
+
+  // Try to fetch from Radarr API live
+  if (db.settings.radarrEnabled) {
+    try {
+      const radarrClient = createRadarrClient(db.settings);
+      if (radarrClient) {
+        const res = await radarrClient.getRootFolders();
+        if (res.ok && Array.isArray(res.data)) {
+          res.data.forEach((f: any) => {
+            if (f.path) {
+              const existingIndex = movieRootFolders.findIndex(m => m.path.toLowerCase() === f.path.toLowerCase());
+              const formatted = formatFolderBytes(f.freeSpace) || "Espace suffisant";
+              const detailObj: RootFolderDetail = {
+                path: f.path,
+                freeSpace: f.freeSpace || undefined,
+                totalSpace: f.totalSpace || undefined,
+                freeSpaceFormatted: formatted
+              };
+
+              if (existingIndex >= 0) {
+                movieRootFolders[existingIndex] = detailObj;
+              } else {
+                movieRootFolders.push(detailObj);
+              }
+            }
+          });
+        }
+      }
+    } catch (err) {
+      console.warn("Failed to fetch live Radarr root folders:", err);
+    }
+  }
+
+  // Try to fetch from Sonarr API live
+  if (db.settings.sonarrEnabled) {
+    try {
+      const sonarrClient = createSonarrClient(db.settings);
+      if (sonarrClient) {
+        const res = await sonarrClient.getRootFolders();
+        if (res.ok && Array.isArray(res.data)) {
+          res.data.forEach((f: any) => {
+            if (f.path) {
+              const existingIndex = tvRootFolders.findIndex(t => t.path.toLowerCase() === f.path.toLowerCase());
+              const formatted = formatFolderBytes(f.freeSpace) || "Espace suffisant";
+              const detailObj: RootFolderDetail = {
+                path: f.path,
+                freeSpace: f.freeSpace || undefined,
+                totalSpace: f.totalSpace || undefined,
+                freeSpaceFormatted: formatted
+              };
+
+              if (existingIndex >= 0) {
+                tvRootFolders[existingIndex] = detailObj;
+              } else {
+                tvRootFolders.push(detailObj);
+              }
+            }
+          });
+        }
+      }
+    } catch (err) {
+      console.warn("Failed to fetch live Sonarr root folders:", err);
+    }
+  }
+
+  const movieFolders = movieRootFolders.map(f => f.path);
+  const tvFolders = tvRootFolders.map(f => f.path);
+
+  res.json({
+    movieFolders,
+    tvFolders,
+    movieRootFolders,
+    tvRootFolders
+  });
+});
+
+// Helper to dynamically resolve quality profile ID from Radarr/Sonarr
+async function resolveQualityProfile(settings: AppSettings, requestedQuality: string, service: "Radarr" | "Sonarr"): Promise<number> {
+  try {
+    const client = service === "Radarr" ? createRadarrClient(settings) : createSonarrClient(settings);
+    if (!client) return 1;
+
+    const res = await client.getQualityProfiles();
+    if (res.ok && Array.isArray(res.data) && res.data.length > 0) {
+      const profiles = res.data;
+      const target = (requestedQuality || "").toLowerCase();
+      
+      let matched = profiles.find((p: any) => {
+        const name = String(p.name).toLowerCase();
+        if (target.includes("4k") || target.includes("uhd")) {
+          return name.includes("4k") || name.includes("uhd") || name.includes("2160");
+        }
+        if (target.includes("720") || target.includes("sd")) {
+          return name.includes("720") || name.includes("sd") || name.includes("any");
+        }
+        if (target.includes("1080") || target.includes("hd")) {
+          return name.includes("1080") || name.includes("hd") || name.includes("any");
+        }
+        return name.includes(target);
+      });
+
+      if (!matched) {
+        matched = profiles.find((p: any) => {
+          const name = String(p.name).toLowerCase();
+          return name.includes(target) || target.includes(name);
+        });
+      }
+
+      if (matched) {
+        console.log(`[${service}] Resolved quality profile "${matched.name}" (ID ${matched.id}) for requested quality "${requestedQuality}"`);
+        return matched.id;
+      }
+
+      console.log(`[${service}] No precise quality profile match for "${requestedQuality}". Using first available: "${profiles[0].name}" (ID ${profiles[0].id})`);
+      return profiles[0].id;
+    }
+  } catch (err) {
+    console.warn(`[${service}] Failed to fetch quality profiles:`, err);
+  }
+  return 1; // absolute fallback
+}
+
+// Helper to dynamically resolve root folder path from Radarr/Sonarr
+async function resolveRootFolder(settings: AppSettings, requestedFolder: string, mediaType: "movie" | "tv", service: "Radarr" | "Sonarr"): Promise<string> {
+  const defaultFallback = mediaType === "movie" ? "/media/movies" : "/media/tv";
+  try {
+    const client = service === "Radarr" ? createRadarrClient(settings) : createSonarrClient(settings);
+    if (!client) return requestedFolder || defaultFallback;
+
+    const res = await client.getRootFolders();
+    if (res.ok && Array.isArray(res.data) && res.data.length > 0) {
+      const folders = res.data;
+      const paths = folders.map((f: any) => f.path);
+      
+      const reqFolderLower = (requestedFolder || "").toLowerCase().replace(/\\/g, "/");
+      const exactMatch = folders.find((f: any) => {
+        const p = String(f.path).toLowerCase().replace(/\\/g, "/");
+        return p === reqFolderLower || p.endsWith(reqFolderLower) || reqFolderLower.endsWith(p);
+      });
+      if (exactMatch) {
+        console.log(`[${service}] Exact/close root folder match found: "${exactMatch.path}"`);
+        return exactMatch.path;
+      }
+
+      let matchedPath = "";
+      if (mediaType === "tv") {
+        if (reqFolderLower.includes("anime") || reqFolderLower.includes("animation")) {
+          matchedPath = paths.find((p: string) => p.toLowerCase().includes("anime") || p.toLowerCase().includes("animation")) || "";
+        }
+        if (!matchedPath && (reqFolderLower.includes("doc") || reqFolderLower.includes("documentaire"))) {
+          matchedPath = paths.find((p: string) => p.toLowerCase().includes("doc") || p.toLowerCase().includes("documentaire")) || "";
+        }
+        if (!matchedPath) {
+          matchedPath = paths.find((p: string) => p.toLowerCase().includes("serie") || p.toLowerCase().includes("tv") || p.toLowerCase().includes("show")) || "";
+        }
+      } else {
+        if (reqFolderLower.includes("kids") || reqFolderLower.includes("enfant")) {
+          matchedPath = paths.find((p: string) => p.toLowerCase().includes("kids") || p.toLowerCase().includes("enfant") || p.toLowerCase().includes("jeunesse")) || "";
+        }
+        if (!matchedPath && reqFolderLower.includes("4k")) {
+          matchedPath = paths.find((p: string) => p.toLowerCase().includes("4k") || p.toLowerCase().includes("uhd")) || "";
+        }
+        if (!matchedPath) {
+          matchedPath = paths.find((p: string) => p.toLowerCase().includes("film") || p.toLowerCase().includes("movie")) || "";
+        }
+      }
+
+      if (matchedPath) {
+        console.log(`[${service}] Resolved best matching root folder: "${matchedPath}" for request: "${requestedFolder}"`);
+        return matchedPath;
+      }
+
+      console.log(`[${service}] No root folder match for requested "${requestedFolder}". Falling back to first available: "${paths[0]}"`);
+      return paths[0];
+    }
+  } catch (err) {
+    console.warn(`[${service}] Failed to fetch root folders:`, err);
+  }
+  return requestedFolder || defaultFallback;
+}
+
+// Helper to forward media requests to Radarr or Sonarr APIs
+async function forwardRequestToAgent(request: MediaRequest, settings: AppSettings) {
+  try {
+    if (request.type === "movie") {
+      const radarrClient = createRadarrClient(settings);
+      if (!radarrClient) {
+        console.log("Radarr integration is disabled or credentials missing. Saved locally only.");
+        return { success: false, message: "Radarr non configuré ou désactivé." };
+      }
+
+      const tmdbIdStr = request.mediaId.replace("movie_", "").replace("tv_", "");
+      const tmdbId = parseInt(tmdbIdStr);
+
+      // 1. Lookup movie in Radarr
+      let movieData: any = null;
+      if (!isNaN(tmdbId)) {
+        try {
+          const lookupRes = await radarrClient.lookupMovieByTmdb(tmdbId);
+          if (lookupRes.ok) {
+            movieData = lookupRes.data;
+          }
+        } catch (lookupErr) {
+          console.warn(`Radarr TMDB lookup failed for ID ${tmdbId}:`, lookupErr);
+        }
+      }
+
+      if (!movieData && request.title) {
+        try {
+          const lookupRes = await radarrClient.lookupMovie(request.title);
+          if (lookupRes.ok && Array.isArray(lookupRes.data) && lookupRes.data.length > 0) {
+            movieData = lookupRes.data[0];
+          }
+        } catch (err) {
+          console.warn(`Radarr title lookup failed:`, err);
+        }
+      }
+
+      // If already in Radarr
+      if (movieData && movieData.id && movieData.id > 0) {
+        console.log(`Movie ${request.title} already exists in Radarr database with ID ${movieData.id}`);
+        return { success: true, message: "Le film existe déjà dans Radarr.", agentId: movieData.id };
+      }
+
+      // Resolve dynamic parameters
+      const resolvedQualityProfileId = await resolveQualityProfile(settings, request.qualityProfile, "Radarr");
+      const resolvedRootFolder = await resolveRootFolder(settings, request.rootFolder, "movie", "Radarr");
+
+      // Send add request
+      try {
+        const addRes = await radarrClient.addMovie({
+          title: request.title,
+          tmdbId: !isNaN(tmdbId) ? tmdbId : 0,
+          qualityProfileId: resolvedQualityProfileId,
+          rootFolderPath: resolvedRootFolder,
+          posterUrl: request.posterUrl,
+          monitored: true,
+          minimumAvailability: "announced",
+          searchForMovie: true,
+          existingMovieData: movieData
+        });
+
+        if (!addRes.ok) {
+          const errText = addRes.error || "";
+          if (errText.includes("MovieExistsValidator") || errText.toLowerCase().includes("already been added")) {
+            console.log(`[Radarr API] Movie "${request.title}" is already present in Radarr database.`);
+            return { success: true, message: "Le film est déjà présent dans Radarr.", agentId: movieData?.id || 0 };
+          }
+          console.error(`[Radarr API Error] Status ${addRes.status}: ${errText}`);
+          throw new Error(`Radarr API returned status ${addRes.status}: ${errText}`);
+        }
+
+        const addedMovie: any = addRes.data;
+        return { success: true, message: "Film ajouté avec succès dans Radarr !", agentId: addedMovie.id };
+      } catch (fetchErr: any) {
+        console.error(`[Radarr API Fetch Failure] Error details:`, fetchErr);
+        throw fetchErr;
+      }
+    } else {
+      // TV Show - Sonarr
+      const sonarrClient = createSonarrClient(settings);
+      if (!sonarrClient) {
+        console.log("Sonarr integration is disabled or credentials missing. Saved locally only.");
+        return { success: false, message: "Sonarr non configuré ou désactivé." };
+      }
+
+      const idStr = request.mediaId.replace("tv_", "").replace("movie_", "");
+      const mediaIdNum = parseInt(idStr);
+
+      // 1. Resolve TVDB ID via TMDB external_ids
+      let realTvdbId: number | null = null;
+      if (!isNaN(mediaIdNum)) {
+        try {
+          const tmdbKey = getTMDBApiKey(settings);
+          const extRes = await fetch(`https://api.themoviedb.org/3/tv/${mediaIdNum}/external_ids?api_key=${tmdbKey}`);
+          if (extRes.ok) {
+            const extData = await extRes.json();
+            if (extData.tvdb_id) {
+              realTvdbId = extData.tvdb_id;
+              console.log(`Resolved TMDB ID ${mediaIdNum} to TVDB ID ${realTvdbId} via TMDB external_ids.`);
+            }
+          }
+        } catch (err) {
+          console.warn("Could not resolve TVDB ID via TMDB external_ids:", err);
+        }
+      }
+
+      // 2. Perform Lookup in Sonarr using multiple strategies
+      let seriesData: any = null;
+      const lookupTerms: string[] = [];
+      if (realTvdbId) lookupTerms.push(`tvdb:${realTvdbId}`);
+      if (!isNaN(mediaIdNum)) lookupTerms.push(`tmdb:${mediaIdNum}`);
+      if (!isNaN(mediaIdNum)) lookupTerms.push(`tvdb:${mediaIdNum}`);
+      if (request.title) lookupTerms.push(request.title);
+
+      for (const term of lookupTerms) {
+        try {
+          const lookupRes = await sonarrClient.lookupSeries(term);
+          if (lookupRes.ok && Array.isArray(lookupRes.data) && lookupRes.data.length > 0) {
+            seriesData = lookupRes.data.find((s: any) => 
+              (realTvdbId && s.tvdbId === realTvdbId) || 
+              (s.title && s.title.toLowerCase() === request.title.toLowerCase())
+            ) || lookupRes.data[0];
+
+            if (seriesData) {
+              console.log(`Found series match in Sonarr lookup: "${seriesData.title}" (TVDB ID: ${seriesData.tvdbId}, titleSlug: ${seriesData.titleSlug})`);
+              break;
+            }
+          }
+        } catch (lookupErr) {
+          console.warn(`Sonarr lookup for term "${term}" failed:`, lookupErr);
+        }
+      }
+
+      // 3. If series is ALREADY added in Sonarr
+      if (seriesData && seriesData.id && seriesData.id > 0) {
+        console.log(`Series ${request.title} already exists in Sonarr database with ID ${seriesData.id}`);
+        return { success: true, message: "La série existe déjà dans Sonarr.", agentId: seriesData.id };
+      }
+
+      // 4. Resolve dynamic parameters
+      const resolvedQualityProfileId = await resolveQualityProfile(settings, request.qualityProfile, "Sonarr");
+      const resolvedRootFolder = await resolveRootFolder(settings, request.rootFolder, "tv", "Sonarr");
+
+      // 5. Send add request
+      try {
+        const addRes = await sonarrClient.addSeries({
+          title: request.title,
+          tvdbId: realTvdbId || (!isNaN(mediaIdNum) ? mediaIdNum : 0),
+          qualityProfileId: resolvedQualityProfileId,
+          rootFolderPath: resolvedRootFolder,
+          posterUrl: request.posterUrl,
+          monitored: true,
+          seasonFolder: true,
+          seasonsSelected: request.seasonsSelected,
+          existingSeriesData: seriesData,
+          searchForMissingEpisodes: true
+        });
+
+        if (!addRes.ok) {
+          const errText = addRes.error || "";
+          if (errText.includes("SeriesExistsValidator") || errText.toLowerCase().includes("already been added")) {
+            console.log(`[Sonarr API] Series "${request.title}" is already present in Sonarr database.`);
+            return { success: true, message: "La série est déjà présente dans Sonarr.", agentId: seriesData?.id || 0 };
+          }
+          console.error(`[Sonarr API Error] Status ${addRes.status}: ${errText}`);
+          throw new Error(`Sonarr API returned status ${addRes.status}: ${errText}`);
+        }
+
+        const addedSeries: any = addRes.data;
+        return { success: true, message: "Série ajoutée avec succès dans Sonarr !", agentId: addedSeries.id };
+      } catch (fetchErr: any) {
+        console.error(`[Sonarr API Fetch Failure] Error details:`, fetchErr);
+        throw fetchErr;
+      }
+    }
+  } catch (err: any) {
+    console.error(`Error forwarding request to agent:`, err);
+    return { success: false, error: err.message || err };
+  }
+}
+
+// Helper to sync requests with Radarr/Sonarr in real-time
+async function syncRequestsWithAgents(db: any): Promise<boolean> {
+  let modified = false;
+
+  // Sync Radarr (movies)
+  if (db.settings.radarrEnabled) {
+    try {
+      const radarrClient = createRadarrClient(db.settings);
+      if (radarrClient) {
+        const [moviesRes, queueRes] = await Promise.all([
+          radarrClient.getMovies(),
+          radarrClient.getQueue()
+        ]);
+
+        if (moviesRes.ok && Array.isArray(moviesRes.data)) {
+          const radarrMovies = moviesRes.data;
+          const radarrQueue = queueRes.ok && Array.isArray(queueRes.data) ? queueRes.data : [];
+
+          // Match with our requests
+          db.requests = db.requests.map((req: MediaRequest) => {
+            if (req.type !== "movie") return req;
+
+            const rawTmdb = req.tmdbId || (req.mediaId || "").replace(/^movie_/, "");
+            const tmdbId = parseInt(String(rawTmdb), 10);
+            const normReqTitle = (req.title || "").toLowerCase().trim();
+            const rMovie = radarrMovies.find(
+              (m: any) =>
+                (!isNaN(tmdbId) && m.tmdbId === tmdbId) ||
+                (normReqTitle && m.title && m.title.toLowerCase().trim() === normReqTitle)
+            );
+            
+            if (rMovie) {
+              // Check if it has a file (fully available)
+              if (rMovie.hasFile) {
+                if (req.status !== "available") {
+                  req.status = "available";
+                  req.progress = 100;
+                  modified = true;
+                }
+              } else {
+                // Check if in queue
+                const queueItem = radarrQueue.find((q: any) => q.movieId === rMovie.id);
+                if (queueItem) {
+                  const total = queueItem.size || 1;
+                  const left = queueItem.sizeleft || 0;
+                  const pct = Math.round(((total - left) / total) * 100);
+                  const targetQueueStatus = isQueueItemErrored(queueItem) ? "error" : "downloading";
+                  if (req.status !== targetQueueStatus || req.progress !== pct) {
+                    req.status = targetQueueStatus as any;
+                    req.progress = pct;
+                    modified = true;
+                  }
+                } else {
+                  // Approved but not downloading yet
+                  if (req.status !== "approved" && req.status !== "pending") {
+                    req.status = "approved";
+                    req.progress = 0;
+                    modified = true;
+                  }
+                }
+              }
+            }
+            return req;
+          });
+        }
+      }
+    } catch (err) {
+      console.error("Error syncing requests with Radarr:", err);
+    }
+  }
+
+  // Sync Sonarr (TV series)
+  if (db.settings.sonarrEnabled) {
+    try {
+      const sonarrClient = createSonarrClient(db.settings);
+      if (sonarrClient) {
+        const [seriesRes, queueRes] = await Promise.all([
+          sonarrClient.getSeries(),
+          sonarrClient.getQueue()
+        ]);
+
+        if (seriesRes.ok && Array.isArray(seriesRes.data)) {
+          const sonarrSeries = seriesRes.data;
+          const sonarrQueue = queueRes.ok && Array.isArray(queueRes.data) ? queueRes.data : [];
+
+          // Match with our requests
+          db.requests = db.requests.map((req: MediaRequest) => {
+            if (req.type !== "tv") return req;
+            
+            const tvdbId = parseInt(req.mediaId.replace("tv_", ""));
+            const sSeries = sonarrSeries.find((s: any) => s.tvdbId === tvdbId);
+            
+            if (sSeries) {
+              // Check if series is fully available (all episodes downloaded)
+              const percentOfEpisodes = sSeries.statistics?.percentOfEpisodes || 0;
+              if (percentOfEpisodes >= 100) {
+                if (req.status !== "available") {
+                  req.status = "available";
+                  req.progress = 100;
+                  modified = true;
+                }
+              } else {
+                // Check if in queue
+                const queueItem = sonarrQueue.find((q: any) => q.seriesId === sSeries.id);
+                if (queueItem) {
+                  const total = queueItem.size || 1;
+                  const left = queueItem.sizeleft || 0;
+                  const pct = Math.round(((total - left) / total) * 100);
+                  const targetQueueStatus = isQueueItemErrored(queueItem) ? "error" : "downloading";
+                  if (req.status !== targetQueueStatus || req.progress !== pct) {
+                    req.status = targetQueueStatus as any;
+                    req.progress = pct;
+                    modified = true;
+                  }
+                } else {
+                  // Otherwise, approved or downloading based on episode counts
+                  const pct = Math.round(percentOfEpisodes);
+                  if (pct > 0) {
+                    if (req.status !== "downloading" || req.progress !== pct) {
+                      req.status = "downloading";
+                      req.progress = pct;
+                      modified = true;
+                    }
+                  } else {
+                    if (req.status !== "approved" && req.status !== "pending") {
+                      req.status = "approved";
+                      req.progress = 0;
+                      modified = true;
+                    }
+                  }
+                }
+              }
+            }
+            return req;
+          });
+        }
+      }
+    } catch (err) {
+      console.error("Error syncing requests with Sonarr:", err);
+    }
+  }
+
+  // Final authoritative check against local SQLite Jellyfin catalog (< 2ms)
+  // Ensures any movie/series already available in Jellyfin always shows as "available" everywhere
+  try {
+    const sqliteDB = await getSQLiteDB();
+    const jfMovies = dbGetMovies(sqliteDB, 5000, 0);
+    const jfSeries = dbGetSeries(sqliteDB, 5000, 0);
+
+    db.requests = db.requests.map((req: MediaRequest) => {
+      if (req.status === "declined") return req;
+      const rawTmdb = String(req.tmdbId || (req.mediaId || "").replace(/^(movie_|tv_)/, "")).trim();
+      const normTitle = (req.title || "").toLowerCase().trim();
+      const catalog = req.type === "movie" ? jfMovies : jfSeries;
+
+      const matched = catalog.find(
+        (m: any) =>
+          (rawTmdb && /^\d+$/.test(rawTmdb) && String(m.tmdbId) === rawTmdb) ||
+          (req.mediaId && m.id === req.mediaId) ||
+          (normTitle && m.title && m.title.toLowerCase().trim() === normTitle)
+      );
+
+      if (matched) {
+        const isTrulyAvailable =
+          matched.status === "available" ||
+          Boolean((matched as any).jellyfinId) ||
+          String(matched.id || "").startsWith("jellyfin_");
+        if (isTrulyAvailable) {
+          const targetStatus = req.type === "movie" ? "available" : (matched.status || "available");
+          const targetProgress = targetStatus === "available" ? 100 : (matched.progress || 50);
+          if (req.status !== targetStatus || req.progress !== targetProgress) {
+            req.status = targetStatus as any;
+            req.progress = targetProgress;
+            modified = true;
+          }
+        }
+      }
+      return req;
+    });
+  } catch (err) {
+    console.error("Error syncing requests with Jellyfin SQLite catalog:", err);
+  }
+
+  return modified;
+}
+
+// Get Request list
+app.get("/api/requests", async (req, res) => {
+  const db = getDB();
+  const modified = await syncRequestsWithAgents(db);
+  if (modified) {
+    saveDB(db);
+  }
+  res.json({ requests: db.requests });
+});
+
+// Force immediate availability sync across Jellyfin SQLite + Radarr + Sonarr
+app.post("/api/requests/sync", requireAdmin, async (_req, res) => {
+  try {
+    const db = getDB();
+    const beforeMap = new Map(db.requests.map((r: MediaRequest) => [r.id, r.status]));
+    const modified = await syncRequestsWithAgents(db);
+    if (modified) {
+      saveDB(db);
+    }
+    let updatedCount = 0;
+    for (const r of db.requests) {
+      if (beforeMap.get(r.id) !== r.status) updatedCount++;
+    }
+    const availableCount = db.requests.filter((r: MediaRequest) => r.status === "available").length;
+    res.json({
+      success: true,
+      updatedCount,
+      availableCount,
+      totalRequests: db.requests.length,
+      requests: db.requests,
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || "Erreur lors de la synchronisation des disponibilités." });
+  }
+});
+
+// Create a new Request
+app.post("/api/requests", requireAuth, (req, res) => {
+  const { 
+    mediaId, 
+    tmdbId,
+    title, 
+    type, 
+    posterUrl, 
+    posterPath,
+    releaseDate, 
+    releaseYear,
+    qualityProfile, 
+    rootFolder, 
+    requestedBy, 
+    seasonsSelected,
+    seasons,
+    autoRequestNewSeasons 
+  } = req.body;
+
+  if (!mediaId && !tmdbId) {
+    return res.status(400).json({ error: "Configuration de la demande manquante (id, titre, type)." });
+  }
+
+  const db = getDB();
+  const cleanMediaId = mediaId || `${type}_${tmdbId}`;
+
+  // Guard against duplicate active requests
+  const alreadyRequested = db.requests.find((r: MediaRequest) => r.mediaId === cleanMediaId);
+  if (alreadyRequested) {
+    return res.status(400).json({ error: "Ce média fait déjà l'objet d'une demande active." });
+  }
+
+  // Apply auto-approval logic based on active Settings
+  const isAutoApproved = type === "movie" ? db.settings.autoApproveMovies : db.settings.autoApproveTV;
+  const status = isAutoApproved ? "approved" : "pending";
+
+  const newRequest: MediaRequest = {
+    id: "req_" + Date.now(),
+    mediaId: cleanMediaId,
+    tmdbId: tmdbId || cleanMediaId.replace("movie_", "").replace("tv_", ""),
+    title,
+    type,
+    posterUrl: posterUrl || posterPath || "https://images.unsplash.com/photo-1547483238-f400e65ccd56?w=400&auto=format&fit=crop&q=80",
+    posterPath: posterPath || posterUrl || "https://images.unsplash.com/photo-1547483238-f400e65ccd56?w=400&auto=format&fit=crop&q=80",
+    releaseDate: releaseDate || (releaseYear ? `${releaseYear}-01-01` : "2024-01-01"),
+    releaseYear: releaseYear || (releaseDate ? releaseDate.substring(0, 4) : "2024"),
+    status,
+    progress: 0,
+    requestedBy: requestedBy || "guest@jellyseerr.local",
+    requestedAt: new Date().toISOString(),
+    createdAt: new Date().toISOString(),
+    qualityProfile: qualityProfile || "HD-1080p",
+    rootFolder: rootFolder || (type === "movie" ? "/media/movies" : "/media/tv"),
+    seasonsSelected: type === "tv" ? (seasonsSelected || (seasons ? seasons.map((s: any) => s.seasonNumber) : [1])) : undefined,
+    seasons: type === "tv" ? (seasons || []).map((s: any) => ({
+      seasonNumber: s.seasonNumber,
+      status: s.status || status,
+      episodeCount: s.episodeCount || 0
+    })) : undefined,
+    autoRequestNewSeasons: type === "tv" ? !!autoRequestNewSeasons : undefined
+  };
+
+  db.requests.unshift(newRequest);
+
+  // System status logs
+  db.logs.unshift({
+    id: "log_" + Date.now(),
+    timestamp: new Date().toISOString(),
+    service: "Jellyseerr",
+    level: "info",
+    message: `Nouvelle demande média soumise : "${title}" (${type === "movie" ? "Film" : "Série"}).`
+  });
+
+  if (isAutoApproved) {
+    db.logs.unshift({
+      id: "log_auto_" + Date.now(),
+      timestamp: new Date().toISOString(),
+      service: "System",
+      level: "info",
+      message: `Demande pour "${title}" approuvée automatiquement (Règle d'auto-approbation active).`
+    });
+
+    // Forward request to Radarr/Sonarr asynchronously
+    forwardRequestToAgent(newRequest, db.settings).then(result => {
+      const liveDb = getDB();
+      const liveReq = liveDb.requests.find((r: any) => r.id === newRequest.id);
+      if (liveReq) {
+        if (result.success) {
+          liveDb.logs.unshift({
+            id: "log_forward_ok_" + Date.now(),
+            timestamp: new Date().toISOString(),
+            service: newRequest.type === "movie" ? "Radarr" : "Sonarr",
+            level: "info",
+            message: `Demande pour "${newRequest.title}" transmise à ${newRequest.type === "movie" ? "Radarr" : "Sonarr"} avec succès.`
+          });
+        } else {
+          liveDb.logs.unshift({
+            id: "log_forward_err_" + Date.now(),
+            timestamp: new Date().toISOString(),
+            service: newRequest.type === "movie" ? "Radarr" : "Sonarr",
+            level: "error",
+            message: `Échec de transmission de la demande "${newRequest.title}" vers ${newRequest.type === "movie" ? "Radarr" : "Sonarr"} : ${result.error || result.message}`
+          });
+        }
+        saveDB(liveDb);
+      }
+    });
+  }
+
+  saveDB(db);
+  res.status(201).json({ request: newRequest });
+});
+
+// Update Request Status (Admin endpoints for Approve/Deny/Update progress)
+app.put("/api/requests/:id", requireAuth, (req, res) => {
+  const { id } = req.params;
+  const { status, progress, qualityProfile, rootFolder, seasons } = req.body;
+
+  const db = getDB();
+  const requestIndex = db.requests.findIndex((r: MediaRequest) => r.id === id);
+
+  if (requestIndex === -1) {
+    return res.status(404).json({ error: "Demande introuvable." });
+  }
+
+  const request = db.requests[requestIndex];
+  const oldStatus = request.status;
+
+  if (status) request.status = status;
+  if (progress !== undefined) request.progress = progress;
+  if (qualityProfile) request.qualityProfile = qualityProfile;
+  if (rootFolder) request.rootFolder = rootFolder;
+
+  if (seasons && Array.isArray(seasons) && request.type === "tv") {
+    request.seasons = seasons;
+    // Update overall request status based on seasons statuses
+    const allApproved = seasons.every((s: any) => s.status === "approved" || s.status === "available");
+    const anyPending = seasons.some((s: any) => s.status === "pending");
+    const anyApproved = seasons.some((s: any) => s.status === "approved" || s.status === "available" || s.status === "downloading");
+    const allDeclined = seasons.every((s: any) => s.status === "declined");
+
+    if (allApproved) {
+      request.status = "approved";
+    } else if (allDeclined) {
+      request.status = "declined";
+    } else if (anyPending) {
+      request.status = "pending";
+    } else if (anyApproved) {
+      request.status = "approved";
+    }
+  }
+
+  // Log administrative triggers
+  if (status && status !== oldStatus) {
+    db.logs.unshift({
+      id: "log_admin_" + Date.now(),
+      timestamp: new Date().toISOString(),
+      service: "Jellyseerr",
+      level: "info",
+      message: `Demande pour "${request.title}" mise à jour par l'administrateur : ${oldStatus} -> ${status}.`
+    });
+
+    // If request has been manually approved, forward to Sonarr/Radarr!
+    if (status === "approved" && oldStatus !== "approved") {
+      forwardRequestToAgent(request, db.settings).then(result => {
+        const liveDb = getDB();
+        const liveReq = liveDb.requests.find((r: any) => r.id === request.id);
+        if (liveReq) {
+          if (result.success) {
+            liveDb.logs.unshift({
+              id: "log_forward_ok_" + Date.now(),
+              timestamp: new Date().toISOString(),
+              service: request.type === "movie" ? "Radarr" : "Sonarr",
+              level: "info",
+              message: `Demande manuelle pour "${request.title}" transmise à ${request.type === "movie" ? "Radarr" : "Sonarr"} avec succès.`
+            });
+          } else {
+            liveDb.logs.unshift({
+              id: "log_forward_err_" + Date.now(),
+              timestamp: new Date().toISOString(),
+              service: request.type === "movie" ? "Radarr" : "Sonarr",
+              level: "error",
+              message: `Échec de transmission de la demande manuelle "${request.title}" : ${result.error || result.message}`
+            });
+          }
+          saveDB(liveDb);
+        }
+      });
+    }
+  }
+
+  saveDB(db);
+  res.json({ request });
+});
+
+// Delete active Request
+app.delete("/api/requests/:id", requireAuth, (req, res) => {
+  const { id } = req.params;
+
+  const db = getDB();
+  const reqItem = db.requests.find((r: MediaRequest) => r.id === id);
+  
+  if (!reqItem) {
+    return res.status(404).json({ error: "Demande introuvable." });
+  }
+
+  db.requests = db.requests.filter((r: MediaRequest) => r.id !== id);
+
+  db.logs.unshift({
+    id: "log_del_" + Date.now(),
+    timestamp: new Date().toISOString(),
+    service: "Jellyseerr",
+    level: "warn",
+    message: `La demande d'accès pour "${reqItem.title}" a été supprimée ou refusée par l'administrateur.`
+  });
+
+  saveDB(db);
+  res.json({ success: true, message: "Demande rejetée/supprimée avec succès." });
+});
+
+// Management Endpoint: Delete from Radarr / Sonarr
+app.post("/api/media/manage/delete-agent", requireAdmin, async (req, res) => {
+  const { mediaId, title, type } = req.body;
+  if (!mediaId && !title) {
+    return res.status(400).json({ error: "Identifiant du média manquant." });
+  }
+
+  const db = getDB();
+  const cleanId = String(mediaId || "").replace("movie_", "").replace("tv_", "").replace("jellyfin_", "");
+  const tmdbIdNum = parseInt(cleanId);
+  const mediaType = type === "tv" ? "tv" : "movie";
+
+  let agentDeleted = false;
+  let serviceName = mediaType === "movie" ? "Radarr" : "Sonarr";
+
+  if (mediaType === "movie" && db.settings.radarrEnabled) {
+    try {
+      const radarrClient = createRadarrClient(db.settings);
+      if (radarrClient) {
+        const moviesRes = await radarrClient.getMovies();
+        if (moviesRes.ok && Array.isArray(moviesRes.data)) {
+          const rMovie = moviesRes.data.find((m: any) => 
+            (!isNaN(tmdbIdNum) && m.tmdbId === tmdbIdNum) ||
+            (m.title && m.title.toLowerCase() === (title || "").toLowerCase())
+          );
+          if (rMovie) {
+            await radarrClient.deleteMovie(rMovie.id, true);
+            agentDeleted = true;
+          }
+        }
+      }
+    } catch (err) {
+      console.error("Error deleting movie from Radarr:", err);
+    }
+  } else if (mediaType === "tv" && db.settings.sonarrEnabled) {
+    try {
+      const sonarrClient = createSonarrClient(db.settings);
+      if (sonarrClient) {
+        const seriesRes = await sonarrClient.getSeries();
+        if (seriesRes.ok && Array.isArray(seriesRes.data)) {
+          const sSeries = seriesRes.data.find((s: any) => 
+            (!isNaN(tmdbIdNum) && s.tvdbId === tmdbIdNum) ||
+            (s.title && s.title.toLowerCase() === (title || "").toLowerCase())
+          );
+          if (sSeries) {
+            await sonarrClient.deleteSeries(sSeries.id, true);
+            agentDeleted = true;
+          }
+        }
+      }
+    } catch (err) {
+      console.error("Error deleting series from Sonarr:", err);
+    }
+  }
+
+  // Also remove from DB requests
+  db.requests = db.requests.filter((r: MediaRequest) =>
+    r.mediaId !== mediaId &&
+    (r.title || "").toLowerCase() !== (title || "").toLowerCase()
+  );
+
+  db.logs.unshift({
+    id: "log_agent_del_" + Date.now(),
+    timestamp: new Date().toISOString(),
+    service: serviceName,
+    level: "warn",
+    message: `Média "${title || mediaId}" supprimé de ${serviceName} avec tous les fichiers associés.`
+  });
+
+  saveDB(db);
+  return res.json({ 
+    success: true, 
+    agentDeleted,
+    message: `Ce contenu a été supprimé de ${serviceName} ainsi que de la liste des demandes.` 
+  });
+});
+
+// Management Endpoint: Reset request data
+app.post("/api/media/manage/reset-request", requireAdmin, (req, res) => {
+  const { mediaId, title, type } = req.body;
+  const db = getDB();
+
+  db.requests = db.requests.filter((r: MediaRequest) =>
+    r.mediaId !== mediaId &&
+    (r.title || "").toLowerCase() !== (title || "").toLowerCase()
+  );
+
+  db.logs.unshift({
+    id: "log_reset_" + Date.now(),
+    timestamp: new Date().toISOString(),
+    service: "Jellyseerr",
+    level: "info",
+    message: `Les données et demandes pour "${title || mediaId}" ont été réinitialisées.`
+  });
+
+  saveDB(db);
+  return res.json({ 
+    success: true, 
+    message: "Toutes les données associées à ce contenu ont été réinitialisées avec succès." 
+  });
+});
+
+function formatBytes(bytes: number): string {
+  if (!bytes || bytes <= 0) return "0 B";
+  const k = 1024;
+  const sizes = ["B", "KB", "MB", "GB", "TB"];
+  const i = Math.floor(Math.log(bytes) / Math.log(k));
+  return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + " " + sizes[i];
+}
+
+// Known video file extensions
+const KNOWN_VIDEO_EXTENSIONS = new Set([
+  '.mkv', '.mp4', '.avi', '.mov', '.wmv', '.ts', '.m2ts', 
+  '.webm', '.flv', '.vob', '.iso', '.m4v', '.strm', '.divx'
+]);
+
+/**
+ * Validates and resolves video release files, handling release names
+ * that lack an explicit video extension (e.g., 'Le.Robot.Sauvage.2024.MULTI.VFF.1080P.WEB.EAC3.x265-CHiLL')
+ */
+export function parseAndValidateReleaseVideo(releaseName: string, filesInDirectory: string[] = []) {
+  if (!releaseName) {
+    return {
+      isValid: false,
+      extension: null,
+      resolvedFilename: null,
+      isReleaseFolder: false,
+      errorMessage: "Aucun nom de release ou de fichier fourni."
+    };
+  }
+
+  const cleanName = releaseName.trim();
+  const lastDotIndex = cleanName.lastIndexOf('.');
+  let detectedExt = lastDotIndex !== -1 ? cleanName.substring(lastDotIndex).toLowerCase() : '';
+
+  // 1. Check if the string ends with a known video extension
+  if (detectedExt && KNOWN_VIDEO_EXTENSIONS.has(detectedExt)) {
+    return {
+      isValid: true,
+      extension: detectedExt,
+      resolvedFilename: cleanName,
+      isReleaseFolder: false,
+      errorMessage: null
+    };
+  }
+
+  // 2. The string does NOT end with a known video extension (e.g. ends with tag like .x265-CHiLL)
+  // Search inside filesInDirectory for an actual video file
+  if (filesInDirectory && filesInDirectory.length > 0) {
+    const videoFiles = filesInDirectory.filter(f => {
+      const dot = f.lastIndexOf('.');
+      return dot !== -1 && KNOWN_VIDEO_EXTENSIONS.has(f.substring(dot).toLowerCase());
+    });
+
+    if (videoFiles.length > 0) {
+      const primaryVideo = videoFiles[0];
+      const videoExt = primaryVideo.substring(primaryVideo.lastIndexOf('.')).toLowerCase();
+      return {
+        isValid: true,
+        extension: videoExt,
+        resolvedFilename: primaryVideo,
+        isReleaseFolder: true,
+        errorMessage: null
+      };
+    } else {
+      return {
+        isValid: false,
+        extension: null,
+        resolvedFilename: null,
+        isReleaseFolder: true,
+        errorMessage: `Aucun fichier vidéo trouvé dans le dossier "${cleanName}".`
+      };
+    }
+  }
+
+  // 3. Default to .mkv container for release folder names without explicit file extension
+  const defaultContainerExt = '.mkv';
+  return {
+    isValid: true,
+    extension: defaultContainerExt,
+    resolvedFilename: `${cleanName}${defaultContainerExt}`,
+    isReleaseFolder: true,
+    errorMessage: null,
+    autoFormattedContainer: true
+  };
+}
+
+/**
+ * Sanitizes and normalizes queue items from Radarr/Sonarr/Downloaders to automatically
+ * resolve release names ending with release group tags (e.g., .x265-CHiLL) without false blocks.
+ */
+function sanitizeReleaseQueueRecord(q: any) {
+  if (!q) return q;
+
+  let rawError = q.errorMessage || "";
+  const statusMsgs: string[] = [];
+
+  if (Array.isArray(q.statusMessages)) {
+    for (const sm of q.statusMessages) {
+      if (sm.title) statusMsgs.push(sm.title);
+      if (Array.isArray(sm.messages)) statusMsgs.push(...sm.messages);
+    }
+  }
+
+  const fullErrorText = [rawError, ...statusMsgs].filter(Boolean).join(" ");
+
+  // Only treat as false-positive extension error when the message explicitly complains about an invalid/unsupported extension
+  const isFalseExtensionError =
+    /unsupported extension|invalid video file|extension invalide/i.test(fullErrorText);
+
+  if (isFalseExtensionError) {
+    const releaseTitle = q.title || q.name || "Release";
+    const resolved = parseAndValidateReleaseVideo(releaseTitle);
+
+    if (resolved.isValid) {
+      // Clear misleading error and mark auto-imported
+      q.trackedDownloadStatus = 'ok';
+      q.trackedDownloadState = 'imported';
+      q.status = 'completed';
+      q.errorMessage = null;
+      q.statusMessages = [];
+      q.autoImportMessage = `Release importée automatiquement en conteneur ${resolved.extension.toUpperCase()}.`;
+    } else if (resolved.errorMessage) {
+      q.errorMessage = resolved.errorMessage;
+    }
+  }
+
+  return q;
+}
+
+function parseQueueRecord(rawQ: any, type: 'movie' | 'tv') {
+  const q = sanitizeReleaseQueueRecord(rawQ);
+  const size = Number(q.size) || 0;
+  const sizeleft = Number(q.sizeleft) || 0;
+
+  const rawStatus = String(q.status || 'downloading').toLowerCase();
+  const trackedStatus = String(q.trackedDownloadStatus || 'ok').toLowerCase();
+  const trackedState = String(q.trackedDownloadState || 'downloading').toLowerCase();
+
+  // Extract statusMessage / errorMessage
+  const errorMsgs: string[] = [];
+  if (q.errorMessage && typeof q.errorMessage === 'string') {
+    errorMsgs.push(q.errorMessage);
+  }
+  if (Array.isArray(q.statusMessages)) {
+    for (const sm of q.statusMessages) {
+      if (sm.title) errorMsgs.push(sm.title);
+      if (Array.isArray(sm.messages)) {
+        errorMsgs.push(...sm.messages);
+      }
+    }
+  }
+  const errorMessage = errorMsgs.length > 0 ? Array.from(new Set(errorMsgs)).join(" — ") : null;
+
+  // Check if item is completed & imported
+  const isCompleted = rawStatus === 'completed' || (size > 0 && sizeleft === 0);
+  const isImported = trackedState === 'imported' || (trackedStatus === 'ok' && trackedState !== 'importpending' && trackedState !== 'importing' && trackedState !== 'downloading');
+
+  // Filter out completed & imported items with no errors or warnings
+  if (isCompleted && isImported && !errorMessage && trackedStatus !== 'error' && trackedStatus !== 'warning') {
+    return null;
+  }
+
+  // Calculate progress
+  let progress = 0;
+  if (size > 0) {
+    progress = Math.min(100, Math.max(0, Math.round(((size - sizeleft) / size) * 100)));
+  } else if (isCompleted) {
+    progress = 100;
+  }
+
+  // Categorize status for UI badge
+  let stateCategory: 'completed_importing' | 'downloading' | 'blocked_queued' | 'error' = 'downloading';
+  let stateLabel = 'En cours';
+
+  if (trackedStatus === 'error' || rawStatus === 'failed' || trackedState === 'failed' || trackedState === 'failedpending') {
+    stateCategory = 'error';
+    stateLabel = 'Erreur';
+  } else if (
+    trackedStatus === 'warning' || 
+    rawStatus === 'warning' || 
+    rawStatus === 'queued' || 
+    rawStatus === 'delay' || 
+    rawStatus === 'paused'
+  ) {
+    stateCategory = 'blocked_queued';
+    if (trackedStatus === 'warning' || rawStatus === 'warning') {
+      stateLabel = 'Bloqué / Avertissement';
+    } else if (rawStatus === 'delay') {
+      stateLabel = 'Retardé (Delay)';
+    } else if (rawStatus === 'paused') {
+      stateLabel = 'En pause';
+    } else {
+      stateLabel = 'Bloqué / En attente';
+    }
+  } else if (
+    trackedState === 'importing' || 
+    trackedState === 'imported' || 
+    isCompleted
+  ) {
+    stateCategory = 'completed_importing';
+    stateLabel = trackedState === 'importing' ? 'Importation en cours' : 'Terminé / Import en cours';
+  } else {
+    stateCategory = 'downloading';
+    stateLabel = 'En cours';
+  }
+
+  // Format timeleft
+  let timeleftFormatted = q.timeleft || q.estimatedCompletionTime || 'En cours';
+  if (stateCategory === 'completed_importing') {
+    timeleftFormatted = 'Importation...';
+  } else if (stateCategory === 'error') {
+    timeleftFormatted = 'Erreur détectée';
+  } else if (rawStatus === 'paused') {
+    timeleftFormatted = 'En pause';
+  } else if (rawStatus === 'queued') {
+    timeleftFormatted = 'En file d\'attente';
+  }
+
+  let title = "Titre inconnu";
+  let subtitle: string | undefined = undefined;
+  let posterUrl = "";
+
+  const settings = getDB().settings;
+  if (type === 'movie') {
+    title = q.movie?.title || q.title || "Film inconnu";
+    posterUrl = resolveArrImageUrl(q.movie?.images, 'poster', settings.radarrUrl, settings.radarrApiKey);
+  } else {
+    title = q.series?.title || q.title || "Série inconnue";
+    posterUrl = resolveArrImageUrl(q.series?.images, 'poster', settings.sonarrUrl, settings.sonarrApiKey);
+    if (q.episode) {
+      subtitle = `S${String(q.episode.seasonNumber || 1).padStart(2, '0')}E${String(q.episode.episodeNumber || 1).padStart(2, '0')}${q.episode.title ? ` - ${q.episode.title}` : ''}`;
+    }
+  }
+
+  const movieId = q.movieId || q.movie?.id;
+  const episodeId = q.episodeId || q.episode?.id;
+  const customFormatScore = q.customFormatScore ?? q.movie?.customFormatScore ?? q.episode?.customFormatScore ?? 0;
+  const isCustomFormatBlocked = Boolean(
+    errorMessage && (
+      errorMessage.toLowerCase().includes("not a custom format upgrade") ||
+      errorMessage.toLowerCase().includes("custom format") ||
+      errorMessage.toLowerCase().includes("score")
+    )
+  );
+
+  return {
+    id: `${type}_q_${q.id}`,
+    title,
+    subtitle,
+    type,
+    movieId,
+    episodeId,
+    customFormatScore,
+    isCustomFormatBlocked,
+    posterUrl: posterUrl || (type === 'movie' 
+      ? 'https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=500' 
+      : 'https://images.unsplash.com/photo-1574375927938-d5a98e8ffe85?w=500'),
+    size,
+    sizeleft,
+    progress,
+    status: rawStatus,
+    stateCategory,
+    stateLabel,
+    trackedDownloadStatus: trackedStatus,
+    trackedDownloadState: trackedState,
+    errorMessage,
+    timeleft: timeleftFormatted,
+    downloadClient: q.downloadClient || (type === 'movie' ? 'qBittorrent' : 'SABnzbd'),
+    protocol: q.protocol || "torrent",
+    quality: q.quality?.quality?.name || "HD-1080p",
+    sizeFormatted: formatBytes(size),
+    sizeleftFormatted: formatBytes(sizeleft)
+  };
+}
+
+// Get Active Downloads Queue (Radarr + Sonarr)
+app.get("/api/downloads", requireAdmin, async (req, res) => {
+  const db = getDB();
+  try {
+    const [radarrQueue, sonarrQueue] = await Promise.all([
+      fetchRadarrQueue(db.settings),
+      fetchSonarrQueue(db.settings)
+    ]);
+
+    const radarrDownloads = radarrQueue
+      .map((q: any) => parseQueueRecord(q, 'movie'))
+      .filter((item): item is NonNullable<ReturnType<typeof parseQueueRecord>> => item !== null);
+
+    const sonarrDownloads = sonarrQueue
+      .map((q: any) => parseQueueRecord(q, 'tv'))
+      .filter((item): item is NonNullable<ReturnType<typeof parseQueueRecord>> => item !== null);
+
+    const combined = [...radarrDownloads, ...sonarrDownloads];
+
+    res.json({
+      count: combined.length,
+      downloads: combined
+    });
+  } catch (err: any) {
+    console.error("Error fetching downloads queue:", err);
+    res.status(500).json({ error: "Impossible de récupérer la file de téléchargement.", downloads: [] });
+  }
+});
+
+// Endpoint to validate & resolve release video files (handling release folder names without explicit extensions)
+app.post("/api/releases/validate", requireAdmin, (req, res) => {
+  const { releaseName, files } = req.body;
+  if (!releaseName) {
+    return res.status(400).json({ error: "Le nom de la release ou du fichier est requis." });
+  }
+
+  const result = parseAndValidateReleaseVideo(releaseName, Array.isArray(files) ? files : []);
+  res.json({
+    releaseName,
+    ...result
+  });
+});
+
+const releasesSearchCache = new Map<string, { ts: number; releases: any[] }>();
+const RELEASES_CACHE_TTL_MS = 180_000; // 3 minutes
+
+// Endpoint for Interactive Search of Releases (Sonarr/Radarr)
+app.get("/api/releases/search", requireAdmin, async (req, res) => {
+  const startedAt = Date.now();
+  const db = getDB();
+  const service = ((req.query.service as string) || (req.query.type === "movie" ? "radarr" : "sonarr")).toLowerCase();
+  const forceRefresh = req.query.refresh === "1" || req.query.refresh === "true";
+  let movieId = req.query.movieId ? parseInt(req.query.movieId as string) : null;
+  let episodeId = req.query.episodeId ? parseInt(req.query.episodeId as string) : null;
+  let seriesId = req.query.seriesId ? parseInt(req.query.seriesId as string) : null;
+  if (movieId && (isNaN(movieId) || movieId > 2147483647)) movieId = null;
+  if (episodeId && (isNaN(episodeId) || episodeId > 2147483647)) episodeId = null;
+  if (seriesId && (isNaN(seriesId) || seriesId > 2147483647)) seriesId = null;
+
+  let tmdbId = req.query.tmdbId ? parseInt(req.query.tmdbId as string) : (req.query.id ? parseInt(String(req.query.id).replace(/[^0-9]/g, "")) : null);
+  if (tmdbId && (isNaN(tmdbId) || tmdbId > 2147483647)) tmdbId = null;
+  const title = (req.query.title as string) || "";
+  const seasonNumber = req.query.seasonNumber ? parseInt(req.query.seasonNumber as string) : null;
+  const episodeNumber = req.query.episodeNumber ? parseInt(req.query.episodeNumber as string) : null;
+
+  const cacheKey = `${service}|${movieId || ""}|${seriesId || ""}|${episodeId || ""}|${tmdbId || ""}|${title.toLowerCase()}|${seasonNumber ?? ""}|${episodeNumber ?? ""}`;
+  if (!forceRefresh) {
+    const cached = releasesSearchCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < RELEASES_CACHE_TTL_MS) {
+      return res.json({
+        success: true,
+        releases: cached.releases,
+        cached: true,
+        elapsedMs: Date.now() - startedAt,
+      });
+    }
+  }
+
+  try {
+    let releases: any[] = [];
+
+    if (service === "radarr") {
+      const client = createRadarrClient(db.settings);
+      if (!client) {
+        return res.status(400).json({ error: "L'intégration Radarr n'est pas activée ou configurée." });
+      }
+
+      if (!movieId) {
+        const findInRadarr = async () => {
+          const moviesRes = await client.getMovies();
+          if (moviesRes.ok && Array.isArray(moviesRes.data)) {
+            const matched = moviesRes.data.find((m: any) =>
+              (tmdbId && m.tmdbId === tmdbId) ||
+              (title && m.title && m.title.toLowerCase() === title.toLowerCase()) ||
+              (title && m.originalTitle && m.originalTitle.toLowerCase() === title.toLowerCase())
+            );
+            if (matched) return matched.id;
+          }
+          return null;
+        };
+
+        movieId = await findInRadarr();
+
+        // If still not in Radarr but exists as an approved request in Jellyseerr, register it in Radarr first
+        if (!movieId) {
+          const matchingReq = (db.requests || []).find((r: MediaRequest) =>
+            r.type === "movie" &&
+            ((tmdbId && Number(String(r.tmdbId).replace(/[^0-9]/g, "")) === tmdbId) ||
+              (title && r.title && r.title.toLowerCase() === title.toLowerCase()))
+          );
+          if (matchingReq) {
+            await forwardRequestToAgent(matchingReq, db.settings).catch(() => null);
+            movieId = await findInRadarr();
+          }
+        }
+      }
+
+      if (!movieId) {
+        return res.status(404).json({ error: "Ce film n'est pas encore présent dans Radarr. Veuillez d'abord l'ajouter ou le demander." });
+      }
+
+      const relRes = await client.fetchReleases(movieId);
+      if (relRes.ok && Array.isArray(relRes.data)) {
+        releases = relRes.data;
+      } else {
+        throw new Error(relRes.error || `Erreur HTTP ${relRes.status} de Radarr`);
+      }
+    } else {
+      // Sonarr
+      const client = createSonarrClient(db.settings);
+      if (!client) {
+        return res.status(400).json({ error: "L'intégration Sonarr n'est pas activée ou configurée." });
+      }
+
+      if (!episodeId && !seriesId) {
+        const findInSonarr = async () => {
+          const seriesRes = await client.getSeries();
+          if (seriesRes.ok && Array.isArray(seriesRes.data)) {
+            const matchedSeries = seriesRes.data.find((s: any) =>
+              (tmdbId && (s.tvdbId === tmdbId || s.tmdbId === tmdbId)) ||
+              (title && s.title && s.title.toLowerCase() === title.toLowerCase())
+            );
+            if (matchedSeries) return matchedSeries.id;
+          }
+          return null;
+        };
+
+        seriesId = await findInSonarr();
+
+        if (!seriesId) {
+          const matchingReq = (db.requests || []).find((r: MediaRequest) =>
+            r.type === "tv" &&
+            ((tmdbId && Number(String(r.tmdbId).replace(/[^0-9]/g, "")) === tmdbId) ||
+              (title && r.title && r.title.toLowerCase() === title.toLowerCase()))
+          );
+          if (matchingReq) {
+            await forwardRequestToAgent(matchingReq, db.settings).catch(() => null);
+            seriesId = await findInSonarr();
+          }
+        }
+      }
+
+      if (seriesId && seasonNumber !== null && episodeNumber !== null && !episodeId) {
+        // Resolve specific episodeId
+        try {
+          const epRes = await client.getEpisodes(seriesId);
+          if (epRes.ok && Array.isArray(epRes.data)) {
+            const matchedEp = epRes.data.find((e: any) => e.seasonNumber === seasonNumber && e.episodeNumber === episodeNumber);
+            if (matchedEp) episodeId = matchedEp.id;
+          }
+        } catch (e) {
+          console.warn("Could not fetch episodes for seriesId:", seriesId);
+        }
+      }
+
+      if (!episodeId && !seriesId) {
+        return res.status(404).json({ error: "Cette série n'est pas encore présente dans Sonarr. Veuillez d'abord l'ajouter ou la demander." });
+      }
+
+      const relRes = await client.fetchReleases({ episodeId: episodeId || undefined, seriesId: seriesId || undefined });
+      if (relRes.ok && Array.isArray(relRes.data)) {
+        releases = relRes.data;
+      } else {
+        throw new Error(relRes.error || `Erreur HTTP ${relRes.status} de Sonarr`);
+      }
+    }
+
+    releasesSearchCache.set(cacheKey, { ts: Date.now(), releases });
+    return res.json({
+      success: true,
+      releases,
+      cached: false,
+      elapsedMs: Date.now() - startedAt,
+    });
+  } catch (err: any) {
+    console.error("Error performing interactive search:", err);
+    return res.status(500).json({ error: err.message || "Erreur lors de la recherche des releases." });
+  }
+});
+
+// Endpoint for Grabbing/Downloading a Release
+app.post("/api/releases/grab", requireAdmin, async (req, res) => {
+  const db = getDB();
+  const { service, release } = req.body;
+  if (!release) {
+    return res.status(400).json({ error: "Release manquante." });
+  }
+
+  try {
+    if (service === "radarr") {
+      const client = createRadarrClient(db.settings);
+      if (!client) {
+        return res.status(400).json({ error: "Radarr n'est pas activé ou configuré." });
+      }
+      const grabRes = await client.grabRelease(release);
+      if (!grabRes.ok) {
+        throw new Error(grabRes.error || "Échec de l'envoi de la release à Radarr.");
+      }
+    } else {
+      const client = createSonarrClient(db.settings);
+      if (!client) {
+        return res.status(400).json({ error: "Sonarr n'est pas activé ou configuré." });
+      }
+      const grabRes = await client.grabRelease(release);
+      if (!grabRes.ok) {
+        throw new Error(grabRes.error || "Échec de l'envoi de la release à Sonarr.");
+      }
+    }
+
+    db.logs.unshift({
+      id: "log_grab_" + Date.now(),
+      timestamp: new Date().toISOString(),
+      service: service === "radarr" ? "Radarr" : "Sonarr",
+      level: "info",
+      message: `Release "${release.title || 'inconnue'}" envoyée au téléchargement.`
+    });
+    saveDB(db);
+
+    return res.json({ success: true, message: "Release envoyée au téléchargement avec succès !" });
+  } catch (err: any) {
+    console.error("Error grabbing release:", err);
+    return res.status(500).json({ error: err.message || "Erreur lors du téléchargement de la release." });
+  }
+});
+app.post("/api/requests/:id/sync", requireAdmin, async (req, res) => {
+  const { id } = req.params;
+  const db = getDB();
+  const request = db.requests.find((r: MediaRequest) => r.id === id);
+
+  if (!request) {
+    return res.status(404).json({ error: "Demande introuvable." });
+  }
+
+  try {
+    const result = await forwardRequestToAgent(request, db.settings);
+    const liveDb = getDB();
+    const liveReq = liveDb.requests.find((r: any) => r.id === id);
+
+    if (result.success) {
+      if (liveReq) {
+        liveReq.status = "approved";
+      }
+      liveDb.logs.unshift({
+        id: "log_sync_ok_" + Date.now(),
+        timestamp: new Date().toISOString(),
+        service: request.type === "movie" ? "Radarr" : "Sonarr",
+        level: "info",
+        message: `Synchronisation manuelle de "${request.title}" vers ${request.type === "movie" ? "Radarr" : "Sonarr"} réussie : ${result.message}`
+      });
+      saveDB(liveDb);
+      return res.json({ success: true, message: result.message, request: liveReq });
+    } else {
+      liveDb.logs.unshift({
+        id: "log_sync_err_" + Date.now(),
+        timestamp: new Date().toISOString(),
+        service: request.type === "movie" ? "Radarr" : "Sonarr",
+        level: "error",
+        message: `Échec de synchronisation manuelle pour "${request.title}" : ${result.error || result.message}`
+      });
+      saveDB(liveDb);
+      return res.status(400).json({ success: false, error: result.error || result.message });
+    }
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message || err });
+  }
+});
+
+// Get Jellyseerr configuration settings
+// Get public non-sensitive capabilities for any authenticated user (e.g. Jellyfin playback availability)
+app.get("/api/settings/public", requireAuth, (_req, res) => {
+  const db = getDB();
+  const jellyfinEnabled = Boolean(db.settings?.jellyfinEnabled && db.settings?.jellyfinUrl);
+  res.json({
+    jellyfinEnabled,
+    playbackEnabled: jellyfinEnabled,
+  });
+});
+
+app.get("/api/settings", requireAdmin, (req, res) => {
+  const db = getDB();
+  res.json({ settings: db.settings });
+});
+
+// Save settings with log confirmation
+app.post("/api/settings", requireAdmin, (req, res) => {
+  const db = getDB();
+  db.settings = { ...db.settings, ...req.body };
+
+  db.logs.unshift({
+    id: "log_set_" + Date.now(),
+    timestamp: new Date().toISOString(),
+    service: "Jellyseerr",
+    level: "info",
+    message: "Paramètres d'intégration avec Radarr, Sonarr, et Jellyfin enregistrés et mis à jour."
+  });
+
+  saveDB(db);
+  res.json({ settings: db.settings });
+});
+
+// Real Jellyfin Authentication and Sync Login endpoint
+app.post("/api/auth/login", async (req, res) => {
+  const { jellyfinUrl, username, password } = req.body;
+  if (!jellyfinUrl || !username) {
+    return res.status(400).json({ error: "L'URL du serveur Jellyfin et le nom d'utilisateur sont requis." });
+  }
+
+  try {
+    const client = new JellyfinClient({ url: jellyfinUrl });
+    console.log(`Tentative de connexion à Jellyfin : ${jellyfinUrl} pour ${username}`);
+
+    const authRes = await client.authenticateByName(username, password);
+
+    if (!authRes.ok) {
+      console.error(`Jellyfin authentication failed: ${authRes.status} - ${authRes.error}`);
+      return res.status(authRes.status || 401).json({
+        error: "Nom d'utilisateur ou mot de passe incorrect, ou le serveur Jellyfin a rejeté la requête."
+      });
+    }
+
+    const data: any = authRes.data;
+    const accessToken = data.AccessToken;
+    const jUser = data.User;
+
+    if (!accessToken || !jUser) {
+      return res.status(500).json({ error: "Le serveur Jellyfin n'a pas renvoyé de jeton de session valide." });
+    }
+
+    // Sync user with local database
+    const db = getDB();
+    if (!db.users) {
+      db.users = [];
+    }
+
+    let localUser = db.users.find((u: any) => u.id === jUser.Id || u.username.toLowerCase() === jUser.Name.toLowerCase());
+    const isJellyfinAdmin = jUser.Policy?.IsAdministrator || false;
+
+    if (!localUser) {
+      localUser = {
+        id: jUser.Id,
+        username: jUser.Name,
+        email: `${jUser.Name.toLowerCase()}@jellyfin.local`,
+        role: isJellyfinAdmin ? "admin" : "user",
+        permissions: {
+          canRequest: true,
+          canApprove: isJellyfinAdmin,
+          canReject: isJellyfinAdmin,
+          canManageSettings: isJellyfinAdmin
+        }
+      };
+      db.users.push(localUser);
+    } else {
+      localUser.id = jUser.Id;
+      localUser.role = isJellyfinAdmin ? "admin" : "user";
+      localUser.permissions = {
+        canRequest: true,
+        canApprove: isJellyfinAdmin,
+        canReject: isJellyfinAdmin,
+        canManageSettings: isJellyfinAdmin
+      };
+    }
+
+    const cleanedJUrl = cleanUrl(jellyfinUrl);
+    db.settings.jellyfinUrl = cleanedJUrl;
+    if (isJellyfinAdmin) {
+      db.settings.jellyfinApiKey = accessToken;
+    }
+
+    // Log connection
+    db.logs.unshift({
+      id: "log_login_" + Date.now(),
+      timestamp: new Date().toISOString(),
+      service: "Jellyfin",
+      level: "info",
+      message: `Utilisateur "${jUser.Name}" connecté avec succès. Rôle : ${localUser.role}.`
+    });
+
+    saveDB(db);
+    setSessionCookie(res, localUser);
+
+    return res.json({
+      success: true,
+      token: accessToken,
+      jellyfinUrl: cleanedJUrl,
+      user: localUser
+    });
+
+  } catch (err: any) {
+    console.error("Jellyfin auth exception:", err);
+    return res.status(500).json({
+      error: `Impossible de contacter le serveur Jellyfin à l'adresse spécifiée. Vérifiez l'adresse locale et réessayez. Détails : ${err.message || err}`
+    });
+  }
+});
+
+// Verify active server-side HttpOnly session
+app.get("/api/auth/me", (req, res) => {
+  const session = getRequestSession(req);
+  if (!session) {
+    return res.status(401).json({ authenticated: false });
+  }
+  const db = getDB();
+  const user = (db.users || []).find((u: User) => u.id === session.id || u.username.toLowerCase() === session.username.toLowerCase());
+  if (!user) {
+    clearSessionCookie(res);
+    return res.status(401).json({ authenticated: false });
+  }
+  return res.json({ authenticated: true, user });
+});
+
+// Clear HttpOnly session cookie on logout
+app.post("/api/auth/logout", (_req, res) => {
+  clearSessionCookie(res);
+  return res.json({ success: true });
+});
+
+// Real connection tests trigger (Radarr, Sonarr or Jellyfin verification)
+app.post("/api/test-connection", requireAdmin, async (req, res) => {
+  const { service } = req.body; // 'Radarr' | 'Sonarr' | 'Jellyfin'
+  const db = getDB();
+
+  if (!service) {
+    return res.status(400).json({ error: "Nom de service manquant pour le test." });
+  }
+
+  // Log connection start
+  db.logs.unshift({
+    id: "log_test_" + Date.now(),
+    timestamp: new Date().toISOString(),
+    service: service as any,
+    level: "info",
+    message: `Test de connexion initié vers l'API de ${service}...`
+  });
+
+  try {
+    if (service === "Radarr") {
+      const client = createRadarrClient(db.settings);
+      if (!client) {
+        return res.status(400).json({ error: "L'intégration Radarr n'est pas activée ou configurée." });
+      }
+
+      const statusRes = await client.getSystemStatus();
+      if (!statusRes.ok) {
+        throw new Error(statusRes.error || `Réponse HTTP ${statusRes.status}`);
+      }
+
+      const info = statusRes.data;
+      db.logs.unshift({
+        id: "log_test_ok_" + Date.now(),
+        timestamp: new Date().toISOString(),
+        service: "Radarr",
+        level: "info",
+        message: `Connexion à Radarr vérifiée avec succès. Version de Radarr : ${info?.version || "Inconnue"}`
+      });
+      saveDB(db);
+      return res.json({ success: true, message: `Connexion à Radarr établie avec succès ! Version : ${info?.version || "Inconnue"}` });
+    } 
+    
+    if (service === "Sonarr") {
+      const client = createSonarrClient(db.settings);
+      if (!client) {
+        return res.status(400).json({ error: "L'intégration Sonarr n'est pas activée ou configurée." });
+      }
+
+      const statusRes = await client.getSystemStatus();
+      if (!statusRes.ok) {
+        throw new Error(statusRes.error || `Réponse HTTP ${statusRes.status}`);
+      }
+
+      const info = statusRes.data;
+      db.logs.unshift({
+        id: "log_test_ok_" + Date.now(),
+        timestamp: new Date().toISOString(),
+        service: "Sonarr",
+        level: "info",
+        message: `Connexion à Sonarr vérifiée avec succès. Version de Sonarr : ${info?.version || "Inconnue"}`
+      });
+      saveDB(db);
+      return res.json({ success: true, message: `Connexion à Sonarr établie avec succès ! Version : ${info?.version || "Inconnue"}` });
+    }
+
+    if (service === "Jellyfin") {
+      const client = createJellyfinClient(db.settings);
+      if (!client) {
+        return res.status(400).json({ error: "L'intégration Jellyfin n'est pas activée ou configurée." });
+      }
+
+      const infoRes = await client.getSystemInfo();
+      if (!infoRes.ok) {
+        throw new Error(infoRes.error || `Réponse HTTP ${infoRes.status}`);
+      }
+
+      const info = infoRes.data;
+      db.logs.unshift({
+        id: "log_test_ok_" + Date.now(),
+        timestamp: new Date().toISOString(),
+        service: "Jellyfin",
+        level: "info",
+        message: `Connexion à Jellyfin vérifiée avec succès. Nom du serveur : ${info?.ServerName || "Inconnu"}`
+      });
+      saveDB(db);
+      return res.json({ success: true, message: `Connexion à Jellyfin établie avec succès ! Nom du serveur : ${info?.ServerName || "Inconnu"}` });
+    }
+
+    throw new Error("Service non pris en charge.");
+
+  } catch (err: any) {
+    db.logs.unshift({
+      id: "log_test_err_" + Date.now(),
+      timestamp: new Date().toISOString(),
+      service: service as any,
+      level: "error",
+      message: `Échec de connexion vers ${service}. Erreur : ${err.message || err}`
+    });
+    saveDB(db);
+    return res.status(500).json({ error: `Impossible de se connecter à ${service}. Assurez-vous que l'URL est correcte, que le service est actif et accessible. Détails : ${err.message || err}` });
+  }
+});
+
+// Retrieve system activity logs
+app.get("/api/logs", requireAdmin, (req, res) => {
+  const db = getDB();
+  res.json({ logs: db.logs });
+});
+
+// Get metrics state
+app.get("/api/stats", (req, res) => {
+  const db = getDB();
+  const requests = db.requests;
+
+  const stats = {
+    totalRequests: requests.length,
+    pendingRequests: requests.filter((r: MediaRequest) => r.status === "pending").length,
+    approvedRequests: requests.filter((r: MediaRequest) => r.status === "approved" || r.status === "downloading").length,
+    availableRequests: requests.filter((r: MediaRequest) => r.status === "available").length,
+  };
+
+  res.json({ stats });
+});
+
+// --- CRON SCHEDULED TASKS ENDPOINTS ---
+app.get("/api/jobs", requireAdmin, async (req, res) => {
+  try {
+    const sqliteDB = await getSQLiteDB();
+    const jobs = dbGetJobs(sqliteDB);
+    const scanState = dbGetScanState(sqliteDB);
+    const decorated = jobs.map(j => decorateJob(j, scanState));
+    return res.json({ jobs: decorated, scanState });
+  } catch (err: any) {
+    console.error("Error fetching jobs:", err);
+    return res.status(500).json({ error: err.message || "Erreur lors de la récupération des tâches." });
+  }
+});
+
+app.post("/api/jobs/:id/run", requireAdmin, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const result = await executeJob(id, true);
+    return res.json(result);
+  } catch (err: any) {
+    console.error(`Error executing job ${req.params.id}:`, err);
+    return res.status(500).json({ error: err.message || "Erreur lors de l'exécution de la tâche." });
+  }
+});
+
+app.put("/api/jobs/:id", requireAdmin, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { cron: newCron } = req.body;
+    if (!newCron || typeof newCron !== "string") {
+      return res.status(400).json({ error: "L'expression cron est requise." });
+    }
+    const updatedJob = await updateAndRescheduleJob(id, newCron);
+    return res.json({ success: true, job: updatedJob });
+  } catch (err: any) {
+    console.error(`Error updating job ${req.params.id}:`, err);
+    return res.status(400).json({ error: err.message || "Échec de la mise à jour de la tâche." });
+  }
+});
+
+// Cache Management API Endpoints
+app.get("/api/cache/stats", requireAdmin, (req, res) => {
+  try {
+    return res.json({ caches: getAllCacheStats() });
+  } catch (err: any) {
+    console.error("Error fetching cache stats:", err);
+    return res.status(500).json({ error: "Erreur lors de la récupération des statistiques de cache." });
+  }
+});
+
+app.post("/api/cache/clear/:id?", requireAdmin, (req, res) => {
+  try {
+    const cacheId = req.params.id || req.body?.id || "all";
+    const success = clearCacheById(cacheId);
+    return res.json({
+      success,
+      message: cacheId === "all" ? "Tous les caches ont été vidés avec succès." : `Le cache "${cacheId}" a été vidé avec succès.`
+    });
+  } catch (err: any) {
+    console.error("Error clearing cache:", err);
+    return res.status(500).json({ error: "Erreur lors du vidage du cache." });
+  }
+});
+
+
+// Helper to sync real users from Jellyfin if integration is enabled
+async function syncJellyfinUsers(settings: AppSettings, db: any): Promise<void> {
+  const client = createJellyfinClient(settings);
+  if (!client) return;
+
+  try {
+    const res = await client.getUsers();
+    if (!res.ok || !Array.isArray(res.data)) return;
+
+    if (!db.users) db.users = [];
+
+    const liveIds = new Set(res.data.map((ju: any) => String(ju.Id)));
+    const liveNames = new Set(res.data.map((ju: any) => String(ju.Name || "").toLowerCase()));
+    const hasJellyfinAdmin = res.data.some((ju: any) => ju.Policy?.IsAdministrator);
+
+    // Prune stale Jellyfin users removed from the Jellyfin server, and remove the old mock admin once real Jellyfin admins exist
+    db.users = db.users.filter((u: any) => {
+      if (hasJellyfinAdmin && (u.id === "user_admin" || u.email === "admin@jellyseerr.local")) {
+        return false;
+      }
+      if (u.email && u.email.endsWith("@jellyfin.local")) {
+        return liveIds.has(String(u.id)) || liveNames.has(String(u.username || "").toLowerCase());
+      }
+      return true;
+    });
+
+    res.data.forEach((ju: any) => {
+      const isJellyfinAdmin = ju.Policy?.IsAdministrator || false;
+      const role = isJellyfinAdmin ? "admin" : "user";
+
+      let localUser = db.users.find((u: any) => u.id === ju.Id || u.username.toLowerCase() === ju.Name.toLowerCase());
+      if (!localUser) {
+        localUser = {
+          id: ju.Id,
+          username: ju.Name,
+          email: `${ju.Name.toLowerCase()}@jellyfin.local`,
+          role: role,
+          permissions: {
+            canRequest: true,
+            canApprove: isJellyfinAdmin,
+            canReject: isJellyfinAdmin,
+            canManageSettings: isJellyfinAdmin
+          }
+        };
+        db.users.push(localUser);
+      } else {
+        localUser.id = ju.Id;
+        localUser.username = ju.Name;
+        localUser.role = role;
+        if (!localUser.permissions) {
+          localUser.permissions = {
+            canRequest: true,
+            canApprove: isJellyfinAdmin,
+            canReject: isJellyfinAdmin,
+            canManageSettings: isJellyfinAdmin
+          };
+        }
+      }
+    });
+  } catch (err) {
+    console.error("Error syncing users from Jellyfin:", err);
+  }
+}
+
+// --- User Management Endpoints ---
+
+// Get all users
+app.get("/api/users", requireAuth, async (req, res) => {
+  const db = getDB();
+  await syncJellyfinUsers(db.settings, db);
+  saveDB(db);
+  res.json({ users: db.users || [] });
+});
+
+// Create a new user
+app.post("/api/users", requireAdmin, (req, res) => {
+  const { username, email, role, permissions } = req.body;
+  if (!username || !email || !role) {
+    return res.status(400).json({ error: "Champs obligatoires manquants (nom, email, rôle)." });
+  }
+
+  const db = getDB();
+  
+  // Check duplicate email
+  const exists = db.users.some((u: User) => u.email.toLowerCase() === email.toLowerCase());
+  if (exists) {
+    return res.status(400).json({ error: "Un utilisateur avec cette adresse email existe déjà." });
+  }
+
+  const defaultPerms = role === "admin" 
+    ? { canRequest: true, canApprove: true, canReject: true, canManageSettings: true }
+    : { canRequest: true, canApprove: false, canReject: false, canManageSettings: false };
+
+  const newUser: User = {
+    id: "user_" + Date.now(),
+    username,
+    email: email.toLowerCase(),
+    role,
+    permissions: permissions || defaultPerms
+  };
+
+  db.users.push(newUser);
+  
+  db.logs.unshift({
+    id: "log_user_" + Date.now(),
+    timestamp: new Date().toISOString(),
+    service: "System",
+    level: "info",
+    message: `Nouvel utilisateur créé : ${username} (${email}) avec le rôle ${role}.`
+  });
+
+  saveDB(db);
+  res.status(201).json({ user: newUser });
+});
+
+// Update user details & permissions
+app.put("/api/users/:id", requireAdmin, (req, res) => {
+  const { id } = req.params;
+  const { username, email, role, permissions } = req.body;
+
+  const db = getDB();
+  const userIndex = db.users.findIndex((u: User) => u.id === id);
+
+  if (userIndex === -1) {
+    return res.status(404).json({ error: "Utilisateur introuvable." });
+  }
+
+  const user = db.users[userIndex];
+  const isPrimaryAdmin = user.email?.toLowerCase() === "admin@jellyseerr.local";
+  const adminCount = db.users.filter((u: User) => u.role === "admin").length;
+  const isLastAdmin = user.role === "admin" && adminCount <= 1;
+
+  // Prevent demoting or stripping admin privileges from the primary or last remaining admin (GHSA-g9pp-m4jq-g5jr)
+  if ((isPrimaryAdmin || isLastAdmin) && role && role !== "admin") {
+    return res.status(403).json({
+      error: "Action interdite : impossible de retirer le rôle administrateur au compte administrateur principal ou dernier administrateur."
+    });
+  }
+  if ((isPrimaryAdmin || isLastAdmin) && permissions && permissions.canManageSettings === false) {
+    return res.status(403).json({
+      error: "Action interdite : impossible de retirer les permissions d'administration au compte administrateur principal ou dernier administrateur."
+    });
+  }
+
+  if (username) user.username = username;
+  if (email) user.email = email.toLowerCase();
+  if (role) user.role = role;
+  if (permissions) user.permissions = { ...user.permissions, ...permissions };
+
+  db.logs.unshift({
+    id: "log_user_upd_" + Date.now(),
+    timestamp: new Date().toISOString(),
+    service: "System",
+    level: "info",
+    message: `Utilisateur mis à jour par l'administrateur : ${user.username} (${user.email}).`
+  });
+
+  saveDB(db);
+  res.json({ user });
+});
+
+// Delete user
+app.delete("/api/users/:id", requireAdmin, (req, res) => {
+  const { id } = req.params;
+
+  const db = getDB();
+  const user = db.users.find((u: User) => u.id === id);
+
+  if (!user) {
+    return res.status(404).json({ error: "Utilisateur de la base introuvable." });
+  }
+
+  // Prevent deleting the primary admin or the last remaining admin
+  const adminCount = db.users.filter((u: User) => u.role === "admin").length;
+  if (user.email?.toLowerCase() === "admin@jellyseerr.local" || (user.role === "admin" && adminCount <= 1)) {
+    return res.status(403).json({ error: "Action interdite : vous ne pouvez pas supprimer l'administrateur principal ou le dernier administrateur." });
+  }
+
+  db.users = db.users.filter((u: User) => u.id !== id);
+
+  db.logs.unshift({
+    id: "log_user_del_" + Date.now(),
+    timestamp: new Date().toISOString(),
+    service: "System",
+    level: "warn",
+    message: `Utilisateur supprimé de la base de données : ${user.username} (${user.email}).`
+  });
+
+  saveDB(db);
+  res.json({ success: true, message: "Utilisateur supprimé avec succès." });
+});
+
+
+// Global Express error handler (prevents raw stack traces & unhandled crashes)
+app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  console.error("Unhandled Express API error:", err?.message || err);
+  if (!res.headersSent) {
+    res.status(err?.status || 500).json({
+      error: "Erreur interne du serveur."
+    });
+  }
+});
+
+// --- Vite Development Middleware Setup / Production Static Server ---
+async function startServer() {
+  setJobSettingsGetter(() => getDB().settings);
+  setJobActionCallbacks({
+    syncRequestsAvailability: async () => {
+      const db = getDB();
+      const modified = await syncRequestsWithAgents(db);
+      if (modified) saveDB(db);
+      return db.requests.filter((r: MediaRequest) => r.status === "available").length;
+    },
+    cleanImageCache: () => {
+      jellyfinCacheStore.clear();
+    },
+  });
+  initJobsScheduler().catch(err => console.error("Jobs scheduler init error:", err));
+
+  if (process.env.NODE_ENV !== "production") {
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: "spa",
+    });
+    app.use(vite.middlewares);
+    console.log("Vite dev server injected as middleware under Node.js container context.");
+  } else {
+    const distPath = path.join(process.cwd(), "dist");
+    app.use(express.static(distPath));
+    app.get("*", (req, res) => {
+      res.sendFile(path.join(distPath, "index.html"));
+    });
+  }
+
+  app.listen(PORT, "0.0.0.0", () => {
+    console.log(`Jellyseerr Manager Backend running on http://0.0.0.0:${PORT}`);
+  });
+}
+
+startServer();

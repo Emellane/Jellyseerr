@@ -1,0 +1,1095 @@
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { createPortal } from 'react-dom';
+import Hls from 'hls.js';
+import {
+  X,
+  Play,
+  Pause,
+  Volume2,
+  VolumeX,
+  Maximize,
+  Minimize,
+  Subtitles,
+  Settings,
+  Loader2,
+  AlertCircle,
+  RotateCcw,
+  RotateCw,
+  SkipForward,
+  ExternalLink,
+  Check,
+  Languages,
+} from 'lucide-react';
+
+export interface WebVideoPlayerProps {
+  isOpen: boolean;
+  onClose: () => void;
+  type: 'movie' | 'tv';
+  title: string;
+  originalTitle?: string;
+  tmdbId?: string;
+  jellyfinId?: string;
+  seasonNumber?: number;
+  episodeNumber?: number;
+}
+
+interface AudioTrack {
+  index: number;
+  language: string;
+  title: string;
+  codec: string;
+  channels: number;
+  isDefault: boolean;
+}
+
+interface SubtitleTrack {
+  index: number;
+  language: string;
+  title: string;
+  codec: string;
+  isDefault: boolean;
+  vttUrl: string;
+}
+
+interface EpisodeSummary {
+  id: string;
+  seasonNumber: number;
+  episodeNumber: number;
+  name: string;
+}
+
+interface MediaSegment {
+  type: string;
+  startSeconds: number;
+  endSeconds: number;
+}
+
+interface PlaybackInfo {
+  itemId: string;
+  seriesId: string | null;
+  mediaSourceId: string;
+  playSessionId: string;
+  title: string;
+  subtitle: string;
+  durationSeconds: number;
+  resumeSeconds: number;
+  videoInfo: { codec: string; width: number; height: number; resolution: string } | null;
+  canDirectPlay: boolean;
+  directStreamUrl: string;
+  hlsBaseUrl: string;
+  hlsHevcUrl?: string;
+  defaultAudioIndex: number | null;
+  audioTracks: AudioTrack[];
+  subtitleTracks: SubtitleTrack[];
+  episodes: EpisodeSummary[];
+  mediaSegments?: MediaSegment[];
+  jellyfinWebUrl: string;
+}
+
+const QUALITY_OPTIONS = [
+  { label: 'Original (Flux direct)', sub: 'Sans perte', bitrate: 0 },
+  { label: '1080p HD', sub: '8 Mbps', bitrate: 8000000 },
+  { label: '720p HD', sub: '4 Mbps', bitrate: 4000000 },
+  { label: '480p SD', sub: '1.5 Mbps', bitrate: 1500000 },
+];
+
+export function WebVideoPlayer({
+  isOpen,
+  onClose,
+  type,
+  title,
+  originalTitle,
+  tmdbId,
+  jellyfinId,
+  seasonNumber,
+  episodeNumber,
+}: WebVideoPlayerProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const hlsRef = useRef<Hls | null>(null);
+  const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingSeekRef = useRef<number>(0);
+
+  const [playback, setPlayback] = useState<PlaybackInfo | null>(null);
+  const [loadingInfo, setLoadingInfo] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // Target episode override (for Next Episode button inside player)
+  const [targetSeason, setTargetSeason] = useState<number | undefined>(seasonNumber);
+  const [targetEpisode, setTargetEpisode] = useState<number | undefined>(episodeNumber);
+
+  // Stream settings
+  const [selectedAudioIndex, setSelectedAudioIndex] = useState<number | null>(null);
+  const [selectedSubtitleIndex, setSelectedSubtitleIndex] = useState<number | null>(null);
+  const [selectedBitrate, setSelectedBitrate] = useState<number>(0);
+  const [useDirectPlay, setUseDirectPlay] = useState<boolean>(false);
+  const [hevcFallback, setHevcFallback] = useState<boolean>(false);
+
+  const browserSupportsHevc =
+    typeof window !== 'undefined' &&
+    ((typeof MediaSource !== 'undefined' &&
+      (MediaSource.isTypeSupported('video/mp4; codecs="hvc1.1.6.L120.90"') ||
+        MediaSource.isTypeSupported('video/mp4; codecs="hev1.1.6.L120.90"'))) ||
+      (typeof document !== 'undefined' &&
+        document.createElement('video').canPlayType('application/vnd.apple.mpegurl') !== ''));
+
+  const isUsingHevcDirectStream =
+    !useDirectPlay &&
+    browserSupportsHevc &&
+    !hevcFallback &&
+    Boolean(playback?.hlsHevcUrl) &&
+    selectedBitrate === 0;
+
+  // Player UI state
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [isBuffering, setIsBuffering] = useState(true);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [buffered, setBuffered] = useState(0);
+  const [volume, setVolume] = useState(1);
+  const [isMuted, setIsMuted] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [showControls, setShowControls] = useState(true);
+  const [openMenu, setOpenMenu] = useState<'audio' | 'subtitles' | 'quality' | null>(null);
+  const [showResumeBanner, setShowResumeBanner] = useState(false);
+  const [nextEpCountdown, setNextEpCountdown] = useState<number | null>(null);
+
+  // Next episode lookup (for TV series auto-play)
+  const nextEpisode = useMemo(() => {
+    if (!playback?.episodes || playback.episodes.length === 0) return null;
+    const currentIdx = playback.episodes.findIndex((e) => e.id === playback.itemId);
+    if (currentIdx >= 0 && currentIdx + 1 < playback.episodes.length) {
+      return playback.episodes[currentIdx + 1];
+    }
+    return null;
+  }, [playback]);
+
+  const playNextEpisode = useCallback(() => {
+    if (!nextEpisode) return;
+    setNextEpCountdown(null);
+    pendingSeekRef.current = 0;
+    setCurrentTime(0);
+    setBuffered(0);
+    setTargetSeason(nextEpisode.seasonNumber);
+    setTargetEpisode(nextEpisode.episodeNumber);
+  }, [nextEpisode]);
+
+  // Active skippable segment (Intro / Recap / Outro) from Jellyfin MediaSegments or Chapters
+  const activeSkipSegment = useMemo(() => {
+    const segs = playback?.mediaSegments;
+    if (!segs || segs.length === 0) return null;
+    return (
+      segs.find(
+        (s) =>
+          currentTime >= s.startSeconds &&
+          currentTime < Math.max(s.startSeconds + 1, s.endSeconds - 1)
+      ) || null
+    );
+  }, [playback?.mediaSegments, currentTime]);
+
+  const handleSkipSegment = useCallback(() => {
+    if (!activeSkipSegment) return;
+    const t = activeSkipSegment.type.toLowerCase();
+    if (t === 'outro' && type === 'tv' && nextEpisode) {
+      playNextEpisode();
+      return;
+    }
+    if (videoRef.current) {
+      videoRef.current.currentTime = activeSkipSegment.endSeconds;
+      setCurrentTime(activeSkipSegment.endSeconds);
+    }
+  }, [activeSkipSegment, type, nextEpisode, playNextEpisode]);
+
+  const skipButtonLabel = useMemo(() => {
+    if (!activeSkipSegment) return '';
+    const t = activeSkipSegment.type.toLowerCase();
+    if (t === 'intro') return "Passer l'intro";
+    if (t === 'recap') return 'Passer le résumé';
+    if (t === 'outro') return type === 'tv' && nextEpisode ? 'Épisode suivant' : 'Passer le générique';
+    return 'Passer';
+  }, [activeSkipSegment, type, nextEpisode]);
+
+  // Auto-advance countdown timer when an episode ends
+  useEffect(() => {
+    if (nextEpCountdown === null) return;
+    if (nextEpCountdown <= 0) {
+      playNextEpisode();
+      return;
+    }
+    const timer = setTimeout(() => {
+      setNextEpCountdown((prev) => (prev !== null ? prev - 1 : null));
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [nextEpCountdown, playNextEpisode]);
+
+  // Lock background page scroll while fullscreen video player is open
+  useEffect(() => {
+    if (!isOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isOpen]);
+
+  // Sync props when opened
+  useEffect(() => {
+    if (isOpen) {
+      setTargetSeason(seasonNumber);
+      setTargetEpisode(episodeNumber);
+      setOpenMenu(null);
+      setError(null);
+      setShowResumeBanner(false);
+      setHevcFallback(false);
+      setNextEpCountdown(null);
+      pendingSeekRef.current = 0;
+    }
+  }, [isOpen, seasonNumber, episodeNumber]);
+
+  // Fetch Jellyfin playback metadata
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    setLoadingInfo(true);
+    setError(null);
+    setPlayback(null);
+
+    const params = new URLSearchParams();
+    params.set('type', type);
+    params.set('title', title);
+    if (originalTitle && originalTitle !== title) params.set('originalTitle', originalTitle);
+    if (tmdbId) params.set('tmdbId', tmdbId);
+    if (jellyfinId) params.set('jellyfinId', jellyfinId);
+    if (targetSeason !== undefined) params.set('season', String(targetSeason));
+    if (targetEpisode !== undefined) params.set('episode', String(targetEpisode));
+
+    fetch(`/api/jellyfin/playback?${params.toString()}`)
+      .then(async (res) => {
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Impossible de charger la vidéo.');
+        return data as PlaybackInfo;
+      })
+      .then((data) => {
+        if (cancelled) return;
+        setPlayback(data);
+        setSelectedAudioIndex(data.defaultAudioIndex);
+        setSelectedSubtitleIndex(null);
+        setUseDirectPlay(data.canDirectPlay);
+        setDuration(data.durationSeconds || 0);
+        if (data.resumeSeconds > 15 && data.resumeSeconds < (data.durationSeconds || 999999) - 30) {
+          setShowResumeBanner(true);
+        }
+      })
+      .catch((err: any) => {
+        if (!cancelled) setError(err?.message || 'Erreur lors du chargement du flux.');
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingInfo(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, type, title, tmdbId, jellyfinId, targetSeason, targetEpisode]);
+
+  // Attach video stream (Direct Play or HLS)
+  useEffect(() => {
+    if (!isOpen || !playback || !videoRef.current) return;
+    const video = videoRef.current;
+
+    if (hlsRef.current) {
+      hlsRef.current.destroy();
+      hlsRef.current = null;
+    }
+
+    setIsBuffering(true);
+    setError(null);
+
+    const applySeekAndPlay = () => {
+      if (pendingSeekRef.current > 0 && video) {
+        try {
+          video.currentTime = pendingSeekRef.current;
+        } catch {
+          // ignore
+        }
+        pendingSeekRef.current = 0;
+      }
+      video.play().catch(() => {
+        // autoplay may be blocked until interaction
+      });
+    };
+
+    if (useDirectPlay) {
+      video.src = playback.directStreamUrl;
+      video.load();
+      video.addEventListener('loadedmetadata', applySeekAndPlay, { once: true });
+      return () => {
+        video.removeEventListener('loadedmetadata', applySeekAndPlay);
+      };
+    }
+
+    // Build HLS URL: always prefer lossless HEVC/fMP4 Direct Stream in Original mode (even on 5G/mobile)
+    const baseHls = isUsingHevcDirectStream && playback.hlsHevcUrl ? playback.hlsHevcUrl : playback.hlsBaseUrl;
+    const effectiveBitrate = selectedBitrate === 0 ? 120000000 : selectedBitrate;
+    let hlsUrl = `${baseHls}&VideoBitrate=${effectiveBitrate}&MaxStreamingBitrate=${effectiveBitrate}`;
+    if (selectedAudioIndex !== null) {
+      hlsUrl += `&AudioStreamIndex=${selectedAudioIndex}`;
+    }
+
+    if (Hls.isSupported()) {
+      const hls = new Hls({
+        enableWorker: true,
+        lowLatencyMode: false,
+        capLevelToPlayerSize: false,
+        startFragPrefetch: true,
+        maxBufferLength: 30,
+        maxMaxBufferLength: 60,
+        maxBufferHole: 1.5,
+        nudgeOffset: 0.2,
+        nudgeMaxRetry: 10,
+        manifestLoadingTimeOut: 30000,
+        levelLoadingTimeOut: 30000,
+        fragLoadingTimeOut: 45000,
+        fragLoadingMaxRetry: 6,
+        startPosition: pendingSeekRef.current > 0 ? pendingSeekRef.current : 0,
+      });
+      hlsRef.current = hls;
+      hls.loadSource(hlsUrl);
+      hls.attachMedia(video);
+
+      let nudgedInitialGap = false;
+      hls.on(Hls.Events.MANIFEST_PARSED, () => {
+        pendingSeekRef.current = 0;
+        video.play().catch(() => {});
+      });
+
+      hls.on(Hls.Events.FRAG_BUFFERED, () => {
+        // Jellyfin -copyts can leave a small initial PTS gap (e.g. 0.04s - 0.5s) causing Chrome to stall at 0:00
+        if (!nudgedInitialGap && video.buffered.length > 0) {
+          const bufStart = video.buffered.start(0);
+          if (video.currentTime < bufStart) {
+            nudgedInitialGap = true;
+            try {
+              video.currentTime = bufStart + 0.05;
+            } catch {
+              // ignore
+            }
+          }
+        }
+        if (video.readyState >= 2) {
+          setIsBuffering(false);
+          if (video.paused && !video.ended) {
+            video.play().catch(() => {});
+          }
+        }
+      });
+
+      let mediaErrorRetries = 0;
+      hls.on(Hls.Events.ERROR, (_event, data) => {
+        if (data.fatal) {
+          if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+            hls.startLoad();
+          } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+            mediaErrorRetries++;
+            if (isUsingHevcDirectStream && mediaErrorRetries >= 2) {
+              // Auto-fallback from HEVC fMP4 to H.264 TS transcoding if decoder rejects stream (e.g. 10-bit HEVC)
+              if (videoRef.current) pendingSeekRef.current = videoRef.current.currentTime;
+              setHevcFallback(true);
+              hls.destroy();
+              return;
+            }
+            hls.recoverMediaError();
+          } else {
+            if (isUsingHevcDirectStream) {
+              if (videoRef.current) pendingSeekRef.current = videoRef.current.currentTime;
+              setHevcFallback(true);
+              hls.destroy();
+              return;
+            }
+            setError('Erreur de lecture du flux HLS. Essayez une autre qualité ou ouvrez sur Jellyfin.');
+            hls.destroy();
+          }
+        }
+      });
+
+      const activePlaySessionId = playback.playSessionId;
+      return () => {
+        hls.destroy();
+        hlsRef.current = null;
+        if (activePlaySessionId) {
+          fetch(`/api/jellyfin/stop-transcode?playSessionId=${encodeURIComponent(activePlaySessionId)}`, {
+            method: 'POST',
+          }).catch(() => {});
+        }
+      };
+    } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+      video.src = hlsUrl;
+      video.addEventListener('loadedmetadata', applySeekAndPlay, { once: true });
+      return () => {
+        video.removeEventListener('loadedmetadata', applySeekAndPlay);
+      };
+    } else {
+      setError('Votre navigateur ne supporte pas la lecture HLS.');
+    }
+  }, [isOpen, playback, useDirectPlay, isUsingHevcDirectStream, selectedAudioIndex, selectedBitrate]);
+
+  // Sync WebVTT subtitle track visibility
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    const tracks = video.textTracks;
+    for (let i = 0; i < tracks.length; i++) {
+      const track = tracks[i];
+      track.mode =
+        selectedSubtitleIndex !== null && track.id === `sub-${selectedSubtitleIndex}`
+          ? 'showing'
+          : 'hidden';
+    }
+  }, [selectedSubtitleIndex, playback]);
+
+  // Controls auto-hide on mouse move
+  const revealControls = useCallback(() => {
+    setShowControls(true);
+    if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
+    hideTimerRef.current = setTimeout(() => {
+      if (isPlaying && !openMenu) {
+        setShowControls(false);
+      }
+    }, 3000);
+  }, [isPlaying, openMenu]);
+
+  useEffect(() => {
+    if (!isPlaying || openMenu) {
+      setShowControls(true);
+      if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
+    }
+  }, [isPlaying, openMenu]);
+
+  // Fullscreen listener
+  useEffect(() => {
+    const onFsChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
+  // Cleanup on close
+  useEffect(() => {
+    if (!isOpen && hlsRef.current) {
+      hlsRef.current.destroy();
+      hlsRef.current = null;
+    }
+  }, [isOpen]);
+
+  const togglePlay = useCallback(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    if (video.paused) {
+      video.play().catch(() => {});
+    } else {
+      video.pause();
+    }
+  }, []);
+
+  const seekBy = useCallback((delta: number) => {
+    const video = videoRef.current;
+    if (!video) return;
+    const maxDur = video.duration || duration || 0;
+    video.currentTime = Math.max(0, Math.min(maxDur, video.currentTime + delta));
+    revealControls();
+  }, [duration, revealControls]);
+
+  const toggleMute = useCallback(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    video.muted = !video.muted;
+    setIsMuted(video.muted);
+  }, []);
+
+  const toggleFullscreen = useCallback(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    if (!document.fullscreenElement) {
+      el.requestFullscreen?.().catch(() => {});
+    } else {
+      document.exitFullscreen?.().catch(() => {});
+    }
+  }, []);
+
+  // Keyboard shortcuts
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !document.fullscreenElement) {
+        onClose();
+      } else if (e.key === ' ' || e.key === 'k') {
+        e.preventDefault();
+        togglePlay();
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        seekBy(-10);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        seekBy(10);
+      } else if (e.key.toLowerCase() === 'm') {
+        toggleMute();
+      } else if (e.key.toLowerCase() === 'f') {
+        toggleFullscreen();
+      } else if (e.key.toLowerCase() === 's' && activeSkipSegment) {
+        e.preventDefault();
+        handleSkipSegment();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose, togglePlay, seekBy, toggleMute, toggleFullscreen, activeSkipSegment, handleSkipSegment]);
+
+  if (!isOpen) return null;
+
+  const formatTime = (sec: number) => {
+    if (!isFinite(sec) || sec < 0) return '0:00';
+    const s = Math.floor(sec);
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const rem = s % 60;
+    if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+    return `${m}:${String(rem).padStart(2, '0')}`;
+  };
+
+  const handleSwitchAudio = (index: number) => {
+    if (videoRef.current) pendingSeekRef.current = videoRef.current.currentTime;
+    setUseDirectPlay(false); // HLS supports instant audio track switching
+    setSelectedAudioIndex(index);
+    setOpenMenu(null);
+  };
+
+  const handleSwitchQuality = (bitrate: number) => {
+    if (videoRef.current) pendingSeekRef.current = videoRef.current.currentTime;
+    if (bitrate === 0 && playback?.canDirectPlay) {
+      setUseDirectPlay(true);
+    } else {
+      setUseDirectPlay(false);
+    }
+    setSelectedBitrate(bitrate);
+    setOpenMenu(null);
+  };
+
+  const effectiveDuration = duration || videoRef.current?.duration || 0;
+  const progressPercent = effectiveDuration > 0 ? Math.min(100, (currentTime / effectiveDuration) * 100) : 0;
+  const bufferedPercent = effectiveDuration > 0 ? Math.min(100, (buffered / effectiveDuration) * 100) : 0;
+
+  const activeSubtitleTrack =
+    selectedSubtitleIndex !== null
+      ? playback?.subtitleTracks.find((s) => s.index === selectedSubtitleIndex) || null
+      : null;
+
+  return createPortal(
+    <div
+      ref={containerRef}
+      onMouseMove={revealControls}
+      className="fixed inset-0 z-[100] bg-black flex flex-col justify-between select-none overflow-hidden"
+    >
+      {/* Video Element */}
+      <video
+        ref={videoRef}
+        onClick={() => {
+          if (openMenu) setOpenMenu(null);
+          else togglePlay();
+        }}
+        onDoubleClick={toggleFullscreen}
+        onPlay={() => {
+          setIsPlaying(true);
+          setNextEpCountdown(null);
+        }}
+        onPause={() => setIsPlaying(false)}
+        onEnded={() => {
+          setIsPlaying(false);
+          setIsBuffering(false);
+          if (type === 'tv' && nextEpisode) {
+            setShowControls(true);
+            setNextEpCountdown(5);
+          }
+        }}
+        onWaiting={() => setIsBuffering(true)}
+        onPlaying={() => setIsBuffering(false)}
+        onCanPlay={() => setIsBuffering(false)}
+        onCanPlayThrough={() => setIsBuffering(false)}
+        onLoadedData={() => setIsBuffering(false)}
+        onTimeUpdate={(e) => {
+          const v = e.currentTarget;
+          setCurrentTime(v.currentTime);
+          if (v.currentTime > 0 && !v.paused) {
+            setIsBuffering(false);
+          }
+          if (v.duration && isFinite(v.duration) && v.duration > 0) {
+            setDuration(v.duration);
+          }
+          if (v.buffered.length > 0) {
+            setBuffered(v.buffered.end(v.buffered.length - 1));
+          }
+        }}
+        playsInline
+        crossOrigin="anonymous"
+        className="w-full h-full object-contain bg-black cursor-pointer"
+      >
+        {/* Only mount <track> when a subtitle is actively selected so Jellyfin doesn't waste 40s extracting MKV subtitles on start */}
+        {activeSubtitleTrack && (
+          <track
+            key={activeSubtitleTrack.index}
+            id={`sub-${activeSubtitleTrack.index}`}
+            kind="subtitles"
+            src={activeSubtitleTrack.vttUrl}
+            srcLang={activeSubtitleTrack.language.toLowerCase()}
+            label={activeSubtitleTrack.title}
+            default
+          />
+        )}
+      </video>
+
+      {/* Top Gradient & Header Bar */}
+      <div
+        className={`absolute top-0 inset-x-0 z-20 bg-gradient-to-b from-black/90 via-black/50 to-transparent px-5 py-4 flex items-center justify-between gap-4 transition-opacity duration-200 ${
+          showControls ? 'opacity-100' : 'opacity-0 pointer-events-none'
+        }`}
+      >
+        <div className="flex items-center gap-3 min-w-0">
+          <button
+            onClick={onClose}
+            className="p-2 rounded-xl bg-[#111113]/90 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 hover:text-white transition-colors cursor-pointer shrink-0"
+            title="Fermer (Échap)"
+          >
+            <X size={18} />
+          </button>
+
+          <div className="min-w-0 text-left">
+            <h2 className="text-sm sm:text-base font-bold text-white truncate">
+              {playback?.title || title}
+            </h2>
+            {playback?.subtitle && (
+              <p className="text-xs text-zinc-400 font-mono truncate">{playback.subtitle}</p>
+            )}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          {playback?.videoInfo?.resolution && (
+            <span className="px-2 py-0.5 rounded bg-[#111113]/90 border border-zinc-800 text-[10px] font-mono font-bold text-zinc-200">
+              {playback.videoInfo.resolution}
+            </span>
+          )}
+          {playback && (
+            <span className="hidden sm:inline-block px-2 py-0.5 rounded bg-[#111113]/90 border border-zinc-800 text-[10px] font-mono text-zinc-400">
+              {useDirectPlay ? 'DIRECT PLAY' : isUsingHevcDirectStream ? 'DIRECT STREAM' : 'HLS'}
+            </span>
+          )}
+          {playback?.jellyfinWebUrl && (
+            <a
+              href={playback.jellyfinWebUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#111113]/90 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 hover:text-white text-[11px] font-semibold transition-colors no-underline"
+              title="Ouvrir dans Jellyfin"
+            >
+              <ExternalLink size={12} />
+              <span className="hidden sm:inline">Jellyfin</span>
+            </a>
+          )}
+        </div>
+      </div>
+
+      {/* Center Loading / Error / Resume Pill */}
+      {(loadingInfo || (isBuffering && !error)) && (
+        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center pointer-events-none gap-3">
+          <div className="p-4 rounded-2xl bg-black/70 border border-zinc-800 backdrop-blur-md flex flex-col items-center gap-2.5">
+            <Loader2 size={28} className="animate-spin text-white" />
+            <span className="text-xs font-mono text-zinc-300">
+              {loadingInfo ? 'Préparation du flux Jellyfin...' : 'Mise en mémoire tampon...'}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {error && (
+        <div className="absolute inset-0 z-20 flex items-center justify-center p-6 bg-black/80">
+          <div className="max-w-md w-full bg-[#111113] border border-zinc-800 rounded-2xl p-6 text-center space-y-4">
+            <AlertCircle size={32} className="mx-auto text-rose-400" />
+            <div className="space-y-1">
+              <h3 className="text-sm font-bold text-white">Lecture impossible</h3>
+              <p className="text-xs text-zinc-400">{error}</p>
+            </div>
+            <div className="flex items-center justify-center gap-2.5">
+              <button
+                onClick={onClose}
+                className="px-4 py-2 rounded-lg bg-[#09090b] hover:bg-zinc-900 border border-zinc-800 text-zinc-200 text-xs font-semibold cursor-pointer"
+              >
+                Fermer
+              </button>
+              {playback?.jellyfinWebUrl && (
+                <a
+                  href={playback.jellyfinWebUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="px-4 py-2 rounded-lg bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-bold no-underline"
+                >
+                  Ouvrir sur Jellyfin
+                </a>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Skip Intro / Recap / Outro Floating Button */}
+      {activeSkipSegment && nextEpCountdown === null && !error && (
+        <div className="absolute bottom-24 right-6 z-30">
+          <button
+            type="button"
+            onClick={handleSkipSegment}
+            className="px-4 py-2.5 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 font-bold text-xs shadow-2xl border border-white/20 flex items-center gap-2 transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
+            title="Raccourci : touche S"
+          >
+            <SkipForward size={14} />
+            <span>{skipButtonLabel}</span>
+          </button>
+        </div>
+      )}
+
+      {/* Auto-Next Episode Countdown Overlay */}
+      {nextEpCountdown !== null && nextEpisode && !error && (
+        <div className="absolute bottom-24 right-6 z-30 w-80 max-w-[calc(100vw-3rem)] bg-[#111113]/95 border border-zinc-700 rounded-2xl p-4 shadow-2xl backdrop-blur-md space-y-3 text-left">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <p className="text-[10px] font-mono uppercase tracking-wider text-zinc-400">
+                Épisode suivant dans <span className="text-white font-bold">{nextEpCountdown}s</span>
+              </p>
+              <p className="text-sm font-bold text-white truncate mt-0.5">
+                S{String(nextEpisode.seasonNumber).padStart(2, '0')}E{String(nextEpisode.episodeNumber).padStart(2, '0')} · {nextEpisode.name}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setNextEpCountdown(null)}
+              className="text-zinc-500 hover:text-white p-1 cursor-pointer shrink-0"
+              title="Annuler"
+            >
+              <X size={14} />
+            </button>
+          </div>
+          <div className="h-1 w-full bg-zinc-800 rounded-full overflow-hidden">
+            <div
+              className="h-full bg-white transition-all duration-1000 ease-linear"
+              style={{ width: `${Math.max(0, Math.min(100, ((5 - nextEpCountdown) / 5) * 100))}%` }}
+            />
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={playNextEpisode}
+              className="flex-1 py-2 px-3 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <SkipForward size={13} />
+              <span>Lancer maintenant</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setNextEpCountdown(null)}
+              className="py-2 px-3 rounded-xl bg-[#09090b] hover:bg-zinc-900 border border-zinc-800 text-zinc-300 hover:text-white font-semibold text-xs transition-colors cursor-pointer"
+            >
+              Annuler
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Resume Banner */}
+      {showResumeBanner && playback && playback.resumeSeconds > 15 && !error && (
+        <div className="absolute bottom-24 left-6 z-30 flex items-center gap-2 bg-[#111113]/95 border border-zinc-700 rounded-xl px-4 py-2.5 shadow-2xl backdrop-blur-md">
+          <span className="text-xs text-zinc-300">
+            Reprendre à <span className="font-mono font-bold text-white">{formatTime(playback.resumeSeconds)}</span> ?
+          </span>
+          <button
+            onClick={() => {
+              if (videoRef.current) videoRef.current.currentTime = playback.resumeSeconds;
+              setShowResumeBanner(false);
+            }}
+            className="px-2.5 py-1 rounded-lg bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-bold cursor-pointer"
+          >
+            Reprendre
+          </button>
+          <button
+            onClick={() => setShowResumeBanner(false)}
+            className="text-zinc-500 hover:text-white p-1 cursor-pointer"
+          >
+            <X size={13} />
+          </button>
+        </div>
+      )}
+
+      {/* Bottom Controls Bar */}
+      <div
+        className={`absolute bottom-0 inset-x-0 z-20 bg-gradient-to-t from-black/95 via-black/70 to-transparent px-5 pt-10 pb-4 space-y-3 transition-opacity duration-200 ${
+          showControls ? 'opacity-100' : 'opacity-0 pointer-events-none'
+        }`}
+      >
+        {/* Scrubbing Progress Bar */}
+        <div className="flex items-center gap-3">
+          <span className="text-[11px] font-mono text-zinc-300 tabular-nums w-12 text-right shrink-0">
+            {formatTime(currentTime)}
+          </span>
+
+          <div
+            onClick={(e) => {
+              const rect = e.currentTarget.getBoundingClientRect();
+              const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+              if (videoRef.current && effectiveDuration > 0) {
+                videoRef.current.currentTime = ratio * effectiveDuration;
+              }
+            }}
+            className="relative flex-1 h-1.5 hover:h-2.5 bg-zinc-800 rounded-full cursor-pointer transition-all group"
+          >
+            <div
+              className="absolute inset-y-0 left-0 bg-zinc-600/80 rounded-full"
+              style={{ width: `${bufferedPercent}%` }}
+            />
+            <div
+              className="absolute inset-y-0 left-0 bg-white rounded-full"
+              style={{ width: `${progressPercent}%` }}
+            />
+          </div>
+
+          <span className="text-[11px] font-mono text-zinc-400 tabular-nums w-12 shrink-0">
+            {formatTime(effectiveDuration)}
+          </span>
+        </div>
+
+        {/* Control Buttons Row */}
+        <div className="flex items-center justify-between gap-3">
+          {/* Left Controls */}
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            <button
+              onClick={togglePlay}
+              className="p-2 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 transition-colors cursor-pointer"
+              title={isPlaying ? 'Pause (Espace)' : 'Lecture (Espace)'}
+            >
+              {isPlaying ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" />}
+            </button>
+
+            <button
+              onClick={() => seekBy(-10)}
+              className="p-2 rounded-xl bg-[#111113]/80 hover:bg-zinc-800 text-zinc-200 border border-zinc-800 transition-colors cursor-pointer"
+              title="-10 secondes (←)"
+            >
+              <RotateCcw size={15} />
+            </button>
+
+            <button
+              onClick={() => seekBy(10)}
+              className="p-2 rounded-xl bg-[#111113]/80 hover:bg-zinc-800 text-zinc-200 border border-zinc-800 transition-colors cursor-pointer"
+              title="+10 secondes (→)"
+            >
+              <RotateCw size={15} />
+            </button>
+
+            {/* Volume */}
+            <div className="hidden sm:flex items-center gap-2 pl-1">
+              <button
+                onClick={toggleMute}
+                className="p-2 rounded-xl bg-[#111113]/80 hover:bg-zinc-800 text-zinc-200 border border-zinc-800 transition-colors cursor-pointer"
+                title="Muet (M)"
+              >
+                {isMuted || volume === 0 ? <VolumeX size={15} /> : <Volume2 size={15} />}
+              </button>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={isMuted ? 0 : volume}
+                onChange={(e) => {
+                  const v = parseFloat(e.target.value);
+                  setVolume(v);
+                  if (videoRef.current) {
+                    videoRef.current.volume = v;
+                    videoRef.current.muted = v === 0;
+                    setIsMuted(v === 0);
+                  }
+                }}
+                className="w-20 accent-white cursor-pointer"
+              />
+            </div>
+
+            {/* Next Episode button */}
+            {nextEpisode && (
+              <button
+                onClick={() => {
+                  pendingSeekRef.current = 0;
+                  setTargetSeason(nextEpisode.seasonNumber);
+                  setTargetEpisode(nextEpisode.episodeNumber);
+                }}
+                className="ml-1 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#111113]/90 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 text-xs font-semibold transition-colors cursor-pointer"
+                title={`Suivant : S${String(nextEpisode.seasonNumber).padStart(2, '0')}E${String(nextEpisode.episodeNumber).padStart(2, '0')} · ${nextEpisode.name}`}
+              >
+                <SkipForward size={13} />
+                <span className="hidden md:inline">
+                  S{String(nextEpisode.seasonNumber).padStart(2, '0')}E{String(nextEpisode.episodeNumber).padStart(2, '0')}
+                </span>
+              </button>
+            )}
+          </div>
+
+          {/* Right Controls (Audio, Subtitles, Quality, Fullscreen) */}
+          <div className="flex items-center gap-1.5 sm:gap-2 relative">
+            {/* Audio Tracks Menu */}
+            {playback && playback.audioTracks.length > 0 && (
+              <div className="relative">
+                <button
+                  onClick={() => setOpenMenu(openMenu === 'audio' ? null : 'audio')}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
+                    openMenu === 'audio'
+                      ? 'bg-white text-zinc-950 border-white'
+                      : 'bg-[#111113]/90 hover:bg-zinc-800 text-zinc-200 border-zinc-800'
+                  }`}
+                  title="Piste audio"
+                >
+                  <Languages size={14} />
+                  <span className="hidden sm:inline">Audio</span>
+                </button>
+
+                {openMenu === 'audio' && (
+                  <div className="absolute bottom-12 right-0 w-64 bg-[#111113] border border-zinc-800 rounded-xl shadow-2xl p-1.5 space-y-0.5 z-30 max-h-64 overflow-y-auto">
+                    <p className="px-2.5 py-1.5 text-[10px] font-mono uppercase tracking-wider text-zinc-500 font-bold">
+                      Piste audio
+                    </p>
+                    {playback.audioTracks.map((track) => {
+                      const active = selectedAudioIndex === track.index;
+                      return (
+                        <button
+                          key={track.index}
+                          onClick={() => handleSwitchAudio(track.index)}
+                          className={`w-full text-left px-2.5 py-2 rounded-lg text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                            active ? 'bg-zinc-800 text-white font-bold' : 'text-zinc-300 hover:bg-zinc-900'
+                          }`}
+                        >
+                          <span className="truncate">{track.title}</span>
+                          {active && <Check size={13} className="text-emerald-400 shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Subtitles Menu */}
+            {playback && playback.subtitleTracks.length > 0 && (
+              <div className="relative">
+                <button
+                  onClick={() => setOpenMenu(openMenu === 'subtitles' ? null : 'subtitles')}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
+                    openMenu === 'subtitles' || selectedSubtitleIndex !== null
+                      ? 'bg-white text-zinc-950 border-white'
+                      : 'bg-[#111113]/90 hover:bg-zinc-800 text-zinc-200 border-zinc-800'
+                  }`}
+                  title="Sous-titres"
+                >
+                  <Subtitles size={14} />
+                  <span className="hidden sm:inline">Sous-titres</span>
+                </button>
+
+                {openMenu === 'subtitles' && (
+                  <div className="absolute bottom-12 right-0 w-64 bg-[#111113] border border-zinc-800 rounded-xl shadow-2xl p-1.5 space-y-0.5 z-30 max-h-64 overflow-y-auto">
+                    <p className="px-2.5 py-1.5 text-[10px] font-mono uppercase tracking-wider text-zinc-500 font-bold">
+                      Sous-titres
+                    </p>
+                    <button
+                      onClick={() => {
+                        setSelectedSubtitleIndex(null);
+                        setOpenMenu(null);
+                      }}
+                      className={`w-full text-left px-2.5 py-2 rounded-lg text-xs flex items-center justify-between gap-2 cursor-pointer ${
+                        selectedSubtitleIndex === null ? 'bg-zinc-800 text-white font-bold' : 'text-zinc-300 hover:bg-zinc-900'
+                      }`}
+                    >
+                      <span>Désactivés</span>
+                      {selectedSubtitleIndex === null && <Check size={13} className="text-emerald-400" />}
+                    </button>
+                    {playback.subtitleTracks.map((sub) => {
+                      const active = selectedSubtitleIndex === sub.index;
+                      return (
+                        <button
+                          key={sub.index}
+                          onClick={() => {
+                            setSelectedSubtitleIndex(sub.index);
+                            setOpenMenu(null);
+                          }}
+                          className={`w-full text-left px-2.5 py-2 rounded-lg text-xs flex items-center justify-between gap-2 cursor-pointer ${
+                            active ? 'bg-zinc-800 text-white font-bold' : 'text-zinc-300 hover:bg-zinc-900'
+                          }`}
+                        >
+                          <span className="truncate">{sub.title}</span>
+                          {active && <Check size={13} className="text-emerald-400 shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Quality Menu */}
+            <div className="relative">
+              <button
+                onClick={() => setOpenMenu(openMenu === 'quality' ? null : 'quality')}
+                className={`p-2 rounded-xl border transition-colors cursor-pointer ${
+                  openMenu === 'quality'
+                    ? 'bg-white text-zinc-950 border-white'
+                    : 'bg-[#111113]/90 hover:bg-zinc-800 text-zinc-200 border-zinc-800'
+                }`}
+                title="Qualité vidéo"
+              >
+                <Settings size={15} />
+              </button>
+
+              {openMenu === 'quality' && (
+                <div className="absolute bottom-12 right-0 w-52 bg-[#111113] border border-zinc-800 rounded-xl shadow-2xl p-1.5 space-y-0.5 z-30">
+                  <p className="px-2.5 py-1.5 text-[10px] font-mono uppercase tracking-wider text-zinc-500 font-bold">
+                    Qualité
+                  </p>
+                  {QUALITY_OPTIONS.map((q) => {
+                    const active = selectedBitrate === q.bitrate;
+                    return (
+                      <button
+                        key={q.bitrate}
+                        onClick={() => handleSwitchQuality(q.bitrate)}
+                        className={`w-full text-left px-2.5 py-2 rounded-lg text-xs flex items-center justify-between gap-2 cursor-pointer ${
+                          active ? 'bg-zinc-800 text-white font-bold' : 'text-zinc-300 hover:bg-zinc-900'
+                        }`}
+                      >
+                        <div>
+                          <span className="block">{q.label}</span>
+                          <span className="text-[10px] font-mono text-zinc-500">{q.sub}</span>
+                        </div>
+                        {active && <Check size={13} className="text-emerald-400 shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Fullscreen */}
+            <button
+              onClick={toggleFullscreen}
+              className="p-2 rounded-xl bg-[#111113]/90 hover:bg-zinc-800 text-zinc-200 border border-zinc-800 transition-colors cursor-pointer"
+              title="Plein écran (F)"
+            >
+              {isFullscreen ? <Minimize size={15} /> : <Maximize size={15} />}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+}

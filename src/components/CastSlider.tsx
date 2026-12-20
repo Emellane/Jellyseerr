@@ -1,0 +1,192 @@
+﻿import React, { useEffect, useState, useRef } from 'react';
+import { ChevronLeft, ChevronRight, User, Loader2, Award } from 'lucide-react';
+import { CastMember, CrewMember } from '../types';
+
+interface CastSliderProps {
+  mediaId: string;
+  mediaType: 'movie' | 'tv';
+  onSelectPerson: (personId: number) => void;
+}
+
+export const CastSlider: React.FC<CastSliderProps> = ({ mediaId, mediaType, onSelectPerson }) => {
+  const [cast, setCast] = useState<CastMember[]>([]);
+  const [crew, setCrew] = useState<CrewMember[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [showCrew, setShowCrew] = useState(false);
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let isMounted = true;
+    const fetchCredits = async () => {
+      setLoading(true);
+      try {
+        const cleanId = String(mediaId).replace("movie_", "").replace("tv_", "").replace("jellyfin_", "");
+        const res = await fetch(`/api/media/credits?type=${mediaType}&id=${cleanId}`);
+        if (!res.ok) throw new Error("Failed to fetch credits");
+        const data = await res.json();
+        if (isMounted) {
+          setCast(data.cast || []);
+          setCrew(data.crew || []);
+        }
+      } catch (err) {
+        console.error("Error loading cast slider credits:", err);
+      } finally {
+        if (isMounted) setLoading(false);
+      }
+    };
+
+    fetchCredits();
+    return () => { isMounted = false; };
+  }, [mediaId, mediaType]);
+
+  const scroll = (direction: 'left' | 'right') => {
+    if (scrollRef.current) {
+      const scrollAmount = direction === 'left' ? -400 : 400;
+      scrollRef.current.scrollBy({ left: scrollAmount, behavior: 'smooth' });
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="space-y-4 pt-2 animate-pulse">
+        <div className="h-5 w-44 rounded bg-zinc-800/80" />
+        <div className="flex gap-3 overflow-hidden">
+          {Array.from({ length: 7 }).map((_, idx) => (
+            <div key={idx} className="w-28 sm:w-32 shrink-0 space-y-2">
+              <div className="aspect-[2/3] rounded-xl bg-[#111113] border border-zinc-800/70" />
+              <div className="h-3 w-4/5 rounded bg-zinc-800" />
+              <div className="h-2.5 w-3/5 rounded bg-zinc-800/70" />
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (cast.length === 0 && crew.length === 0) {
+    return null;
+  }
+
+  return (
+    <div className="space-y-4 pt-2">
+      {/* Header with Title and Scroll Controls */}
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <h3 className="text-sm font-extrabold text-white tracking-wide uppercase font-mono flex items-center gap-2">
+            <User size={15} className="text-zinc-300" /> Casting
+          </h3>
+          <span className="text-xs font-mono text-gray-400 bg-[#111113]/80 px-2.5 py-0.5 rounded-full border border-zinc-800">
+            {cast.length} acteurs
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {crew.length > 0 && (
+            <button
+              onClick={() => setShowCrew(!showCrew)}
+              className="text-xs font-semibold text-zinc-300 hover:text-white transition-colors mr-2 cursor-pointer flex items-center gap-1"
+            >
+              <Award size={13} />
+              <span>{showCrew ? 'Masquer l\'équipe' : 'Voir l\'équipe complète'}</span>
+            </button>
+          )}
+
+          <button
+            onClick={() => scroll('left')}
+            className="p-1.5 rounded-lg bg-[#111113] hover:bg-zinc-800 border border-zinc-800 text-zinc-400 hover:text-white transition-all cursor-pointer"
+            aria-label="Défiler à gauche"
+          >
+            <ChevronLeft size={15} />
+          </button>
+          <button
+            onClick={() => scroll('right')}
+            className="p-1.5 rounded-lg bg-[#111113] hover:bg-zinc-800 border border-zinc-800 text-zinc-400 hover:text-white transition-all cursor-pointer"
+            aria-label="Défiler à droite"
+          >
+            <ChevronRight size={15} />
+          </button>
+        </div>
+      </div>
+
+      {/* Cast Scrollable Carousel */}
+      <div
+        ref={scrollRef}
+        className="flex gap-4 overflow-x-auto pb-3 pt-1 scroll-smooth no-scrollbar"
+        style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
+      >
+        {cast.map((actor) => (
+          <div
+            key={actor.id}
+            onClick={() => onSelectPerson(actor.id)}
+            className="flex-shrink-0 w-28 sm:w-32 group cursor-pointer text-left transition-transform duration-150 ease-out hover:scale-[1.02] active:scale-[0.98] will-change-transform"
+          >
+            <div className="relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-[#111113] border border-zinc-800 group-hover:border-zinc-500 shadow-md group-hover:shadow-black/40 transition-all">
+              {actor.profileUrl ? (
+                <img
+                  src={actor.profileUrl}
+                  alt={actor.name}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                  loading="lazy"
+                />
+              ) : (
+                <div className="w-full h-full flex flex-col items-center justify-center bg-[#111113] text-gray-600">
+                  <User size={36} strokeWidth={1.5} />
+                  <span className="text-[9px] text-gray-500 mt-1 font-mono">Sans photo</span>
+                </div>
+              )}
+            </div>
+
+            <div className="mt-2 space-y-0.5">
+              <h4 className="text-xs font-bold text-white group-hover:text-white truncate leading-snug">
+                {actor.name}
+              </h4>
+              <p className="text-[11px] text-gray-400 truncate leading-tight">
+                {actor.character || "Rôle inconnu"}
+              </p>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Optional Crew Accordion/Section */}
+      {showCrew && crew.length > 0 && (
+        <div className="mt-4 p-4 rounded-xl bg-[#111113] border border-zinc-800 space-y-3">
+          <h4 className="text-xs font-extrabold text-zinc-300 uppercase tracking-wider font-mono">
+            Équipe technique principale (Crew)
+          </h4>
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+            {crew.map((member, idx) => (
+              <div
+                key={`${member.id}-${idx}`}
+                onClick={() => onSelectPerson(member.id)}
+                className="flex items-center gap-3 p-2 rounded-lg bg-[#111113]/60 hover:bg-zinc-900 border border-zinc-800/70 hover:border-zinc-500 cursor-pointer transition-all group"
+              >
+                {member.profileUrl ? (
+                  <img
+                    src={member.profileUrl}
+                    alt={member.name}
+                    referrerPolicy="no-referrer"
+                    className="w-9 h-9 rounded-full object-cover border border-zinc-700 flex-shrink-0"
+                  />
+                ) : (
+                  <div className="w-9 h-9 rounded-full bg-zinc-800 text-zinc-300 flex items-center justify-center font-bold text-xs flex-shrink-0">
+                    {member.name[0]}
+                  </div>
+                )}
+                <div className="overflow-hidden text-left">
+                  <div className="text-xs font-bold text-white group-hover:text-white truncate">
+                    {member.name}
+                  </div>
+                  <div className="text-[10px] text-gray-400 truncate font-mono">
+                    {member.job || member.department}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

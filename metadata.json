@@ -1,0 +1,8 @@
+{
+  "name": "Jellyseerr Media Manager",
+  "description": "Système de gestion des demandes média et d'automatisation des téléchargements avec intégrations Radarr, Sonarr et Jellyfin",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
