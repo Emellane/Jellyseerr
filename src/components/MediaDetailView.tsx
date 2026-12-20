@@ -772,10 +772,22 @@ export default function MediaDetailView({
   const tmdbScorePercent = Math.round((media.rating || 7.5) * 10);
 
   const scrollCarousel = (direction: 'left' | 'right') => {
-    if (carouselRef.current) {
-      const scrollAmount = direction === 'left' ? -500 : 500;
-      carouselRef.current.scrollBy({ left: scrollAmount, behavior: 'smooth' });
+    const el = carouselRef.current;
+    if (!el) return;
+    const firstCard = el.firstElementChild as HTMLElement | null;
+    if (firstCard) {
+      const style = window.getComputedStyle(el);
+      const gap = parseFloat(style.columnGap || style.gap || '16') || 16;
+      const cardStep = firstCard.offsetWidth + gap;
+      const visibleCards = Math.max(1, Math.round((el.clientWidth + gap) / cardStep));
+      const cardsPerClick = visibleCards >= 4 ? 3 : visibleCards;
+      const currentIdx = Math.round(el.scrollLeft / cardStep);
+      const targetIdx = direction === 'right' ? currentIdx + cardsPerClick : Math.max(0, currentIdx - cardsPerClick);
+      el.scrollTo({ left: targetIdx * cardStep, behavior: 'smooth' });
+      return;
     }
+    const scrollAmount = direction === 'left' ? -el.clientWidth : el.clientWidth;
+    el.scrollBy({ left: scrollAmount, behavior: 'smooth' });
   };
 
   // Status badge renderer

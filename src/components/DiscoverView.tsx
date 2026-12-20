@@ -250,10 +250,22 @@ export default function DiscoverView({
   };
 
   const scrollContainer = (ref: React.RefObject<HTMLDivElement>, direction: 'left' | 'right') => {
-    if (ref.current) {
-      const scrollAmount = direction === 'left' ? -480 : 480;
-      ref.current.scrollBy({ left: scrollAmount, behavior: 'smooth' });
+    const el = ref.current;
+    if (!el) return;
+    const firstCard = el.firstElementChild as HTMLElement | null;
+    if (firstCard) {
+      const style = window.getComputedStyle(el);
+      const gap = parseFloat(style.columnGap || style.gap || '16') || 16;
+      const cardStep = firstCard.offsetWidth + gap;
+      const visibleCards = Math.max(1, Math.round((el.clientWidth + gap) / cardStep));
+      const cardsPerClick = visibleCards >= 4 ? 3 : visibleCards;
+      const currentIdx = Math.round(el.scrollLeft / cardStep);
+      const targetIdx = direction === 'right' ? currentIdx + cardsPerClick : Math.max(0, currentIdx - cardsPerClick);
+      el.scrollTo({ left: targetIdx * cardStep, behavior: 'smooth' });
+      return;
     }
+    const scrollAmount = direction === 'left' ? -el.clientWidth : el.clientWidth;
+    el.scrollBy({ left: scrollAmount, behavior: 'smooth' });
   };
 
   // Fetch sections from distinct backend endpoints on mount & language change
@@ -1033,7 +1045,7 @@ export default function DiscoverView({
 
         <div 
           ref={carouselRefs.movieGenres}
-          className="flex gap-3 overflow-x-auto pb-2 pt-1 px-1 scroll-smooth no-scrollbar"
+          className="flex gap-4 overflow-x-auto pb-1.5 pt-1 px-1 scroll-smooth no-scrollbar"
         >
           {MOVIE_GENRES.map((g) => {
             const label = t(`genre.${g.name}`, { defaultValue: g.name });
@@ -1043,7 +1055,7 @@ export default function DiscoverView({
               whileHover={{ scale: 1.02 }}
               whileTap={{ scale: 0.98 }}
               onClick={() => handleSelectGenrePill(g.id, label, 'movie')}
-              className="relative flex-shrink-0 w-[200px] h-[95px] sm:w-[230px] sm:h-[105px] rounded-2xl overflow-hidden bg-[#111113] shadow-lg border border-zinc-800 hover:border-zinc-500 group cursor-pointer transition-colors"
+              className="relative flex-shrink-0 w-[calc((100%-16px)/2)] sm:w-[calc((100%-32px)/3)] md:w-[calc((100%-48px)/4)] lg:w-[calc((100%-80px)/6)] h-[95px] sm:h-[105px] rounded-2xl overflow-hidden bg-[#111113] shadow-lg border border-zinc-800 hover:border-zinc-500 group cursor-pointer transition-colors"
             >
               <img 
                 src={g.backdrop} 
@@ -1089,7 +1101,7 @@ export default function DiscoverView({
 
         <div 
           ref={carouselRefs.studios}
-          className="flex gap-3.5 overflow-x-auto pb-2 pt-1 px-1 scroll-smooth no-scrollbar"
+          className="flex gap-4 overflow-x-auto pb-1.5 pt-1 px-1 scroll-smooth no-scrollbar"
         >
           {STUDIOS.map((st) => (
             <motion.button
@@ -1097,7 +1109,7 @@ export default function DiscoverView({
               whileHover={{ scale: 1.02 }}
               whileTap={{ scale: 0.98 }}
               onClick={() => handleSelectStudio(st.id, st.name)}
-              className="flex-shrink-0 w-[200px] h-[95px] sm:w-[230px] sm:h-[105px] rounded-2xl bg-[#111113] hover:bg-zinc-900 border border-zinc-800 hover:border-zinc-500 shadow-md transition-all flex items-center justify-center p-4 cursor-pointer group"
+              className="flex-shrink-0 w-[calc((100%-16px)/2)] sm:w-[calc((100%-32px)/3)] md:w-[calc((100%-48px)/4)] lg:w-[calc((100%-80px)/6)] h-[95px] sm:h-[105px] rounded-2xl bg-[#111113] hover:bg-zinc-900 border border-zinc-800 hover:border-zinc-500 shadow-md transition-all flex items-center justify-center p-4 cursor-pointer group"
             >
               <div className="opacity-90 group-hover:opacity-100 group-hover:scale-105 transition-all">
                 <StudioLogo name={st.name} />
@@ -1132,7 +1144,7 @@ export default function DiscoverView({
 
         <div 
           ref={carouselRefs.tvGenres}
-          className="flex gap-3 overflow-x-auto pb-2 pt-1 px-1 scroll-smooth no-scrollbar"
+          className="flex gap-4 overflow-x-auto pb-1.5 pt-1 px-1 scroll-smooth no-scrollbar"
         >
           {TV_GENRES.map((g) => {
             const label = t(`genre.${g.name}`, { defaultValue: g.name });
@@ -1142,7 +1154,7 @@ export default function DiscoverView({
               whileHover={{ scale: 1.02 }}
               whileTap={{ scale: 0.98 }}
               onClick={() => handleSelectGenrePill(g.id, label, 'tv')}
-              className="relative flex-shrink-0 w-[200px] h-[95px] sm:w-[230px] sm:h-[105px] rounded-2xl overflow-hidden bg-[#111113] shadow-lg border border-zinc-800 hover:border-zinc-500 group cursor-pointer transition-colors"
+              className="relative flex-shrink-0 w-[calc((100%-16px)/2)] sm:w-[calc((100%-32px)/3)] md:w-[calc((100%-48px)/4)] lg:w-[calc((100%-80px)/6)] h-[95px] sm:h-[105px] rounded-2xl overflow-hidden bg-[#111113] shadow-lg border border-zinc-800 hover:border-zinc-500 group cursor-pointer transition-colors"
             >
               <img 
                 src={g.backdrop} 
@@ -1188,7 +1200,7 @@ export default function DiscoverView({
 
         <div 
           ref={carouselRefs.networks}
-          className="flex gap-3.5 overflow-x-auto pb-2 pt-1 px-1 scroll-smooth no-scrollbar"
+          className="flex gap-4 overflow-x-auto pb-1.5 pt-1 px-1 scroll-smooth no-scrollbar"
         >
           {NETWORKS.map((net) => (
             <motion.button
@@ -1196,7 +1208,7 @@ export default function DiscoverView({
               whileHover={{ scale: 1.02 }}
               whileTap={{ scale: 0.98 }}
               onClick={() => handleSelectNetwork(net.id, net.name)}
-              className="flex-shrink-0 w-[200px] h-[95px] sm:w-[230px] sm:h-[105px] rounded-2xl bg-[#111113] hover:bg-zinc-900 border border-zinc-800 hover:border-zinc-500 shadow-md transition-all flex items-center justify-center p-4 cursor-pointer group"
+              className="flex-shrink-0 w-[calc((100%-16px)/2)] sm:w-[calc((100%-32px)/3)] md:w-[calc((100%-48px)/4)] lg:w-[calc((100%-80px)/6)] h-[95px] sm:h-[105px] rounded-2xl bg-[#111113] hover:bg-zinc-900 border border-zinc-800 hover:border-zinc-500 shadow-md transition-all flex items-center justify-center p-4 cursor-pointer group"
             >
               <div className="opacity-90 group-hover:opacity-100 group-hover:scale-105 transition-all">
                 <NetworkLogo name={net.name} />

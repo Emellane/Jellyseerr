@@ -42,10 +42,22 @@ export const CastSlider: React.FC<CastSliderProps> = ({ mediaId, mediaType, onSe
   }, [mediaId, mediaType, lang]);
 
   const scroll = (direction: 'left' | 'right') => {
-    if (scrollRef.current) {
-      const scrollAmount = direction === 'left' ? -400 : 400;
-      scrollRef.current.scrollBy({ left: scrollAmount, behavior: 'smooth' });
+    const el = scrollRef.current;
+    if (!el) return;
+    const firstCard = el.firstElementChild as HTMLElement | null;
+    if (firstCard) {
+      const style = window.getComputedStyle(el);
+      const gap = parseFloat(style.columnGap || style.gap || '16') || 16;
+      const cardStep = firstCard.offsetWidth + gap;
+      const visibleCards = Math.max(1, Math.round((el.clientWidth + gap) / cardStep));
+      const cardsPerClick = visibleCards >= 4 ? 3 : visibleCards;
+      const currentIdx = Math.round(el.scrollLeft / cardStep);
+      const targetIdx = direction === 'right' ? currentIdx + cardsPerClick : Math.max(0, currentIdx - cardsPerClick);
+      el.scrollTo({ left: targetIdx * cardStep, behavior: 'smooth' });
+      return;
     }
+    const scrollAmount = direction === 'left' ? -el.clientWidth : el.clientWidth;
+    el.scrollBy({ left: scrollAmount, behavior: 'smooth' });
   };
 
   if (loading) {
@@ -113,14 +125,14 @@ export const CastSlider: React.FC<CastSliderProps> = ({ mediaId, mediaType, onSe
       {/* Cast Scrollable Carousel */}
       <div
         ref={scrollRef}
-        className="flex gap-4 overflow-x-auto pb-3 pt-1 scroll-smooth no-scrollbar"
+        className="flex gap-4 overflow-x-auto pb-3 pt-1 px-1 scroll-smooth no-scrollbar"
         style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
       >
         {cast.map((actor) => (
           <div
             key={actor.id}
             onClick={() => onSelectPerson(actor.id)}
-            className="flex-shrink-0 w-28 sm:w-32 group cursor-pointer text-left transition-transform duration-150 ease-out hover:scale-[1.02] active:scale-[0.98] will-change-transform"
+            className="flex-shrink-0 w-[calc((100%-32px)/3)] sm:w-[calc((100%-48px)/4)] md:w-[calc((100%-64px)/5)] group cursor-pointer text-left transition-transform duration-150 ease-out hover:scale-[1.02] active:scale-[0.98] will-change-transform"
           >
             <div className="relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-[#111113] border border-zinc-800 group-hover:border-zinc-500 shadow-md group-hover:shadow-black/40 transition-all">
               {actor.profileUrl ? (
