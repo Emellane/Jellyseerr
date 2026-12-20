@@ -2126,14 +2126,14 @@ export default function App() {
               <div className="space-y-1">
                 <div className="flex items-center gap-2.5">
                   <h3 className="text-lg font-extrabold text-white tracking-tight flex items-center gap-2">
-                    <Users size={18} className="text-zinc-300" /> Utilisateurs & Permissions
+                    <Users size={18} className="text-zinc-300" /> {t('users.title')}
                   </h3>
                   <span className="text-[10px] font-mono uppercase tracking-widest px-2 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-zinc-400">
-                    Synchro Jellyfin
+                    {t('users.badge')}
                   </span>
                 </div>
                 <p className="text-xs text-zinc-400">
-                  Comptes synchronisés automatiquement avec votre serveur Jellyfin. Gérez les droits par utilisateur.
+                  {t('users.subtitle')}
                 </p>
               </div>
 
@@ -2141,11 +2141,11 @@ export default function App() {
                 <button
                   onClick={() => {
                     fetchUsers();
-                    triggerNotification('success', 'Liste des utilisateurs synchronisée avec Jellyfin.');
+                    triggerNotification('success', t('users.syncedNotice'));
                   }}
                   className="px-3 py-2 bg-[#09090b] hover:bg-zinc-900 text-zinc-200 border border-zinc-800 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-all"
                 >
-                  <RefreshCw size={13} /> Synchroniser
+                  <RefreshCw size={13} /> {t('common.sync')}
                 </button>
                 {currentUser && (currentUser.role === 'admin' || currentUser.permissions.canManageSettings) ? (
                   <button
@@ -2165,7 +2165,7 @@ export default function App() {
                     }}
                     className="px-4 py-2 bg-white hover:bg-zinc-200 text-zinc-950 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all"
                   >
-                    <UserPlus size={14} /> Nouvel Utilisateur
+                    <UserPlus size={14} /> {t('users.newUser')}
                   </button>
                 ) : (
                   <div className="text-[11px] font-mono font-medium max-w-[240px] px-3 py-1.5 rounded-lg bg-rose-500/5 text-rose-400 border border-rose-500/25 flex items-center gap-1.5">
@@ -2178,21 +2178,21 @@ export default function App() {
             {/* Users list table */}
             <div className="bg-[#111113] border border-zinc-800 rounded-xl overflow-hidden shadow-xl">
               <div className="px-5 py-4 border-b border-zinc-800 flex items-center justify-between bg-[#09090b]/20">
-                <span className="text-xs font-bold uppercase tracking-wider text-zinc-300">Comptes configurés</span>
-                <span className="text-[11px] text-gray-500 font-mono">Total : {users.length}</span>
+                <span className="text-xs font-bold uppercase tracking-wider text-zinc-300">{t('users.configuredAccounts')}</span>
+                <span className="text-[11px] text-gray-500 font-mono">{t('common.total')} : {users.length}</span>
               </div>
 
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
                     <tr className="border-b border-zinc-800 bg-[#09090b]/40 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                      <th className="py-3.5 px-5">Utilisateur</th>
-                      <th className="py-3.5 px-4">Rôle</th>
-                      <th className="py-3.5 px-4 text-center">Peut Demander</th>
-                      <th className="py-3.5 px-4 text-center">Peut Approuver</th>
-                      <th className="py-3.5 px-4 text-center">Peut Rejeter / Suppr.</th>
-                      <th className="py-3.5 px-4 text-center">Accès Configs</th>
-                      <th className="py-3.5 px-5 text-right">Actions</th>
+                      <th className="py-3.5 px-5">{t('users.colUser')}</th>
+                      <th className="py-3.5 px-4">{t('users.colRole')}</th>
+                      <th className="py-3.5 px-4 text-center">{t('users.colCanRequest')}</th>
+                      <th className="py-3.5 px-4 text-center">{t('users.colCanApprove')}</th>
+                      <th className="py-3.5 px-4 text-center">{t('users.colCanReject')}</th>
+                      <th className="py-3.5 px-4 text-center">{t('users.colSettingsAccess')}</th>
+                      <th className="py-3.5 px-5 text-right">{t('users.colActions')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-800/50">

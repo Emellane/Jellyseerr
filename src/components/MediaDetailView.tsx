@@ -32,6 +32,7 @@ import ManageMediaModal from './ManageMediaModal';
 import { CastSlider } from './CastSlider';
 import { SagaSkeleton, CarouselSkeleton } from './Skeleton';
 import { InteractiveSearchModal } from './InteractiveSearchModal';
+import { useI18n } from '../i18n';
 
 const WebVideoPlayer = lazy(() =>
   import('./WebVideoPlayer').then((m) => ({ default: m.WebVideoPlayer }))
@@ -291,6 +292,7 @@ export default function MediaDetailView({
   const [trailerVideos, setTrailerVideos] = useState<Array<{ key: string; name: string; type: string; language: 'fr' | 'en'; official: boolean; size?: number }>>([]);
   const [activeTrailerKey, setActiveTrailerKey] = useState<string | null>(null);
   const [loadingTrailer, setLoadingTrailer] = useState(false);
+  const { t, formatDate } = useI18n();
   const [showManageModal, setShowManageModal] = useState(false);
   const isAdmin = Boolean(currentUser && (currentUser.role === 'admin' || currentUser.permissions?.canManageSettings));
   const [showWebPlayer, setShowWebPlayer] = useState(false);
@@ -767,52 +769,52 @@ export default function MediaDetailView({
       case 'available':
         return (
           <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-xs font-bold font-mono uppercase tracking-wider">
-            <CheckCircle size={14} /> Disponible
+            <CheckCircle size={14} /> {t('status.available')}
           </span>
         );
       case 'partially_available':
         return (
           <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 text-xs font-bold font-mono uppercase tracking-wider shadow-md">
-            <CheckCircle size={14} /> Partiellement disponible
+            <CheckCircle size={14} /> {t('status.partially_available')}
           </span>
         );
       case 'error':
         return (
           <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-500/35 text-amber-400 text-xs font-bold font-mono uppercase tracking-wider">
-            <AlertTriangle size={14} /> Erreur / Bloqué {media.progress ? `(${media.progress}%)` : ''}
+            <AlertTriangle size={14} /> {t('status.error')} {media.progress ? `(${media.progress}%)` : ''}
           </span>
         );
       case 'downloading':
         return (
           <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-500/15 border border-blue-500/30 text-blue-400 text-xs font-bold font-mono uppercase tracking-wider animate-pulse">
-            <Loader2 className="animate-spin" size={14} /> Téléchargement ({media.progress || 0}%)
+            <Loader2 className="animate-spin" size={14} /> {t('status.downloading')} ({media.progress || 0}%)
           </span>
         );
       case 'pending':
         return (
           <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-400 text-xs font-bold font-mono uppercase tracking-wider">
-            <Clock size={14} /> En attente d'approbation
+            <Clock size={14} /> {t('status.pendingApproval')}
           </span>
         );
       case 'requested':
       case 'approved':
         return (
           <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-800/80 border border-zinc-700 text-zinc-300 text-xs font-bold font-mono uppercase tracking-wider">
-            <Check size={14} /> Demandé
+            <Check size={14} /> {t('status.requested')}
           </span>
         );
       default:
         return (
           <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-800/80 border border-gray-700/60 text-gray-400 text-xs font-bold font-mono uppercase tracking-wider">
-            Non demandé
+            {t('status.none')}
           </span>
         );
     }
   };
 
   const formattedDate = media.releaseDate 
-    ? new Date(media.releaseDate).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })
-    : 'Date inconnue';
+    ? formatDate(media.releaseDate)
+    : t('detail.unknownDate');
 
   const seasonCount = media.seasons ? media.seasons.length : 1;
 
@@ -950,12 +952,12 @@ export default function MediaDetailView({
                         className="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold text-xs flex items-center gap-2 transition-colors cursor-pointer"
                       >
                         <Play size={15} fill="currentColor" />
-                        <span>Regarder</span>
+                        <span>{t('detail.watch')}</span>
                       </button>
                     ) : (
                       <div className="px-4 py-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 font-bold text-xs flex items-center gap-2">
                         <CheckCircle size={15} />
-                        <span>{media.status === 'partially_available' ? 'Partiellement disponible' : 'Disponible'}</span>
+                        <span>{media.status === 'partially_available' ? t('status.partially_available') : t('status.available')}</span>
                       </div>
                     )}
 
@@ -965,19 +967,19 @@ export default function MediaDetailView({
                         className="px-4 py-2.5 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 font-bold text-xs flex items-center gap-2 cursor-pointer transition-colors"
                       >
                         <Plus size={15} strokeWidth={2.5} />
-                        <span>Demander la suite</span>
+                        <span>{t('detail.requestRemaining')}</span>
                       </button>
                     )}
                   </>
                 ) : media.status === 'error' ? (
                   <div className="px-5 py-2.5 rounded-xl bg-amber-500/15 border border-amber-500/35 text-amber-300 font-bold text-xs flex items-center gap-2 cursor-default">
                     <AlertTriangle size={15} strokeWidth={2.5} />
-                    <span>Téléchargement bloqué / erreur</span>
+                    <span>{t('detail.downloadError')}</span>
                   </div>
                 ) : (media.status === 'requested' || media.status === 'approved' || media.status === 'downloading' || media.status === 'pending') ? (
                   <div className="px-5 py-2.5 rounded-xl bg-zinc-900 border border-zinc-700 text-zinc-200 font-bold text-xs flex items-center gap-2 cursor-default">
                     <Check size={15} strokeWidth={2.5} />
-                    <span>Déjà demandé</span>
+                    <span>{t('detail.alreadyRequested')}</span>
                   </div>
                 ) : (
                   <button
@@ -985,7 +987,7 @@ export default function MediaDetailView({
                     className="px-5 py-2.5 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 font-bold text-xs flex items-center gap-2 cursor-pointer transition-colors"
                   >
                     <Plus size={16} strokeWidth={2.5} />
-                    <span>Demander {isMovie ? 'le film' : 'la série'}</span>
+                    <span>{isMovie ? t('detail.requestMovie') : t('detail.requestSeries')}</span>
                   </button>
                 )}
 
@@ -996,10 +998,10 @@ export default function MediaDetailView({
                       setShowInteractiveSearch(true);
                     }}
                     className="px-4 py-2.5 rounded-xl bg-[#111113]/90 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 font-semibold text-xs flex items-center gap-2 transition-colors cursor-pointer"
-                    title="Recherche interactive de releases (Radarr / Sonarr)"
+                    title={t('detail.interactiveSearchTitle')}
                   >
                     <Search size={14} className="text-zinc-300" />
-                    <span>Recherche</span>
+                    <span>{t('common.search')}</span>
                   </button>
                 )}
 
@@ -1008,7 +1010,7 @@ export default function MediaDetailView({
                   className="px-4 py-2.5 rounded-xl bg-[#111113]/90 hover:bg-zinc-800 border border-zinc-800 hover:border-zinc-600 text-zinc-200 font-semibold text-xs flex items-center gap-2 transition-colors cursor-pointer"
                 >
                   <Play size={14} className="text-zinc-300" />
-                  <span>Bande-annonce</span>
+                  <span>{t('detail.trailer')}</span>
                 </button>
 
                 <button
@@ -1071,7 +1073,7 @@ export default function MediaDetailView({
               {(media.tags === undefined || media.tags.length > 0) && (
                 <div className="space-y-2">
                   <span className="text-[10px] font-extrabold text-zinc-400 uppercase tracking-wider font-mono flex items-center gap-1.5">
-                    <Tag size={12} className="text-zinc-400" /> Tags du contenu
+                    <Tag size={12} className="text-zinc-400" /> {t('detail.contentTags')}
                   </span>
                   <div className="flex flex-wrap items-center gap-2 min-h-[28px]">
                     {media.tags === undefined ? (
@@ -1477,11 +1479,11 @@ export default function MediaDetailView({
                                                   title="Lire cet épisode dans le lecteur intégré"
                                                 >
                                                   <Play size={10} fill="currentColor" />
-                                                  <span>Lire</span>
+                                                  <span>{t('detail.play')}</span>
                                                 </button>
                                               ) : !isFutureEp && (media.status === 'available' || media.status === 'partially_available') ? (
                                                 <span className="px-2 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-500 text-[10px] font-mono uppercase">
-                                                  Manquant
+                                                  {t('status.missing')}
                                                 </span>
                                               ) : null}
 
@@ -1498,10 +1500,10 @@ export default function MediaDetailView({
                                                     setShowInteractiveSearch(true);
                                                   }}
                                                   className="px-2 py-0.5 rounded-md bg-[#111113] hover:bg-zinc-800 border border-zinc-800 hover:border-zinc-600 text-zinc-300 hover:text-white text-[11px] font-mono transition-colors cursor-pointer inline-flex items-center gap-1"
-                                                  title="Recherche interactive pour cet épisode"
+                                                  title={t('detail.episodeSearchTitle')}
                                                 >
                                                   <Search size={11} />
-                                                  <span>Recherche</span>
+                                                  <span>{t('common.search')}</span>
                                                 </button>
                                               )}
                                             </div>

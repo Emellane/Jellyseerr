@@ -99,14 +99,14 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
         return (
           <span className="px-2.5 py-1 rounded-md bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 font-mono font-bold text-[11px] flex items-center gap-1.5">
             <CheckCircle size={12} className="text-emerald-400 shrink-0" />
-            <span>Disponible</span>
+            <span>{t('status.available')}</span>
           </span>
         );
       case 'partially_available':
         return (
           <span className="px-2.5 py-1 rounded-md bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 font-mono font-bold text-[11px] flex items-center gap-1.5">
             <CheckCircle size={12} className="text-emerald-400 shrink-0" />
-            <span>Partiel</span>
+            <span>{t('status.partial')}</span>
           </span>
         );
       case 'error':
@@ -120,7 +120,7 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
         return (
           <span className="px-2.5 py-1 rounded-md bg-amber-500/10 border border-amber-500/30 text-amber-300 font-mono font-bold text-[11px] flex items-center gap-1.5">
             <Clock size={12} className="text-amber-400 shrink-0" />
-            <span>En attente</span>
+            <span>{t('status.pending')}</span>
           </span>
         );
       case 'requested':
@@ -128,7 +128,7 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
         return (
           <span className="px-2.5 py-1 rounded-md bg-zinc-800 border border-zinc-700 text-zinc-100 font-mono font-bold text-[11px] flex items-center gap-1.5">
             <Check size={12} className="text-white shrink-0" />
-            <span>Approuvée</span>
+            <span>{t('status.approved')}</span>
           </span>
         );
       case 'downloading':
@@ -142,7 +142,7 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
         return (
           <span className="px-2.5 py-1 rounded-md bg-rose-500/10 border border-rose-500/30 text-rose-300 font-mono font-bold text-[11px] flex items-center gap-1.5">
             <X size={12} className="text-rose-400 shrink-0" />
-            <span>Refusée</span>
+            <span>{t('status.declined')}</span>
           </span>
         );
       default:
@@ -162,14 +162,14 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
           <div className="space-y-1">
             <div className="flex items-center gap-2.5">
               <h2 className="text-lg sm:text-xl font-extrabold text-white tracking-tight">
-                Demandes
+                {t('requests.title')}
               </h2>
               <span className="text-[10px] font-mono uppercase tracking-widest px-2 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-zinc-400">
                 Jellyfin · Radarr · Sonarr
               </span>
             </div>
             <p className="text-xs text-zinc-400">
-              Gérez les demandes films & séries, validez les saisons et synchronisez avec vos agents.
+              {t('requests.subtitle')}
             </p>
           </div>
 
@@ -183,7 +183,7 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
               }`}
             >
               <HardDrive size={13} />
-              <span>Espace disque</span>
+              <span>{t('requests.diskSpace')}</span>
               {showDiskSpace ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
             </button>
 
@@ -193,7 +193,7 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
                 className="px-3 py-1.5 rounded-lg bg-[#09090b] hover:bg-zinc-900 border border-zinc-800 text-zinc-200 text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer"
               >
                 <Download size={13} />
-                <span>Téléchargements</span>
+                <span>{t('nav.downloads')}</span>
                 {downloadsCount > 0 && (
                   <span className="px-1.5 py-0.2 rounded bg-white text-zinc-950 font-mono text-[10px] font-bold">
                     {downloadsCount}
@@ -216,7 +216,7 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
           <div className="bg-[#09090b] border border-zinc-800/90 p-3.5 rounded-xl flex items-center justify-between">
             <div>
-              <p className="text-[10px] text-zinc-500 font-mono font-bold uppercase tracking-wider">Demandes totales</p>
+              <p className="text-[10px] text-zinc-500 font-mono font-bold uppercase tracking-wider">{t('requests.total')}</p>
               <p className="text-xl font-bold text-white font-mono mt-0.5">{stats.totalRequests}</p>
             </div>
             <div className="h-8 w-8 rounded-lg bg-[#111113] border border-zinc-800 text-zinc-300 flex items-center justify-center">
@@ -226,7 +226,7 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
 
           <div className="bg-[#09090b] border border-zinc-800/90 p-3.5 rounded-xl flex items-center justify-between">
             <div>
-              <p className="text-[10px] text-zinc-500 font-mono font-bold uppercase tracking-wider">En attente</p>
+              <p className="text-[10px] text-zinc-500 font-mono font-bold uppercase tracking-wider">{t('requests.pending')}</p>
               <p className="text-xl font-bold text-amber-400 font-mono mt-0.5">{stats.pendingRequests}</p>
             </div>
             <div className="h-8 w-8 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-400 flex items-center justify-center">

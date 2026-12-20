@@ -1,5 +1,6 @@
 ﻿import React, { useState, useEffect, useMemo } from 'react';
 import { ListRowsSkeleton } from './Skeleton';
+import { useI18n } from '../i18n';
 import {
   Play,
   Pencil,
@@ -67,6 +68,7 @@ const JOB_DESCRIPTIONS: Record<string, string> = {
 };
 
 export function JobsView() {
+  const { t } = useI18n();
   const [jobs, setJobs] = useState<JobItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -315,13 +317,13 @@ export function JobsView() {
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="space-y-1">
             <div className="flex items-center gap-2.5 flex-wrap">
-              <h1 className="text-xl font-bold text-white tracking-tight">Tâches</h1>
+              <h1 className="text-xl font-bold text-white tracking-tight">{t('nav.jobs')}</h1>
               <span className="px-2 py-0.5 rounded-md bg-[#09090b] border border-zinc-800 text-[10px] font-mono font-bold text-zinc-400 uppercase tracking-wider">
-                CRON · PLANIFICATEUR
+                {t('jobs.badge')}
               </span>
             </div>
             <p className="text-xs text-zinc-400 max-w-2xl">
-              Maintenance automatisée, synchronisation des bibliothèques et vérifications planifiées. L'exécution manuelle ne modifie pas la fréquence.
+              {t('jobs.subtitle')}
             </p>
           </div>
 
@@ -334,10 +336,10 @@ export function JobsView() {
               onClick={handleSyncAvailability}
               disabled={isSyncingAvailability}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#09090b] hover:bg-zinc-900 border border-zinc-800 hover:border-zinc-600 text-zinc-200 font-semibold text-xs transition-colors cursor-pointer disabled:opacity-60"
-              title="Synchroniser immédiatement les statuts Disponible (Jellyfin / Radarr / Sonarr)"
+              title={t('jobs.syncAvailabilityTitle')}
             >
               {isSyncingAvailability ? <Loader2 size={13} className="animate-spin" /> : <CheckCircle2 size={13} className="text-emerald-400" />}
-              <span>Sync disponibilités</span>
+              <span>{t('jobs.syncAvailability')}</span>
             </button>
             <button
               onClick={() => fetchJobs(true)}
@@ -345,7 +347,7 @@ export function JobsView() {
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-white hover:bg-zinc-200 text-zinc-950 font-bold text-xs transition-colors cursor-pointer disabled:opacity-60"
             >
               <RefreshCw size={13} className={isRefreshing ? 'animate-spin' : ''} />
-              <span>Rafraîchir</span>
+              <span>{t('common.refresh')}</span>
             </button>
           </div>
         </div>
@@ -354,7 +356,7 @@ export function JobsView() {
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           <div className="bg-[#09090b] border border-zinc-800/90 rounded-xl px-4 py-3 flex items-center justify-between">
             <div>
-              <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-500">Total tâches</p>
+              <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-500">{t('jobs.totalJobs')}</p>
               <p className="text-xl font-bold text-white mt-0.5 font-mono">{stats.total}</p>
             </div>
             <div className="w-9 h-9 rounded-lg bg-[#111113] border border-zinc-800 flex items-center justify-center text-zinc-400">
@@ -364,7 +366,7 @@ export function JobsView() {
 
           <div className="bg-[#09090b] border border-zinc-800/90 rounded-xl px-4 py-3 flex items-center justify-between">
             <div>
-              <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-500">En cours</p>
+              <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-500">{t('jobs.running')}</p>
               <div className="flex items-center gap-2 mt-0.5">
                 <span className={`w-2 h-2 rounded-full ${stats.running > 0 ? 'bg-emerald-400 animate-pulse' : 'bg-zinc-600'}`} />
                 <p className={`text-xl font-bold font-mono ${stats.running > 0 ? 'text-emerald-400' : 'text-zinc-300'}`}>
@@ -379,7 +381,7 @@ export function JobsView() {
 
           <div className="bg-[#09090b] border border-zinc-800/90 rounded-xl px-4 py-3 flex items-center justify-between">
             <div>
-              <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-500">Processus</p>
+              <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-500">{t('jobs.processes')}</p>
               <p className="text-xl font-bold text-white mt-0.5 font-mono">{stats.processes}</p>
             </div>
             <div className="w-9 h-9 rounded-lg bg-[#111113] border border-zinc-800 flex items-center justify-center text-zinc-400">
@@ -389,7 +391,7 @@ export function JobsView() {
 
           <div className="bg-[#09090b] border border-zinc-800/90 rounded-xl px-4 py-3 flex items-center justify-between">
             <div>
-              <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-500">Commandes</p>
+              <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-500">{t('jobs.commands')}</p>
               <p className="text-xl font-bold text-white mt-0.5 font-mono">{stats.commands}</p>
             </div>
             <div className="w-9 h-9 rounded-lg bg-[#111113] border border-zinc-800 flex items-center justify-center text-zinc-400">

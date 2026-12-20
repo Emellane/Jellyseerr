@@ -197,7 +197,7 @@ export default function DiscoverView({
   onOpenCategoryOverview,
   onNavigateToRequests
 }: DiscoverViewProps) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const [heroIndex, setHeroIndex] = useState(0);
   const [heroPaused, setHeroPaused] = useState(false);
   const [recentFilter, setRecentFilter] = useState<'all' | 'movie' | 'tv'>('all');
@@ -457,19 +457,19 @@ export default function DiscoverView({
   const renderRequestStatusPill = (status: string) => {
     switch (status) {
       case 'available':
-        return <span className="bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 text-[10px] font-bold px-2 py-0.5 rounded-md uppercase tracking-wider">Disponible</span>;
+        return <span className="bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 text-[10px] font-bold px-2 py-0.5 rounded-md uppercase tracking-wider">{t('status.available')}</span>;
       case 'partially_available':
-        return <span className="bg-emerald-500/15 text-emerald-300 border border-emerald-400/30 text-[10px] font-bold px-2 py-0.5 rounded-md uppercase tracking-wider">Partiel</span>;
+        return <span className="bg-emerald-500/15 text-emerald-300 border border-emerald-400/30 text-[10px] font-bold px-2 py-0.5 rounded-md uppercase tracking-wider">{t('status.partial')}</span>;
       case 'error':
-        return <span className="bg-amber-500/20 text-amber-400 border border-amber-500/35 text-[10px] font-bold px-2 py-0.5 rounded-md uppercase tracking-wider flex items-center gap-1"><AlertTriangle size={10} /> Erreur</span>;
+        return <span className="bg-amber-500/20 text-amber-400 border border-amber-500/35 text-[10px] font-bold px-2 py-0.5 rounded-md uppercase tracking-wider flex items-center gap-1"><AlertTriangle size={10} /> {t('status.errorShort')}</span>;
       case 'approved':
       case 'downloading':
-        return <span className="bg-blue-500/20 text-blue-400 border border-blue-500/30 text-[10px] font-bold px-2 py-0.5 rounded-md uppercase tracking-wider flex items-center gap-1"><Loader2 size={10} className="animate-spin" /> Traitement</span>;
+        return <span className="bg-blue-500/20 text-blue-400 border border-blue-500/30 text-[10px] font-bold px-2 py-0.5 rounded-md uppercase tracking-wider flex items-center gap-1"><Loader2 size={10} className="animate-spin" /> {t('status.processing')}</span>;
       case 'declined':
-        return <span className="bg-rose-500/20 text-rose-400 border border-rose-500/30 text-[10px] font-bold px-2 py-0.5 rounded-md uppercase tracking-wider">Refusé</span>;
+        return <span className="bg-rose-500/20 text-rose-400 border border-rose-500/30 text-[10px] font-bold px-2 py-0.5 rounded-md uppercase tracking-wider">{t('status.declined')}</span>;
       case 'pending':
       default:
-        return <span className="bg-zinc-800/80 text-zinc-200 border border-zinc-700 text-[10px] font-bold px-2 py-0.5 rounded-md uppercase tracking-wider">En attente</span>;
+        return <span className="bg-zinc-800/80 text-zinc-200 border border-zinc-700 text-[10px] font-bold px-2 py-0.5 rounded-md uppercase tracking-wider">{t('status.pending')}</span>;
     }
   };
 
@@ -523,7 +523,7 @@ export default function DiscoverView({
 
     const sectionTitleMap: Record<string, string> = {
       'Demandes récentes': t('discover.recentRequests'),
-      'Votre liste de suivi': lang === 'en' ? 'Your Watchlist' : 'Votre liste de suivi',
+      'Votre liste de suivi': t('discover.watchlist'),
       'Tendances': t('discover.trending'),
       'Films populaires': t('discover.popularMovies'),
       'Films par genres': t('discover.movieGenres'),
@@ -741,7 +741,7 @@ export default function DiscoverView({
                   {/* Top Metadata Strip */}
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white text-zinc-950 text-[10px] font-mono font-bold uppercase tracking-wider">
-                      <Star size={10} className="fill-zinc-950" /> À la une
+                      <Star size={10} className="fill-zinc-950" /> {t('discover.featured')}
                     </span>
                     {heroItem.rating > 0 && (
                       <span className="text-xs font-mono text-zinc-200 flex items-center gap-1 bg-black/60 backdrop-blur-md border border-white/10 px-2 py-0.5 rounded-full">
@@ -782,7 +782,7 @@ export default function DiscoverView({
                       className="px-5 py-2.5 bg-white hover:bg-zinc-200 text-zinc-950 font-bold text-xs rounded-xl flex items-center gap-2 transition-all cursor-pointer shadow-lg active:scale-[0.98]"
                     >
                       <Play size={13} className="fill-zinc-950" />
-                      <span>{heroItem.status === 'available' ? 'Voir la fiche' : 'Voir / Demander'}</span>
+                      <span>{heroItem.status === 'available' ? t('discover.viewDetails') : t('discover.watchOrRequest')}</span>
                     </button>
                     <button
                       onClick={() => {
@@ -798,7 +798,7 @@ export default function DiscoverView({
                       }`}
                     >
                       {watchlist.some(w => w.id === heroItem.id) ? <Check size={13} /> : <Plus size={13} />}
-                      <span>{watchlist.some(w => w.id === heroItem.id) ? 'Dans ma liste' : 'Ma liste'}</span>
+                      <span>{watchlist.some(w => w.id === heroItem.id) ? t('discover.inMyList') : t('discover.addToList')}</span>
                     </button>
                   </div>
                 </div>

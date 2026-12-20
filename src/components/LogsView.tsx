@@ -15,6 +15,7 @@ import {
   Clock,
 } from 'lucide-react';
 import { ActivityLog } from '../types';
+import { useI18n } from '../i18n';
 
 interface LogsViewProps {
   logs: ActivityLog[];
@@ -27,6 +28,7 @@ type ServiceFilter = 'all' | 'Jellyfin' | 'Radarr' | 'Sonarr' | 'Jellyseerr' | '
 const SERVICES: ServiceFilter[] = ['all', 'Jellyfin', 'Radarr', 'Sonarr', 'Jellyseerr', 'System'];
 
 export function LogsView({ logs, onRefresh }: LogsViewProps) {
+  const { t, locale } = useI18n();
   const [levelFilter, setLevelFilter] = useState<LevelFilter>('all');
   const [serviceFilter, setServiceFilter] = useState<ServiceFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -83,7 +85,7 @@ export function LogsView({ logs, onRefresh }: LogsViewProps) {
     try {
       const d = new Date(iso);
       if (showFullDate) {
-        return d.toLocaleString('fr-FR', {
+        return d.toLocaleString(locale, {
           day: '2-digit',
           month: '2-digit',
           hour: '2-digit',
@@ -91,7 +93,7 @@ export function LogsView({ logs, onRefresh }: LogsViewProps) {
           second: '2-digit',
         });
       }
-      return d.toLocaleTimeString('fr-FR', {
+      return d.toLocaleTimeString(locale, {
         hour: '2-digit',
         minute: '2-digit',
         second: '2-digit',
@@ -187,13 +189,13 @@ export function LogsView({ logs, onRefresh }: LogsViewProps) {
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="space-y-1">
             <div className="flex items-center gap-2.5 flex-wrap">
-              <h1 className="text-xl font-bold text-white tracking-tight">Journal</h1>
+              <h1 className="text-xl font-bold text-white tracking-tight">{t('nav.logs')}</h1>
               <span className="px-2 py-0.5 rounded-md bg-[#09090b] border border-zinc-800 text-[10px] font-mono font-bold text-zinc-400 uppercase tracking-wider">
-                CONSOLE · TEMPS RÉEL
+                {t('logs.badge')}
               </span>
             </div>
             <p className="text-xs text-zinc-400 max-w-2xl">
-              Suivi en direct des synchronisations Jellyfin, requêtes utilisateurs et échanges avec Radarr et Sonarr.
+              {t('logs.subtitle')}
             </p>
           </div>
 
