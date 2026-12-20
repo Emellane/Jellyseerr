@@ -239,44 +239,33 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
                     </span>
                   </div>
 
-                  {/* Status Badge */}
+                  {/* Circular Status Badge matching Discover / Films / Series */}
                   <div className="absolute top-2 right-2 z-10">
                     {isAvailable ? (
-                      <span className="px-1.5 py-0.5 rounded bg-emerald-950/90 backdrop-blur-md text-[9px] font-bold text-emerald-300 font-mono border border-emerald-500/50 flex items-center gap-1 shadow-md" title="Disponible">
-                        <Check size={10} className="text-emerald-400" />
-                        <span className="hidden sm:inline">Dispo</span>
-                      </span>
+                      <div className="flex items-center justify-center bg-emerald-500 text-slate-950 w-5.5 h-5.5 rounded-full shadow-lg border border-emerald-400/40" title="Disponible dans la médiathèque">
+                        <Check size={12} strokeWidth={3.5} />
+                      </div>
                     ) : isPartiallyAvailable ? (
-                      <span className="px-1.5 py-0.5 rounded bg-emerald-950/90 backdrop-blur-md text-[9px] font-bold text-emerald-300 font-mono border border-emerald-500/40 flex items-center gap-1 shadow-md" title="Partiellement disponible">
-                        <Check size={10} className="text-emerald-400" />
-                        <span className="hidden sm:inline">Partiel</span>
-                      </span>
+                      <div className="flex items-center justify-center bg-emerald-500/80 text-slate-950 w-5.5 h-5.5 rounded-full shadow-lg border border-emerald-300/50" title="Partiellement disponible">
+                        <Check size={12} strokeWidth={3.5} />
+                      </div>
                     ) : isError ? (
-                      <span className="px-1.5 py-0.5 rounded bg-amber-950/90 backdrop-blur-md text-[9px] font-bold text-amber-300 font-mono border border-amber-500/50 flex items-center gap-1 shadow-md" title="Erreur / Téléchargement bloqué">
-                        <AlertTriangle size={10} className="text-amber-400" />
-                        <span className="hidden sm:inline">Erreur</span>
-                      </span>
+                      <div className="flex items-center justify-center bg-amber-500 text-zinc-950 w-5.5 h-5.5 rounded-full shadow-lg border border-amber-300/60" title="Erreur / Téléchargement bloqué">
+                        <AlertTriangle size={11} strokeWidth={3} />
+                      </div>
                     ) : isDownloading ? (
-                      <span className="px-1.5 py-0.5 rounded bg-blue-950/90 backdrop-blur-md text-[9px] font-bold text-blue-300 font-mono border border-blue-500/50 flex items-center gap-1 shadow-md" title="Téléchargement en cours">
-                        <Download size={10} className="text-blue-400 animate-bounce" />
-                        <span className="hidden sm:inline">En cours</span>
-                      </span>
+                      <div className="flex items-center justify-center bg-blue-500 text-white w-5.5 h-5.5 rounded-full shadow-lg border border-blue-300/50" title="Téléchargement en cours">
+                        <Loader2 size={11} strokeWidth={3} className="animate-spin" />
+                      </div>
                     ) : isPendingOrApproved ? (
-                      <span className="px-1.5 py-0.5 rounded bg-zinc-900 backdrop-blur-md text-[9px] font-bold text-zinc-200 font-mono border border-zinc-700 flex items-center gap-1 shadow-md" title="Demande enregistrée">
-                        <Clock size={10} className="text-zinc-300" />
-                        <span className="hidden sm:inline">Demandé</span>
-                      </span>
+                      <div className="flex items-center justify-center bg-zinc-900/95 text-zinc-200 w-5.5 h-5.5 rounded-full shadow-lg border border-zinc-700" title="Demande en cours">
+                        <Clock size={11} strokeWidth={3} />
+                      </div>
                     ) : isDeclined ? (
-                      <span className="px-1.5 py-0.5 rounded bg-rose-950/90 backdrop-blur-md text-[9px] font-bold text-rose-300 font-mono border border-rose-500/50 flex items-center gap-1 shadow-md" title="Refusé">
-                        <Ban size={10} className="text-rose-400" />
-                        <span className="hidden sm:inline">Refusé</span>
-                      </span>
-                    ) : (
-                      <span className="px-1.5 py-0.5 rounded bg-black/80 backdrop-blur-md text-[9px] font-medium text-gray-300 font-mono border border-gray-700/60 flex items-center gap-1 shadow-md" title="Non demandé">
-                        <Plus size={10} className="text-zinc-300" />
-                        <span className="hidden sm:inline">À demander</span>
-                      </span>
-                    )}
+                      <div className="flex items-center justify-center bg-rose-500 text-white w-5.5 h-5.5 rounded-full shadow-lg border border-rose-400/40" title="Demande refusée">
+                        <X size={11} strokeWidth={3} />
+                      </div>
+                    ) : null}
                   </div>
                 </div>
 

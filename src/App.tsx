@@ -1896,7 +1896,7 @@ export default function App() {
                   <select
                     value={requestFilterStatus}
                     onChange={(e) => setRequestFilterStatus(e.target.value as any)}
-                    className="appearance-none bg-[#111113] border border-zinc-800 text-gray-300 hover:text-white px-3.5 py-2 pr-8 rounded-xl text-xs font-semibold flex items-center gap-2 cursor-pointer focus:outline-none focus:border-zinc-400 transition-all shadow-sm"
+                    className="appearance-none [-webkit-appearance:none] [-moz-appearance:none] bg-[#111113] border border-zinc-800 text-gray-300 hover:text-white px-3.5 py-2 pr-8 rounded-xl text-xs font-semibold cursor-pointer focus:outline-none focus:border-zinc-400 transition-all shadow-sm"
                   >
                     <option value="all">Popularité décroissante</option>
                     <option value="pending">Date de sortie récente</option>
@@ -1951,18 +1951,27 @@ export default function App() {
                     animate={{ opacity: 1, scale: 1 }}
                     className="group relative aspect-[2/3] bg-[#111113] border border-zinc-800 hover:border-zinc-500 rounded-xl overflow-hidden shadow-md hover:shadow-xl hover:scale-[1.02] transition-transform duration-150 ease-out cursor-pointer will-change-transform"
                   >
-                    {/* Poster Image */}
+                    {/* Poster Image with self-healing obsidian fallback */}
                     {item.posterUrl ? (
                       <img
                         src={item.posterUrl}
                         alt={item.title}
                         referrerPolicy="no-referrer"
                         loading="lazy"
+                        decoding="async"
+                        onError={(e) => {
+                          const target = e.currentTarget;
+                          if (target.dataset.fb) return;
+                          target.dataset.fb = '1';
+                          const safeTitle = (item.title || 'Média').slice(0, 26).replace(/[&<>'"]/g, '');
+                          target.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='300' height='450' viewBox='0 0 300 450'><rect width='300' height='450' fill='#111113'/><text x='150' y='225' fill='#71717a' font-family='sans-serif' font-size='16' font-weight='bold' text-anchor='middle'>${safeTitle}</text></svg>`)}`;
+                        }}
                         className="w-full h-full object-cover group-hover:scale-105 transition-all duration-300"
                       />
                     ) : (
-                      <div className="w-full h-full flex flex-col items-center justify-center bg-[#111113] text-gray-600 p-3 text-center">
-                        {item.type === 'movie' ? <Film size={28} /> : <Tv size={28} />}
+                      <div className="w-full h-full flex flex-col items-center justify-center gap-2 bg-[#111113] text-zinc-500 p-4 text-center">
+                        {item.type === 'movie' ? <Film size={26} /> : <Tv size={26} />}
+                        <span className="text-[11px] font-semibold text-zinc-400 line-clamp-2">{item.title}</span>
                       </div>
                     )}
 
@@ -2197,7 +2206,7 @@ export default function App() {
                       };
 
                       return (
-                        <tr key={u.id} className={`hover:bg-zinc-900/50 transition-all ${currentUser && currentUser.id === u.id ? "bg-zinc-900/80 border-l-2 border-l-white" : ""}`}>
+                        <tr key={u.id} className={`hover:bg-zinc-900/50 transition-all ${currentUser && currentUser.id === u.id ? "bg-zinc-900/60" : ""}`}>
                           <td className="py-4 px-5">
                             <div className="flex items-center gap-3">
                               <div className="h-8 w-8 rounded-full bg-zinc-900 border border-zinc-700 flex items-center justify-center text-xs font-bold text-white font-mono">
