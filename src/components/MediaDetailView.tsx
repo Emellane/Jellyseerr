@@ -586,31 +586,38 @@ export default function MediaDetailView({
   const formatLanguage = (code?: string) => {
     const c = (code || 'fr').toLowerCase();
     const mapFr: Record<string, string> = {
-      en: 'Anglais (EN)',
-      fr: 'Français (FR)',
-      ja: 'Japonais (JA)',
-      ko: 'Coréen (KO)',
-      es: 'Espagnol (ES)',
-      de: 'Allemand (DE)',
-      it: 'Italien (IT)',
-      pt: 'Portugais (PT)',
-      zh: 'Chinois (ZH)',
-      ru: 'Russe (RU)',
+      en: 'Anglais',
+      fr: 'Français',
+      ja: 'Japonais',
+      ko: 'Coréen',
+      es: 'Espagnol',
+      de: 'Allemand',
+      it: 'Italien',
+      pt: 'Portugais',
+      zh: 'Chinois',
+      ru: 'Russe',
     };
     const mapEn: Record<string, string> = {
-      en: 'English (EN)',
-      fr: 'French (FR)',
-      ja: 'Japanese (JA)',
-      ko: 'Korean (KO)',
-      es: 'Spanish (ES)',
-      de: 'German (DE)',
-      it: 'Italian (IT)',
-      pt: 'Portuguese (PT)',
-      zh: 'Chinese (ZH)',
-      ru: 'Russian (RU)',
+      en: 'English',
+      fr: 'French',
+      ja: 'Japanese',
+      ko: 'Korean',
+      es: 'Spanish',
+      de: 'German',
+      it: 'Italian',
+      pt: 'Portuguese',
+      zh: 'Chinese',
+      ru: 'Russian',
     };
     const map = lang === 'en' ? mapEn : mapFr;
-    return map[c] || c.toUpperCase();
+    if (map[c]) return map[c];
+    try {
+      const display = new Intl.DisplayNames([lang], { type: 'language' }).of(c);
+      if (display) return display.charAt(0).toUpperCase() + display.slice(1);
+    } catch {
+      // fallback
+    }
+    return c.toUpperCase();
   };
 
   const formatCountry = (country: string) => {
