@@ -137,20 +137,30 @@ export const CastSlider: React.FC<CastSliderProps> = ({ mediaId, mediaType, onSe
         className="flex gap-4 overflow-x-auto pb-3 pt-1 px-1 scroll-smooth no-scrollbar"
         style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
       >
-        {cast.map((actor) => (
+        {cast.map((actor) => {
+          const sharpProfileUrl = actor.profileUrl
+            ? actor.profileUrl.replace(/\/t\/p\/(w\d+|h\d+|original)\//, '/t/p/h632/')
+            : null;
+          const profileSrcSet = actor.profileUrl && actor.profileUrl.includes('image.tmdb.org/t/p/')
+            ? `${actor.profileUrl.replace(/\/t\/p\/(w\d+|h\d+|original)\//, '/t/p/w185/')} 185w, ${sharpProfileUrl} 421w`
+            : undefined;
+          return (
           <div
             key={actor.id}
             onClick={() => onSelectPerson(actor.id)}
-            className="flex-shrink-0 w-[calc((100%-32px)/3)] sm:w-[calc((100%-48px)/4)] md:w-[calc((100%-64px)/5)] group cursor-pointer text-left transition-transform duration-150 ease-out hover:scale-[1.02] active:scale-[0.98] will-change-transform"
+            className="flex-shrink-0 w-[calc((100%-32px)/3)] sm:w-[calc((100%-48px)/4)] md:w-[calc((100%-64px)/5)] group cursor-pointer text-left"
           >
-            <div className="relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-[#111113] border border-zinc-800 group-hover:border-zinc-500 shadow-md group-hover:shadow-black/40 transition-all">
-              {actor.profileUrl ? (
+            <div className="relative aspect-[2/3] w-full rounded-xl overflow-hidden skeleton-shimmer border border-zinc-800 group-hover:border-zinc-500 shadow-md transition-colors duration-150">
+              {sharpProfileUrl ? (
                 <img
-                  src={actor.profileUrl}
+                  src={sharpProfileUrl}
+                  srcSet={profileSrcSet}
+                  sizes="(max-width: 640px) 120px, 180px"
                   alt={actor.name}
                   referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                  className="w-full h-full object-cover object-top"
                   loading="lazy"
+                  decoding="async"
                 />
               ) : (
                 <div className="w-full h-full flex flex-col items-center justify-center bg-[#111113] text-gray-600">
@@ -169,7 +179,8 @@ export const CastSlider: React.FC<CastSliderProps> = ({ mediaId, mediaType, onSe
               </p>
             </div>
           </div>
-        ))}
+          );
+        })}
       </div>
 
       {/* Optional Crew Accordion/Section */}
