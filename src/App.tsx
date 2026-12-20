@@ -83,8 +83,8 @@ export default function App() {
   const [selectedCollectionId, setSelectedCollectionId] = useState<number | null>(null);
   const [selectedPersonId, setSelectedPersonId] = useState<number | null>(null);
   const [selectedGenreView, setSelectedGenreView] = useState<{
-    filterType: 'genre' | 'studio' | 'network' | 'keyword' | 'trending' | 'popular_movies' | 'upcoming_movies' | 'popular_series' | 'upcoming_series';
-    filterId: number;
+    filterType: 'genre' | 'studio' | 'network' | 'keyword' | 'language' | 'trending' | 'popular_movies' | 'upcoming_movies' | 'popular_series' | 'upcoming_series';
+    filterId: number | string;
     filterName: string;
     mediaType?: 'movie' | 'tv' | 'all';
   } | null>(null);

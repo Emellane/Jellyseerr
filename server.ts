@@ -1997,6 +1997,57 @@ app.get("/api/media/discover/keyword/:keywordId", async (req, res) => {
   }
 });
 
+// Discover Movies or Series by Original Language (ISO 639-1 code e.g. fr, en, ja, ko, es)
+app.get("/api/media/discover/language/:langCode", async (req, res) => {
+  const langCode = String(req.params.langCode || "").trim().toLowerCase();
+  const type = (req.query.type === "tv" ? "tv" : "movie") as "movie" | "tv";
+  const page = Math.max(1, parseInt(req.query.page as string) || 1);
+
+  if (!/^[a-z]{2,3}$/.test(langCode)) {
+    return res.status(400).json({ error: "Code langue invalide" });
+  }
+
+  const db = getDB();
+  try {
+    const tmdbData = await fetchFromTMDB(
+      `/discover/${type}`,
+      `&language=fr-FR&sort_by=popularity.desc&with_original_language=${encodeURIComponent(langCode)}&page=${page}`,
+      db.settings
+    );
+    const rawResults = Array.isArray(tmdbData?.results) ? tmdbData.results : [];
+    const mapped: MediaItem[] = rawResults
+      .filter((m: any) => Boolean(m.poster_path))
+      .map((m: any) => ({
+        id: `${type}_${m.id}`,
+        tmdbId: String(m.id),
+        title: type === "movie" ? m.title : m.name,
+        originalTitle: type === "movie" ? m.original_title : m.original_name,
+        type,
+        overview: m.overview || "",
+        releaseDate: type === "movie" ? m.release_date : m.first_air_date,
+        rating: m.vote_average || 0,
+        genres: [],
+        posterUrl: `https://image.tmdb.org/t/p/w500${m.poster_path}`,
+        backdropUrl: m.backdrop_path
+          ? `https://image.tmdb.org/t/p/w1280${m.backdrop_path}`
+          : "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=1200",
+        cast: [],
+        creator: "",
+        status: "none" as const,
+      }));
+
+    const crossReferenced = await crossReferenceWithJellyfinAndRequests(mapped, db.settings, db);
+    return res.json({
+      results: crossReferenced,
+      page,
+      totalPages: Math.min(50, Number(tmdbData?.total_pages) || 1),
+    });
+  } catch (err) {
+    console.error("Error in /api/media/discover/language:", err);
+    return res.json({ results: [], page: 1, totalPages: 0 });
+  }
+});
+
 // Resolve Tag Name to Keyword ID
 app.get("/api/media/keyword/resolve", async (req, res) => {
   const name = String(req.query.name || "").trim();

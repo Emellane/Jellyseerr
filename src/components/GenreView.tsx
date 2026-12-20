@@ -23,6 +23,7 @@ export type GenreFilterType =
   | 'studio'
   | 'network'
   | 'keyword'
+  | 'language'
   | 'trending'
   | 'popular_movies'
   | 'upcoming_movies'
@@ -31,7 +32,7 @@ export type GenreFilterType =
 
 interface GenreViewProps {
   filterType: GenreFilterType;
-  filterId: number;
+  filterId: number | string;
   filterName: string;
   mediaType?: 'movie' | 'tv' | 'all';
   onBack: () => void;
@@ -88,7 +89,7 @@ export const GenreView: React.FC<GenreViewProps> = ({
       let url = '';
       if (filterType === 'genre') {
         const type = mediaType === 'tv' ? 'tv' : 'movie';
-        const effectiveGenreId = resolveEffectiveGenreId(filterId, type);
+        const effectiveGenreId = resolveEffectiveGenreId(Number(filterId), type);
         url = `/api/media/discover/genre?type=${type}&genreId=${effectiveGenreId}&page=${pageNum}`;
       } else if (filterType === 'studio') {
         url = `/api/media/discover/studio/${filterId}?page=${pageNum}`;
@@ -97,6 +98,9 @@ export const GenreView: React.FC<GenreViewProps> = ({
       } else if (filterType === 'keyword') {
         const type = mediaType === 'tv' ? 'tv' : 'movie';
         url = `/api/media/discover/keyword/${filterId}?type=${type}&page=${pageNum}`;
+      } else if (filterType === 'language') {
+        const type = mediaType === 'tv' ? 'tv' : 'movie';
+        url = `/api/media/discover/language/${encodeURIComponent(String(filterId))}?type=${type}&page=${pageNum}`;
       } else if (filterType === 'trending') {
         url = `/api/media/trending?page=${pageNum}`;
       } else if (filterType === 'popular_movies') {
@@ -240,26 +244,30 @@ export const GenreView: React.FC<GenreViewProps> = ({
     ? filterName
     : filterType === 'genre'
     ? mediaType === 'movie'
-      ? 'Films'
-      : 'Séries'
+      ? t('common.movies')
+      : t('common.seriesPlural')
+    : filterType === 'language'
+    ? t('detail.originalLanguage')
     : filterType === 'studio'
     ? 'Studio'
     : filterType === 'network'
-    ? 'Diffuseur'
-    : 'Tag / Mot-clé';
+    ? (lang === 'en' ? 'Network' : 'Diffuseur')
+    : (lang === 'en' ? 'Tag / Keyword' : 'Tag / Mot-clé');
 
   const sectionSubtitle =
     filterType === 'trending'
-      ? 'Films et séries les plus populaires cette semaine'
+      ? (lang === 'en' ? 'Most popular movies and series this week' : 'Films et séries les plus populaires cette semaine')
       : filterType === 'popular_movies'
-      ? 'Les films les plus regardés et demandés du moment'
+      ? (lang === 'en' ? 'Most watched and requested movies right now' : 'Les films les plus regardés et demandés du moment')
       : filterType === 'upcoming_movies'
-      ? 'Prochaines sorties cinéma à découvrir et pré-demander'
+      ? (lang === 'en' ? 'Upcoming theatrical releases to discover and pre-request' : 'Prochaines sorties cinéma à découvrir et pré-demander')
       : filterType === 'popular_series'
-      ? 'Les séries TV les plus populaires du moment'
+      ? (lang === 'en' ? 'Most popular TV series right now' : 'Les séries TV les plus populaires du moment')
       : filterType === 'upcoming_series'
-      ? 'Séries actuellement en diffusion et nouveautés à venir'
-      : 'Exploration du catalogue par genre & filtres';
+      ? (lang === 'en' ? 'Currently airing and upcoming TV series' : 'Séries actuellement en diffusion et nouveautés à venir')
+      : filterType === 'language'
+      ? (lang === 'en' ? 'Browse movies and series in this original language' : 'Tous les films et séries dans cette langue originale')
+      : (lang === 'en' ? 'Explore catalog by genre & filters' : 'Exploration du catalogue par genre & filtres');
 
   return (
     <div className="space-y-6 pb-16 text-gray-100 font-sans">
@@ -296,7 +304,7 @@ export const GenreView: React.FC<GenreViewProps> = ({
 
         {/* Filter Controls & Dropdowns */}
         <div className="flex flex-wrap items-center gap-2.5">
-          {(filterType === 'genre' || filterType === 'keyword') && (
+          {(filterType === 'genre' || filterType === 'keyword' || filterType === 'language') && (
             <div className="flex items-center bg-[#09090b] p-1 rounded-xl border border-zinc-800">
               <button
                 onClick={() => setMediaType('movie')}
@@ -307,7 +315,7 @@ export const GenreView: React.FC<GenreViewProps> = ({
                 }`}
               >
                 <Film size={13} />
-                <span>Films</span>
+                <span>{t('common.movies')}</span>
               </button>
               <button
                 onClick={() => setMediaType('tv')}
@@ -318,7 +326,7 @@ export const GenreView: React.FC<GenreViewProps> = ({
                 }`}
               >
                 <Tv size={13} />
-                <span>Séries</span>
+                <span>{t('common.seriesPlural')}</span>
               </button>
             </div>
           )}
