@@ -27,6 +27,7 @@ interface ProfileViewProps {
   currentUser: UserType;
   requests: MediaRequest[];
   defaultQuality: string;
+  initialSubTab?: ProfileTab;
   onChangeDefaultQuality: (quality: string) => void;
   onSelectMedia: (media: MediaItem) => void;
   onNavigateToRequests: () => void;
@@ -41,13 +42,18 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   currentUser,
   requests,
   defaultQuality,
+  initialSubTab = 'overview',
   onChangeDefaultQuality,
   onSelectMedia,
   onNavigateToRequests,
   onLogout,
 }) => {
   const { t, lang, setLang, locale } = useI18n();
-  const [subTab, setSubTab] = useState<ProfileTab>('overview');
+  const [subTab, setSubTab] = useState<ProfileTab>(initialSubTab);
+
+  useEffect(() => {
+    setSubTab(initialSubTab);
+  }, [initialSubTab]);
   const [watchlist, setWatchlist] = useState<MediaItem[]>([]);
   const [savedNotice, setSavedNotice] = useState(false);
 

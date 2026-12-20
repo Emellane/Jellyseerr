@@ -46,6 +46,7 @@ interface DiscoverViewProps {
   ) => void;
   onOpenCategoryOverview?: (tab: 'studios' | 'networks' | 'tv_genres' | 'movie_genres') => void;
   onNavigateToRequests?: () => void;
+  onNavigateToWatchlist?: () => void;
 }
 
 // Genre definitions with background artwork and exact color overlays matching Jellyseerr design
@@ -195,7 +196,8 @@ export default function DiscoverView({
   currentUser,
   onOpenGenreView,
   onOpenCategoryOverview,
-  onNavigateToRequests
+  onNavigateToRequests,
+  onNavigateToWatchlist
 }: DiscoverViewProps) {
   const { t, lang } = useI18n();
   const [heroIndex, setHeroIndex] = useState(0);
@@ -343,37 +345,43 @@ export default function DiscoverView({
 
   // Sync Watchlist from user data or localStorage and localize titles/posters to active FR/EN language
   useEffect(() => {
-    let baseList: MediaItem[] = [];
-    const savedWatchlistStr = localStorage.getItem('jellyseerr_watchlist');
-    if (savedWatchlistStr) {
-      try {
-        baseList = JSON.parse(savedWatchlistStr);
-      } catch {
-        baseList = [];
-      }
-    } else if (currentUser && Array.isArray(currentUser.watchlist)) {
-      baseList = currentUser.watchlist;
-    }
-
-    setWatchlist(baseList);
-    if (!Array.isArray(baseList) || baseList.length === 0) return;
-
     let cancelled = false;
-    fetch(`/api/media/localize?lang=${lang}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ items: baseList }),
-    })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (!cancelled && data && Array.isArray(data.items) && data.items.length > 0) {
-          setWatchlist(data.items);
+    const syncWatchlist = () => {
+      let baseList: MediaItem[] = [];
+      const savedWatchlistStr = localStorage.getItem('jellyseerr_watchlist');
+      if (savedWatchlistStr) {
+        try {
+          baseList = JSON.parse(savedWatchlistStr);
+        } catch {
+          baseList = [];
         }
+      } else if (currentUser && Array.isArray(currentUser.watchlist)) {
+        baseList = currentUser.watchlist;
+      }
+
+      setWatchlist(baseList);
+      if (!Array.isArray(baseList) || baseList.length === 0) return;
+
+      fetch(`/api/media/localize?lang=${lang}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ items: baseList }),
       })
-      .catch(() => {});
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (!cancelled && data && Array.isArray(data.items) && data.items.length > 0) {
+            setWatchlist(data.items);
+          }
+        })
+        .catch(() => {});
+    };
+
+    syncWatchlist();
+    window.addEventListener('jellyseerr_watchlist_updated', syncWatchlist);
 
     return () => {
       cancelled = true;
+      window.removeEventListener('jellyseerr_watchlist_updated', syncWatchlist);
     };
   }, [currentUser, lang]);
 
@@ -534,6 +542,8 @@ export default function DiscoverView({
         onOpenCategoryOverview(overviewType);
       } else if ((title === 'Demandes récentes' || title === t('discover.recentRequests')) && onNavigateToRequests) {
         onNavigateToRequests();
+      } else if ((title === 'Votre liste de suivi' || title === t('discover.watchlist')) && onNavigateToWatchlist) {
+        onNavigateToWatchlist();
       } else if ((title === 'Tendances' || title === t('discover.trending')) && onOpenGenreView) {
         onOpenGenreView('trending', 0, t('discover.trending'), 'all');
       } else if ((title === 'Films populaires' || title === t('discover.popularMovies')) && onOpenGenreView) {

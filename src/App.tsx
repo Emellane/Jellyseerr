@@ -85,6 +85,7 @@ const ProfileView = lazy(() => import('./components/ProfileView').then(m => ({ d
 export default function App() {
   const { lang, toggleLang, t } = useI18n();
   const [activeTab, setActiveTab] = useState<'discover' | 'movies' | 'series' | 'requests' | 'downloads' | 'settings' | 'logs' | 'users' | 'jobs' | 'profile'>('discover');
+  const [profileInitialTab, setProfileInitialTab] = useState<'overview' | 'watchlist' | 'preferences'>('overview');
   const [settingsSubTab, setSettingsSubTab] = useState<'general' | 'cache'>('general');
   const [selectedCollectionId, setSelectedCollectionId] = useState<number | null>(null);
   const [selectedPersonId, setSelectedPersonId] = useState<number | null>(null);
@@ -1630,6 +1631,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => {
+                      setProfileInitialTab('overview');
                       handleTabSelect('profile');
                       setMobileSidebarOpen(false);
                     }}
@@ -1785,7 +1787,10 @@ export default function App() {
               <div className="hidden sm:flex items-center gap-2 pl-2 border-l border-zinc-800">
                 <button
                   type="button"
-                  onClick={() => handleTabSelect('profile')}
+                  onClick={() => {
+                    setProfileInitialTab('overview');
+                    handleTabSelect('profile');
+                  }}
                   className={`flex items-center gap-2 px-1.5 py-1 rounded-xl border transition-colors cursor-pointer ${
                     activeTab === 'profile' && !selectedMedia
                       ? 'bg-zinc-800 border-zinc-600 text-white'
@@ -1942,6 +1947,10 @@ export default function App() {
                 setSelectedCategoryOverview(tab);
               }}
               onNavigateToRequests={() => handleTabSelect('requests')}
+              onNavigateToWatchlist={() => {
+                setProfileInitialTab('watchlist');
+                handleTabSelect('profile');
+              }}
             />
           )}
 
@@ -2219,6 +2228,7 @@ export default function App() {
             currentUser={currentUser}
             requests={requests}
             defaultQuality={requestQuality}
+            initialSubTab={profileInitialTab}
             onChangeDefaultQuality={setRequestQuality}
             onSelectMedia={(mediaItem) => openRequestModal(mediaItem)}
             onNavigateToRequests={() => handleTabSelect('requests')}
