@@ -1964,73 +1964,83 @@ export default function App() {
                     onClick={() => openRequestModal(item)}
                     initial={{ opacity: 0, scale: 0.95 }}
                     animate={{ opacity: 1, scale: 1 }}
-                    className="group relative aspect-[2/3] bg-[#111113] border border-zinc-800 hover:border-zinc-500 rounded-xl overflow-hidden shadow-md hover:shadow-xl hover:scale-[1.02] transition-transform duration-150 ease-out cursor-pointer will-change-transform"
+                    className="group cursor-pointer transition-transform duration-150 ease-out hover:scale-[1.02] active:scale-[0.98] will-change-transform text-left"
                   >
-                    {/* Poster Image with self-healing obsidian fallback */}
-                    {item.posterUrl ? (
-                      <img
-                        src={item.posterUrl}
-                        alt={item.title}
-                        referrerPolicy="no-referrer"
-                        loading="lazy"
-                        decoding="async"
-                        onError={(e) => {
-                          const target = e.currentTarget;
-                          if (target.dataset.fb) return;
-                          target.dataset.fb = '1';
-                          const safeTitle = (item.title || 'Média').slice(0, 26).replace(/[&<>'"]/g, '');
-                          target.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='300' height='450' viewBox='0 0 300 450'><rect width='300' height='450' fill='#111113'/><text x='150' y='225' fill='#71717a' font-family='sans-serif' font-size='16' font-weight='bold' text-anchor='middle'>${safeTitle}</text></svg>`)}`;
-                        }}
-                        className="w-full h-full object-cover group-hover:scale-105 transition-all duration-300"
-                      />
-                    ) : (
-                      <div className="w-full h-full flex flex-col items-center justify-center gap-2 bg-[#111113] text-zinc-500 p-4 text-center">
-                        {item.type === 'movie' ? <Film size={26} /> : <Tv size={26} />}
-                        <span className="text-[11px] font-semibold text-zinc-400 line-clamp-2">{item.title}</span>
-                      </div>
-                    )}
+                    <div className="relative aspect-[2/3] w-full bg-[#111113] border border-zinc-800 group-hover:border-zinc-500 rounded-xl overflow-hidden shadow-md transition-all duration-150">
+                      {/* Poster Image with self-healing obsidian fallback */}
+                      {item.posterUrl ? (
+                        <img
+                          src={item.posterUrl}
+                          alt={item.title}
+                          referrerPolicy="no-referrer"
+                          loading="lazy"
+                          decoding="async"
+                          onError={(e) => {
+                            const target = e.currentTarget;
+                            if (target.dataset.fb) return;
+                            target.dataset.fb = '1';
+                            const safeTitle = (item.title || 'Media').slice(0, 26).replace(/[&<>'"]/g, '');
+                            target.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='300' height='450' viewBox='0 0 300 450'><rect width='300' height='450' fill='#111113'/><text x='150' y='225' fill='#71717a' font-family='sans-serif' font-size='16' font-weight='bold' text-anchor='middle'>${safeTitle}</text></svg>`)}`;
+                          }}
+                          className="w-full h-full object-cover group-hover:scale-105 transition-all duration-300"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex flex-col items-center justify-center gap-2 bg-[#111113] text-zinc-500 p-4 text-center">
+                          {item.type === 'movie' ? <Film size={26} /> : <Tv size={26} />}
+                          <span className="text-[11px] font-semibold text-zinc-400 line-clamp-2">{item.title}</span>
+                        </div>
+                      )}
 
-                    {/* Top-Left Type Tag matching Seerr */}
-                    <span className={`absolute top-2 left-2 px-1.5 py-0.5 rounded text-[9px] uppercase font-mono tracking-wider font-bold shadow-md ${
-                      'bg-black/80 backdrop-blur-md text-zinc-100 border border-zinc-700'
-                    }`}>
-                      {item.type === 'movie' ? t('common.movieUpper') : t('common.seriesUpper')}
-                    </span>
+                      {/* Top-Left Type Tag matching Seerr */}
+                      <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded text-[9px] uppercase font-mono tracking-wider font-bold shadow-md bg-black/80 backdrop-blur-md text-zinc-100 border border-zinc-700">
+                        {item.type === 'movie' ? t('common.movieUpper') : t('common.seriesUpper')}
+                      </span>
 
-                    {/* Top-Right Status Badge matching Seerr */}
-                    {item.status === 'available' ? (
-                      <div className="absolute top-2 right-2 flex items-center justify-center bg-emerald-500 text-slate-950 w-5.5 h-5.5 rounded-full shadow-lg border border-emerald-400/30" title="Disponible">
-                        <Check size={12} strokeWidth={3.5} />
-                      </div>
-                    ) : item.status === 'partially_available' ? (
-                      <div className="absolute top-2 right-2 flex items-center justify-center bg-emerald-500/80 text-slate-950 w-5.5 h-5.5 rounded-full shadow-lg border border-emerald-300/50" title="Partiellement disponible">
-                        <Check size={12} strokeWidth={3.5} />
-                      </div>
-                    ) : item.status === 'error' ? (
-                      <div className="absolute top-2 right-2 flex items-center justify-center bg-amber-500 text-zinc-950 w-5.5 h-5.5 rounded-full shadow-lg border border-amber-300/60" title="Erreur / Téléchargement bloqué">
-                        <AlertTriangle size={11} strokeWidth={3} />
-                      </div>
-                    ) : item.status === 'downloading' ? (
-                      <div className="absolute top-2 right-2 flex items-center justify-center bg-blue-500 text-white w-5.5 h-5.5 rounded-full shadow-lg border border-blue-300/50" title="Téléchargement en cours">
-                        <Loader2 size={11} strokeWidth={3} className="animate-spin" />
-                      </div>
-                    ) : item.status === 'pending' || item.status === 'requested' || item.status === 'approved' ? (
-                      <div className="absolute top-2 right-2 flex items-center justify-center bg-zinc-900/95 text-zinc-200 w-5.5 h-5.5 rounded-full shadow-lg border border-zinc-700" title="Demande en cours">
-                        <Clock size={11} strokeWidth={3} />
-                      </div>
-                    ) : item.status === 'declined' ? (
-                      <div className="absolute top-2 right-2 flex items-center justify-center bg-rose-500 text-white w-5.5 h-5.5 rounded-full shadow-lg border border-rose-400/40" title="Demande refusée">
-                        <X size={11} strokeWidth={3} />
-                      </div>
-                    ) : null}
+                      {/* Top-Right Status Badge matching Seerr */}
+                      {item.status === 'available' ? (
+                        <div className="absolute top-2 right-2 flex items-center justify-center bg-emerald-500 text-slate-950 w-5.5 h-5.5 rounded-full shadow-lg border border-emerald-400/30" title={t('status.available')}>
+                          <Check size={12} strokeWidth={3.5} />
+                        </div>
+                      ) : item.status === 'partially_available' ? (
+                        <div className="absolute top-2 right-2 flex items-center justify-center bg-emerald-500/80 text-slate-950 w-5.5 h-5.5 rounded-full shadow-lg border border-emerald-300/50" title={t('status.partially_available')}>
+                          <Check size={12} strokeWidth={3.5} />
+                        </div>
+                      ) : item.status === 'error' ? (
+                        <div className="absolute top-2 right-2 flex items-center justify-center bg-amber-500 text-zinc-950 w-5.5 h-5.5 rounded-full shadow-lg border border-amber-300/60" title={t('status.error')}>
+                          <AlertTriangle size={11} strokeWidth={3} />
+                        </div>
+                      ) : item.status === 'downloading' ? (
+                        <div className="absolute top-2 right-2 flex items-center justify-center bg-blue-500 text-white w-5.5 h-5.5 rounded-full shadow-lg border border-blue-300/50" title={t('status.downloading')}>
+                          <Loader2 size={11} strokeWidth={3} className="animate-spin" />
+                        </div>
+                      ) : item.status === 'pending' || item.status === 'requested' || item.status === 'approved' ? (
+                        <div className="absolute top-2 right-2 flex items-center justify-center bg-zinc-900/95 text-zinc-200 w-5.5 h-5.5 rounded-full shadow-lg border border-zinc-700" title={t('status.requested')}>
+                          <Clock size={11} strokeWidth={3} />
+                        </div>
+                      ) : item.status === 'declined' ? (
+                        <div className="absolute top-2 right-2 flex items-center justify-center bg-rose-500 text-white w-5.5 h-5.5 rounded-full shadow-lg border border-rose-400/40" title={t('status.declined')}>
+                          <X size={11} strokeWidth={3} />
+                        </div>
+                      ) : null}
 
-                    {/* Gradient Overlay on Hover */}
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex flex-col justify-end p-2.5 text-left">
-                      <p className="text-xs font-bold text-white line-clamp-2 leading-tight">{item.title}</p>
-                      <div className="flex items-center justify-between text-[10px] text-gray-300 font-mono mt-1">
-                        <span>{item.releaseDate ? item.releaseDate.split('-')[0] : ''}</span>
-                        <span className="text-amber-400 font-bold">★ {item.rating.toFixed(1)}</span>
+                      {/* Gradient Overlay on Hover */}
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex flex-col justify-end p-2.5 text-left">
+                        <p className="text-xs font-bold text-white line-clamp-2 leading-tight">{item.title}</p>
+                        <div className="flex items-center justify-between text-[10px] text-gray-300 font-mono mt-1">
+                          <span>{item.releaseDate ? item.releaseDate.split('-')[0] : ''}</span>
+                          <span className="text-amber-400 font-bold">★ {item.rating.toFixed(1)}</span>
+                        </div>
                       </div>
+                    </div>
+
+                    {/* Clean Title & Year matching Discover / Search cards */}
+                    <div className="mt-2 space-y-0.5 px-0.5">
+                      <h3 className="text-xs font-bold text-gray-100 group-hover:text-white transition-colors line-clamp-1">
+                        {item.title}
+                      </h3>
+                      <p className="text-[11px] text-gray-400 font-sans line-clamp-1">
+                        {item.releaseDate ? item.releaseDate.split('-')[0] : ''}
+                      </p>
                     </div>
                   </motion.div>
                 ))}
@@ -2041,7 +2051,7 @@ export default function App() {
               {isLoadingMoreMedia && (
                 <div className="inline-flex items-center gap-2 text-xs text-zinc-400 font-mono bg-[#111113] border border-zinc-800 px-3.5 py-1.5 rounded-full">
                   <Loader2 size={13} className="animate-spin text-zinc-300" />
-                  <span>Chargement...</span>
+                  <span>{t('common.loading')}</span>
                 </div>
               )}
               {!hasMoreMedia && trendingMedia.length > 0 && (
@@ -2307,13 +2317,15 @@ export default function App() {
                                   >
                                     {t('users.edit')}
                                   </button>
-                                  <button
-                                    onClick={() => handleDeleteUser(u.id, u.email)}
-                                    className="px-2 py-1 hover:bg-rose-500/10 text-rose-400 rounded cursor-pointer border border-transparent"
-                                    title={t('users.deleteTitle')}
-                                  >
-                                    {t('users.delete')}
-                                  </button>
+                                  {currentUser?.id !== u.id && (
+                                    <button
+                                      onClick={() => handleDeleteUser(u.id, u.email)}
+                                      className="px-2 py-1 hover:bg-rose-500/10 text-rose-400 rounded cursor-pointer border border-transparent"
+                                      title={t('users.deleteTitle')}
+                                    >
+                                      {t('users.delete')}
+                                    </button>
+                                  )}
                                 </>
                               ) : (
                                 <span className="text-[10px] text-gray-600 italic">{t('users.protected')}</span>

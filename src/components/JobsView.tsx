@@ -38,6 +38,7 @@ type JobFilter = 'all' | 'running' | 'process' | 'command';
 
 function formatHumanCron(cron: string, lang: 'fr' | 'en', days: string[]): string {
   const c = (cron || '').trim();
+  if (c === '* * * * *') return lang === 'en' ? 'Every minute' : 'Toutes les minutes';
   const minMatch = c.match(/^\*\/(\d+)\s+\*\s+\*\s+\*\s+\*$/);
   if (minMatch) {
     const n = minMatch[1];

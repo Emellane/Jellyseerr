@@ -32,7 +32,7 @@ interface ToastState {
 }
 
 export function CacheSettingsView() {
-  const { t, locale } = useI18n();
+  const { t, locale, lang } = useI18n();
   const [caches, setCaches] = useState<CacheStatItem[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
@@ -254,7 +254,9 @@ export function CacheSettingsView() {
                           <Server size={14} />
                         </div>
                         <div>
-                          <p className="font-bold text-white leading-tight">{cache.name}</p>
+                          <p className="font-bold text-white leading-tight">
+                            {lang === 'en' ? cache.name.replace('Intégrations', 'Integrations') : cache.name}
+                          </p>
                           <p className="text-[10px] text-zinc-500 font-mono">{cache.id}</p>
                         </div>
                       </div>

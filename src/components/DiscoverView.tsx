@@ -556,14 +556,14 @@ export default function DiscoverView({
           <button
             onClick={() => scrollContainer(ref, 'left')}
             className="p-1.5 rounded-lg bg-[#111113] hover:bg-zinc-800 text-zinc-400 hover:text-white transition-all border border-zinc-800 cursor-pointer"
-            title="Précédent"
+            title={t('detail.previous')}
           >
             <ChevronLeft size={15} />
           </button>
           <button
             onClick={() => scrollContainer(ref, 'right')}
             className="p-1.5 rounded-lg bg-[#111113] hover:bg-zinc-800 text-zinc-400 hover:text-white transition-all border border-zinc-800 cursor-pointer"
-            title="Suivant"
+            title={t('detail.next')}
           >
             <ChevronRight size={15} />
           </button>

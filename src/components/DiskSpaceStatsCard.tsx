@@ -341,7 +341,7 @@ export const DiskSpaceStatsCard: React.FC<DiskSpaceStatsCardProps> = ({
                     <div className="flex items-center justify-between gap-3">
                       <div className="flex items-center gap-2.5 min-w-0">
                         <div className="w-8 h-8 rounded-lg bg-[#111113] border border-zinc-800 flex items-center justify-center text-zinc-300 font-mono font-bold text-xs shrink-0">
-                          {vol.key.slice(0, 3)}
+                          {/^[A-Z]:$/.test(vol.key) ? vol.key : <HardDrive size={14} />}
                         </div>
                         <div className="min-w-0">
                           <p className="text-xs font-bold text-white font-mono truncate">{vol.key}</p>

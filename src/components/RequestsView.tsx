@@ -249,7 +249,7 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
           <div className="bg-[#09090b] border border-zinc-800/90 p-3.5 rounded-xl flex items-center justify-between">
             <div>
               <p className="text-[10px] text-zinc-500 font-mono font-bold uppercase tracking-wider">{t('requests.importedAvailable')}</p>
-              <p className="text-xl font-bold text-emerald-400 font-mono mt-0.5">{stats.availableRequests}</p>
+              <p className="text-xl font-bold text-emerald-400 font-mono mt-0.5">{counts.available}</p>
             </div>
             <div className="h-8 w-8 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center">
               <CheckCircle size={15} />

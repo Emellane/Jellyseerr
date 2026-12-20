@@ -55,7 +55,7 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
   requests,
   handleSearch
 }) => {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const [selectedGenre, setSelectedGenre] = useState<string | null>(null);
 
   // Helper to cross-reference item status with live user requests
@@ -118,7 +118,7 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
           <div className="min-w-0">
             <h1 className="text-lg sm:text-xl font-bold text-white tracking-tight flex items-center flex-wrap gap-2">
               <span>{t('search.resultsFor')}</span>
-              <span className="text-zinc-300">« {searchQuery} »</span>
+              <span className="text-zinc-300">{lang === 'en' ? `"${searchQuery}"` : `« ${searchQuery} »`}</span>
               {!isSearching && (
                 <span className="text-[11px] font-mono font-semibold bg-[#111113] border border-zinc-800 text-zinc-400 px-2.5 py-0.5 rounded-full">
                   {filteredResults.length} {filteredResults.length > 1 ? t('search.resultPlural') : t('search.resultSingular')}
