@@ -96,6 +96,11 @@ export function SettingsView({
   const [libSearch, setLibSearch] = useState('');
   const [libFilter, setLibFilter] = useState<LibraryFilter>('all');
   const [showKeys, setShowKeys] = useState<Record<string, boolean>>({});
+  const [qbitAuthMode, setQbitAuthMode] = useState<'apikey' | 'credentials'>(() =>
+    /^qbt_/i.test(String(settings.qbittorrentPassword || '').trim()) || !settings.qbittorrentUsername
+      ? 'apikey'
+      : 'credentials'
+  );
   const [isSyncingAvail, setIsSyncingAvail] = useState(false);
   const [availResult, setAvailResult] = useState<{ updatedCount: number; availableCount: number; totalRequests: number } | null>(null);
 
@@ -604,79 +609,158 @@ export function SettingsView({
 
           {/* qBittorrent WebUI Client Setup */}
           <div className="bg-[#111113] border border-zinc-800 rounded-2xl p-5 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-zinc-800/80">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-zinc-800/80">
               <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-[#09090b] border border-zinc-800 flex items-center justify-center text-zinc-300">
+                <div className="w-8 h-8 rounded-lg bg-[#09090b] border border-zinc-800 flex items-center justify-center text-zinc-300 shrink-0">
                   <Download size={15} />
                 </div>
                 <div>
-                  <h3 className="text-xs font-bold text-white uppercase tracking-wider font-mono flex items-center gap-2">
-                    qBittorrent {renderTestBadge('qBittorrent')}
+                  <h3 className="text-xs font-bold text-white uppercase tracking-wider font-mono flex items-center gap-2 flex-wrap">
+                    <span>qBittorrent</span>
+                    {/^qbt_/i.test(String(settings.qbittorrentPassword || '').trim()) && (
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 text-[9px] font-mono">
+                        Bearer API
+                      </span>
+                    )}
+                    {renderTestBadge('qBittorrent')}
                   </h3>
                   <p className="text-[10px] text-zinc-500">
                     {t('settings.qbitDesc')}
                   </p>
                 </div>
               </div>
-              <label className="relative inline-flex items-center cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={Boolean(settings.qbittorrentEnabled)}
-                  onChange={(e) => setSettings({ ...settings, qbittorrentEnabled: e.target.checked })}
-                  className="sr-only peer"
-                />
-                <div className="w-8 h-4 bg-zinc-800 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-zinc-400 after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:bg-emerald-500 peer-checked:after:bg-white" />
-              </label>
-            </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              <div className="space-y-1">
-                <label className="text-[10px] uppercase font-bold text-zinc-500 font-mono">{t('settings.webUiUrl')}</label>
-                <input
-                  type="text"
-                  value={settings.qbittorrentUrl || ''}
-                  onChange={(e) => setSettings({ ...settings, qbittorrentUrl: e.target.value })}
-                  disabled={!settings.qbittorrentEnabled}
-                  placeholder="http://localhost:8080"
-                  className="w-full bg-[#09090b] border border-zinc-800 rounded-lg px-3 py-2 text-xs font-mono text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-zinc-500 disabled:opacity-40"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-[10px] uppercase font-bold text-zinc-500 font-mono">{t('login.usernameLabel')}</label>
-                <input
-                  type="text"
-                  value={settings.qbittorrentUsername || ''}
-                  onChange={(e) => setSettings({ ...settings, qbittorrentUsername: e.target.value })}
-                  disabled={!settings.qbittorrentEnabled}
-                  placeholder={t('settings.qbitUserPlaceholder')}
-                  className="w-full bg-[#09090b] border border-zinc-800 rounded-lg px-3 py-2 text-xs font-mono text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-zinc-500 disabled:opacity-40"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-[10px] uppercase font-bold text-zinc-500 font-mono">{t('login.passwordLabel')}</label>
-                <div className="relative">
-                  <input
-                    type={showKeys.qbit ? 'text' : 'password'}
-                    value={settings.qbittorrentPassword || ''}
-                    onChange={(e) => setSettings({ ...settings, qbittorrentPassword: e.target.value })}
-                    disabled={!settings.qbittorrentEnabled}
-                    placeholder={t('settings.qbitPassPlaceholder')}
-                    className="w-full bg-[#09090b] border border-zinc-800 rounded-lg pl-3 pr-9 py-2 text-xs font-mono text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-zinc-500 disabled:opacity-40"
-                  />
+              <div className="flex items-center gap-3 self-end sm:self-auto">
+                {/* Auth Mode Switcher: API Key (v5.2+) vs Username/Password */}
+                <div className="flex items-center bg-[#09090b] p-0.5 rounded-lg border border-zinc-800">
                   <button
                     type="button"
-                    onClick={() => toggleKeyVisibility('qbit')}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-200 cursor-pointer"
+                    disabled={!settings.qbittorrentEnabled}
+                    onClick={() => {
+                      setQbitAuthMode('apikey');
+                      if (settings.qbittorrentUsername) {
+                        setSettings({ ...settings, qbittorrentUsername: '' });
+                      }
+                    }}
+                    className={`px-2.5 py-1 rounded-md text-[10px] font-mono font-bold transition-colors cursor-pointer disabled:opacity-40 flex items-center gap-1 ${
+                      qbitAuthMode === 'apikey'
+                        ? 'bg-white text-zinc-950'
+                        : 'text-zinc-400 hover:text-white'
+                    }`}
                   >
-                    {showKeys.qbit ? <EyeOff size={13} /> : <Eye size={13} />}
+                    <Key size={10} />
+                    <span>{t('settings.qbitAuthApiKey')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!settings.qbittorrentEnabled}
+                    onClick={() => setQbitAuthMode('credentials')}
+                    className={`px-2.5 py-1 rounded-md text-[10px] font-mono font-bold transition-colors cursor-pointer disabled:opacity-40 ${
+                      qbitAuthMode === 'credentials'
+                        ? 'bg-white text-zinc-950'
+                        : 'text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    {t('settings.qbitAuthCredentials')}
                   </button>
                 </div>
+
+                <label className="relative inline-flex items-center cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(settings.qbittorrentEnabled)}
+                    onChange={(e) => setSettings({ ...settings, qbittorrentEnabled: e.target.checked })}
+                    className="sr-only peer"
+                  />
+                  <div className="w-8 h-4 bg-zinc-800 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-zinc-400 after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:bg-emerald-500 peer-checked:after:bg-white" />
+                </label>
               </div>
             </div>
+
+            {qbitAuthMode === 'apikey' ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-[10px] uppercase font-bold text-zinc-500 font-mono">{t('settings.webUiUrl')}</label>
+                  <input
+                    type="text"
+                    value={settings.qbittorrentUrl || ''}
+                    onChange={(e) => setSettings({ ...settings, qbittorrentUrl: e.target.value })}
+                    disabled={!settings.qbittorrentEnabled}
+                    placeholder="http://localhost:8080"
+                    className="w-full bg-[#09090b] border border-zinc-800 rounded-lg px-3 py-2 text-xs font-mono text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-zinc-500 disabled:opacity-40"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[10px] uppercase font-bold text-zinc-500 font-mono">{t('settings.qbitApiKeyLabel')}</label>
+                  <div className="relative">
+                    <input
+                      type={showKeys.qbit ? 'text' : 'password'}
+                      value={settings.qbittorrentPassword || ''}
+                      onChange={(e) => setSettings({ ...settings, qbittorrentUsername: '', qbittorrentPassword: e.target.value })}
+                      disabled={!settings.qbittorrentEnabled}
+                      placeholder={t('settings.qbitApiKeyPlaceholder')}
+                      className="w-full bg-[#09090b] border border-zinc-800 rounded-lg pl-3 pr-9 py-2 text-xs font-mono text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-zinc-500 disabled:opacity-40"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => toggleKeyVisibility('qbit')}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-200 cursor-pointer"
+                    >
+                      {showKeys.qbit ? <EyeOff size={13} /> : <Eye size={13} />}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div className="space-y-1">
+                  <label className="text-[10px] uppercase font-bold text-zinc-500 font-mono">{t('settings.webUiUrl')}</label>
+                  <input
+                    type="text"
+                    value={settings.qbittorrentUrl || ''}
+                    onChange={(e) => setSettings({ ...settings, qbittorrentUrl: e.target.value })}
+                    disabled={!settings.qbittorrentEnabled}
+                    placeholder="http://localhost:8080"
+                    className="w-full bg-[#09090b] border border-zinc-800 rounded-lg px-3 py-2 text-xs font-mono text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-zinc-500 disabled:opacity-40"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[10px] uppercase font-bold text-zinc-500 font-mono">{t('login.usernameLabel')}</label>
+                  <input
+                    type="text"
+                    value={settings.qbittorrentUsername || ''}
+                    onChange={(e) => setSettings({ ...settings, qbittorrentUsername: e.target.value })}
+                    disabled={!settings.qbittorrentEnabled}
+                    placeholder={t('settings.qbitUserPlaceholder')}
+                    className="w-full bg-[#09090b] border border-zinc-800 rounded-lg px-3 py-2 text-xs font-mono text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-zinc-500 disabled:opacity-40"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[10px] uppercase font-bold text-zinc-500 font-mono">{t('login.passwordLabel')}</label>
+                  <div className="relative">
+                    <input
+                      type={showKeys.qbit ? 'text' : 'password'}
+                      value={settings.qbittorrentPassword || ''}
+                      onChange={(e) => setSettings({ ...settings, qbittorrentPassword: e.target.value })}
+                      disabled={!settings.qbittorrentEnabled}
+                      placeholder={t('settings.qbitPassPlaceholder')}
+                      className="w-full bg-[#09090b] border border-zinc-800 rounded-lg pl-3 pr-9 py-2 text-xs font-mono text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-zinc-500 disabled:opacity-40"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => toggleKeyVisibility('qbit')}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-200 cursor-pointer"
+                    >
+                      {showKeys.qbit ? <EyeOff size={13} /> : <Eye size={13} />}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
 
             <div className="flex items-center justify-between gap-3 flex-wrap">
               <p className="text-[11px] text-zinc-500">
-                {t('settings.qbitHint')}
+                {qbitAuthMode === 'apikey' ? t('settings.qbitApiKeyHint') : t('settings.qbitHint')}
               </p>
               <button
                 type="button"
