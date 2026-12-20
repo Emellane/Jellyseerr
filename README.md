@@ -2,7 +2,20 @@
 
 A custom media request & management web application built with **React**, **TypeScript**, **Express**, and **SQLite**, integrating **Jellyfin**, **Radarr**, **Sonarr**, **TMDB**, and **Gemini AI**.
 
-![Jellyseerr Screenshot](docs/screenshot.png)
+## Screenshots
+
+| Discover & Featured Media | Requests Management |
+| :---: | :---: |
+| ![Jellyseerr Discover](docs/screenshot-discover.png) | ![Jellyseerr Requests](docs/screenshot-requests.png) |
+
+<details>
+<summary><strong>More screenshots: Downloads Queue & Jellyfin Login</strong></summary>
+
+| Downloads Queue | Jellyfin Sign-In |
+| :---: | :---: |
+| ![Jellyseerr Downloads](docs/screenshot-downloads.png) | ![Jellyseerr Login](docs/screenshot.png) |
+
+</details>
 
 ## Features
 
