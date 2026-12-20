@@ -341,19 +341,41 @@ export default function DiscoverView({
     return () => { isMounted = false; };
   }, [lang]);
 
-  // Sync Watchlist from user data or localStorage
+  // Sync Watchlist from user data or localStorage and localize titles/posters to active FR/EN language
   useEffect(() => {
+    let baseList: MediaItem[] = [];
     const savedWatchlistStr = localStorage.getItem('jellyseerr_watchlist');
     if (savedWatchlistStr) {
       try {
-        setWatchlist(JSON.parse(savedWatchlistStr));
-      } catch (e) {
-        setWatchlist([]);
+        baseList = JSON.parse(savedWatchlistStr);
+      } catch {
+        baseList = [];
       }
     } else if (currentUser && Array.isArray(currentUser.watchlist)) {
-      setWatchlist(currentUser.watchlist);
+      baseList = currentUser.watchlist;
     }
-  }, [currentUser]);
+
+    setWatchlist(baseList);
+    if (!Array.isArray(baseList) || baseList.length === 0) return;
+
+    let cancelled = false;
+    fetch(`/api/media/localize?lang=${lang}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ items: baseList }),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!cancelled && data && Array.isArray(data.items) && data.items.length > 0) {
+          setWatchlist(data.items);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser, lang]);
 
   // Handlers for Studio, Network & Genre pill clicks
   const handleSelectGenrePill = async (genreId: number, genreName: string, type: 'movie' | 'tv') => {

@@ -1776,8 +1776,8 @@ async function refreshRecentlyAddedFromJellyfin() {
   }
 }
 
-async function localizeMediaListFromTMDB(items: MediaItem[], settings: AppSettings): Promise<MediaItem[]> {
-  if (getRequestLang() !== "en" || items.length === 0) return items;
+async function localizeMediaListFromTMDB(items: MediaItem[], settings: AppSettings, force = false): Promise<MediaItem[]> {
+  if ((!force && getRequestLang() !== "en") || items.length === 0) return items;
   const localized = await Promise.all(
     items.map(async (item) => {
       const cleanId = String(item.tmdbId || item.id).replace(/^(movie_|tv_|jellyfin_)/, "");
@@ -1790,6 +1790,9 @@ async function localizeMediaListFromTMDB(items: MediaItem[], settings: AppSettin
           ...item,
           title: data.title || data.name || item.title,
           overview: data.overview || item.overview,
+          posterUrl: data.poster_path
+            ? `https://image.tmdb.org/t/p/w500${data.poster_path}`
+            : item.posterUrl,
           genres: Array.isArray(data.genres) && data.genres.length > 0
             ? data.genres.map((g: any) => g.name)
             : item.genres,
@@ -1801,6 +1804,20 @@ async function localizeMediaListFromTMDB(items: MediaItem[], settings: AppSettin
   );
   return localized;
 }
+
+// Lightweight endpoint to localize client-stored media lists (e.g. Watchlist) to active FR/EN language
+app.post("/api/media/localize", async (req, res) => {
+  try {
+    const rawItems = Array.isArray(req.body?.items) ? req.body.items.slice(0, 30) : [];
+    if (rawItems.length === 0) return res.json({ items: [] });
+    const db = getDB();
+    const localized = await localizeMediaListFromTMDB(rawItems, db.settings, true);
+    return res.json({ items: localized });
+  } catch (err) {
+    console.warn("Error in /api/media/localize:", err);
+    return res.json({ items: Array.isArray(req.body?.items) ? req.body.items : [] });
+  }
+});
 
 app.get("/api/media/recently-added", async (_req, res) => {
   try {
@@ -5169,7 +5186,30 @@ app.get("/api/requests", async (req, res) => {
   if (modified) {
     saveDB(db);
   }
-  res.json({ requests: db.requests });
+
+  const reqLang = getRequestLang();
+  const requestsOut = await Promise.all(
+    db.requests.map(async (r: MediaRequest) => {
+      const cleanId = String((r as any).tmdbId || r.mediaId || "").replace(/^(movie_|tv_|jellyfin_|radarr_|sonarr_)/, "");
+      if (!/^\d+$/.test(cleanId)) return r;
+      try {
+        const mediaType = r.type === "tv" ? "tv" : "movie";
+        const data = await fetchFromTMDB(`/${mediaType}/${cleanId}`, "&language=fr-FR", db.settings);
+        if (!data) return r;
+        return {
+          ...r,
+          title: data.title || data.name || r.title,
+          posterUrl: data.poster_path
+            ? `https://image.tmdb.org/t/p/w500${data.poster_path}`
+            : r.posterUrl,
+        };
+      } catch {
+        return r;
+      }
+    })
+  );
+
+  res.json({ requests: reqLang ? requestsOut : db.requests });
 });
 
 // Force immediate availability sync across Jellyfin SQLite + Radarr + Sonarr

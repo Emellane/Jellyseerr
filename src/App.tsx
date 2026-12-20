@@ -395,9 +395,10 @@ export default function App() {
     }
   };
 
-  const fetchRequests = async () => {
+  const fetchRequests = async (langOverride?: string) => {
     try {
-      const res = await fetch('/api/requests?t=' + Date.now(), { cache: 'no-store' });
+      const activeLang = langOverride || lang;
+      const res = await fetch(`/api/requests?lang=${activeLang}&t=${Date.now()}`, { cache: 'no-store' });
       if (!res.ok) return;
       const data = await res.json();
       if (data.requests) setRequests(data.requests);
@@ -754,6 +755,12 @@ export default function App() {
       fetchRootFolders();
     }
   }, [isRequestModalOpen]);
+
+  // Refresh requests whenever UI language switches (FR <-> EN) so titles & posters localize immediately
+  useEffect(() => {
+    if (!sessionChecked || !currentUser) return;
+    fetchRequests(lang);
+  }, [lang, sessionChecked, currentUser?.id]);
 
   // Smart polling: pauses when logged out or tab is hidden and only polls endpoints relevant to the active view
   useEffect(() => {
