@@ -121,6 +121,9 @@ export function WebVideoPlayer({
   // Stream settings
   const [selectedAudioIndex, setSelectedAudioIndex] = useState<number | null>(null);
   const [selectedSubtitleIndex, setSelectedSubtitleIndex] = useState<number | null>(null);
+  const [subtitleBlobUrl, setSubtitleBlobUrl] = useState<string | null>(null);
+  const [loadingSubtitle, setLoadingSubtitle] = useState(false);
+  const userPausedRef = useRef(false);
   const [selectedBitrate, setSelectedBitrate] = useState<number>(0);
   const [useDirectPlay, setUseDirectPlay] = useState<boolean>(false);
   const [hevcFallback, setHevcFallback] = useState<boolean>(false);
@@ -344,6 +347,7 @@ export function WebVideoPlayer({
         startFragPrefetch: true,
         maxBufferLength: 30,
         maxMaxBufferLength: 60,
+        backBufferLength: 30,
         maxBufferHole: 1.5,
         nudgeOffset: 0.2,
         nudgeMaxRetry: 10,
@@ -378,7 +382,7 @@ export function WebVideoPlayer({
         }
         if (video.readyState >= 2) {
           setIsBuffering(false);
-          if (video.paused && !video.ended) {
+          if (!userPausedRef.current && video.paused && !video.ended) {
             video.play().catch(() => {});
           }
         }
@@ -485,9 +489,12 @@ export function WebVideoPlayer({
   const togglePlay = useCallback(() => {
     const video = videoRef.current;
     if (!video) return;
+    setOpenMenu(null);
     if (video.paused) {
+      userPausedRef.current = false;
       video.play().catch(() => {});
     } else {
+      userPausedRef.current = true;
       video.pause();
     }
   }, []);
@@ -545,6 +552,55 @@ export function WebVideoPlayer({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isOpen, onClose, togglePlay, seekBy, toggleMute, toggleFullscreen, activeSkipSegment, handleSkipSegment]);
 
+  // Close any open menu & reset pause state when switching episodes or closing player
+  useEffect(() => {
+    setOpenMenu(null);
+    userPausedRef.current = false;
+  }, [isOpen, targetSeason, targetEpisode]);
+
+  const activeSubtitleTrack =
+    selectedSubtitleIndex !== null
+      ? playback?.subtitleTracks.find((s) => s.index === selectedSubtitleIndex) || null
+      : null;
+
+  // Fetch selected subtitle via AbortController + Blob URL so closing player or switching track cancels extraction cleanly
+  useEffect(() => {
+    if (!isOpen || !activeSubtitleTrack?.vttUrl) {
+      setSubtitleBlobUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return null;
+      });
+      setLoadingSubtitle(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    let createdUrl: string | null = null;
+    setLoadingSubtitle(true);
+
+    fetch(activeSubtitleTrack.vttUrl, { signal: controller.signal })
+      .then((res) => (res.ok ? res.text() : null))
+      .then((vttText) => {
+        if (controller.signal.aborted || !vttText) return;
+        createdUrl = URL.createObjectURL(new Blob([vttText], { type: 'text/vtt' }));
+        setSubtitleBlobUrl((prev) => {
+          if (prev) URL.revokeObjectURL(prev);
+          return createdUrl;
+        });
+      })
+      .catch(() => {
+        // aborted or failed
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoadingSubtitle(false);
+      });
+
+    return () => {
+      controller.abort();
+      if (createdUrl) URL.revokeObjectURL(createdUrl);
+    };
+  }, [isOpen, activeSubtitleTrack?.vttUrl]);
+
   if (!isOpen) return null;
 
   const formatTime = (sec: number) => {
@@ -578,11 +634,6 @@ export function WebVideoPlayer({
   const effectiveDuration = duration || videoRef.current?.duration || 0;
   const progressPercent = effectiveDuration > 0 ? Math.min(100, (currentTime / effectiveDuration) * 100) : 0;
   const bufferedPercent = effectiveDuration > 0 ? Math.min(100, (buffered / effectiveDuration) * 100) : 0;
-
-  const activeSubtitleTrack =
-    selectedSubtitleIndex !== null
-      ? playback?.subtitleTracks.find((s) => s.index === selectedSubtitleIndex) || null
-      : null;
 
   return createPortal(
     <div
@@ -633,13 +684,13 @@ export function WebVideoPlayer({
         crossOrigin="anonymous"
         className="w-full h-full object-contain bg-black cursor-pointer"
       >
-        {/* Only mount <track> when a subtitle is actively selected so Jellyfin doesn't waste 40s extracting MKV subtitles on start */}
-        {activeSubtitleTrack && (
+        {/* Only mount <track> once abortable Blob VTT is loaded so closing player cancels slow MKV extraction cleanly */}
+        {activeSubtitleTrack && subtitleBlobUrl && (
           <track
-            key={activeSubtitleTrack.index}
+            key={`${activeSubtitleTrack.index}-${subtitleBlobUrl}`}
             id={`sub-${activeSubtitleTrack.index}`}
             kind="subtitles"
-            src={activeSubtitleTrack.vttUrl}
+            src={subtitleBlobUrl}
             srcLang={activeSubtitleTrack.language.toLowerCase()}
             label={activeSubtitleTrack.title}
             default
@@ -993,7 +1044,7 @@ export function WebVideoPlayer({
                   }`}
                   title="Sous-titres"
                 >
-                  <Subtitles size={14} />
+                  {loadingSubtitle ? <Loader2 size={14} className="animate-spin" /> : <Subtitles size={14} />}
                   <span className="hidden sm:inline">Sous-titres</span>
                 </button>
 

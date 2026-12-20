@@ -2456,16 +2456,36 @@ app.get("/api/jellyfin/playback", async (req, res) => {
       }));
 
     const textSubCodecs = new Set(["srt", "subrip", "ass", "ssa", "vtt", "webvtt", "mov_text", "smi", "ttml"]);
-    const subtitleTracks = streams
+    const rawSubTracks = streams
       .filter((s) => s.Type === "Subtitle" && textSubCodecs.has(String(s.Codec || "").toLowerCase()))
-      .map((s) => ({
-        index: s.Index,
-        language: (s.Language || "und").toUpperCase(),
-        title: s.DisplayTitle || s.Title || `${(s.Language || "Sous-titres").toUpperCase()}`,
-        codec: s.Codec || "",
-        isDefault: Boolean(s.IsDefault),
-        vttUrl: `/api/jellyfin/subtitle/${targetItemId}/${encodeURIComponent(mediaSourceId)}/${s.Index}.vtt`,
-      }));
+      .map((s) => {
+        let label = s.DisplayTitle || s.Title || `${(s.Language || "Sous-titres").toUpperCase()}`;
+        if (s.IsForced && !/forc/i.test(label)) label += " (Forcés)";
+        if (s.IsHearingImpaired && !/(sdh|malentendant|cc)/i.test(label)) label += " (SDH)";
+        return {
+          index: s.Index,
+          language: (s.Language || "und").toUpperCase(),
+          title: label,
+          codec: s.Codec || "",
+          isDefault: Boolean(s.IsDefault),
+          isForced: Boolean(s.IsForced),
+          vttUrl: `/api/jellyfin/subtitle/${targetItemId}/${encodeURIComponent(mediaSourceId)}/${s.Index}.vtt`,
+        };
+      });
+    // Differentiate any remaining identical subtitle labels (e.g. multiple "French - SUBRIP" tracks)
+    const labelCounts = new Map<string, number>();
+    for (const st of rawSubTracks) {
+      labelCounts.set(st.title, (labelCounts.get(st.title) || 0) + 1);
+    }
+    const labelSeen = new Map<string, number>();
+    const subtitleTracks = rawSubTracks.map((st) => {
+      if ((labelCounts.get(st.title) || 0) > 1) {
+        const n = (labelSeen.get(st.title) || 0) + 1;
+        labelSeen.set(st.title, n);
+        return { ...st, title: `${st.title} #${n}` };
+      }
+      return st;
+    });
 
     // Prefer French audio track if available, else default, else first
     const defaultAudio =
@@ -2738,11 +2758,25 @@ app.get("/api/jellyfin/stream/:itemId", async (req, res) => {
   }
 });
 
-// Proxy Jellyfin WebVTT subtitle track
+// In-memory LRU cache for extracted Jellyfin WebVTT subtitles (avoids re-running slow 25s MKV ffmpeg extraction)
+const subtitleVttCache = new Map<string, { vtt: string; expiresAt: number }>();
+const SUBTITLE_CACHE_MAX = 60;
+const SUBTITLE_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+
+// Proxy Jellyfin WebVTT subtitle track with caching and clean disconnect abort
 app.get("/api/jellyfin/subtitle/:itemId/:mediaSourceId/:streamIndex.vtt", async (req, res) => {
   const { itemId, mediaSourceId, streamIndex } = req.params;
   if (!/^[a-zA-Z0-9_-]+$/.test(itemId) || !/^\d+$/.test(streamIndex)) {
     return res.status(400).send("Invalid subtitle request");
+  }
+
+  const cacheKey = `${itemId}:${mediaSourceId}:${streamIndex}`;
+  const cached = subtitleVttCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    res.setHeader("Content-Type", "text/vtt; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=86400");
+    res.setHeader("X-Subtitle-Cache", "HIT");
+    return res.send(cached.vtt);
   }
 
   const db = getDB();
@@ -2750,17 +2784,32 @@ app.get("/api/jellyfin/subtitle/:itemId/:mediaSourceId/:streamIndex.vtt", async 
   const apiKey = (db.settings?.jellyfinApiKey || "").trim();
   if (!baseUrl || !apiKey) return res.status(404).send("Jellyfin not configured");
 
+  const abortController = new AbortController();
+  req.on("close", () => {
+    if (!res.writableEnded) {
+      abortController.abort();
+    }
+  });
+
   try {
     const upstream = await fetch(
       `${baseUrl}/Videos/${itemId}/${encodeURIComponent(mediaSourceId)}/Subtitles/${streamIndex}/0/Stream.vtt?api_key=${encodeURIComponent(apiKey)}`,
-      { headers: buildJellyfinHeaders(apiKey) }
+      { headers: buildJellyfinHeaders(apiKey), signal: abortController.signal }
     );
     if (!upstream.ok) return res.status(upstream.status).send("Subtitle not found");
     const vttText = await upstream.text();
+    if (subtitleVttCache.size >= SUBTITLE_CACHE_MAX) {
+      const oldestKey = subtitleVttCache.keys().next().value;
+      if (oldestKey) subtitleVttCache.delete(oldestKey);
+    }
+    subtitleVttCache.set(cacheKey, { vtt: vttText, expiresAt: Date.now() + SUBTITLE_CACHE_TTL_MS });
+    if (res.writableEnded || abortController.signal.aborted) return;
     res.setHeader("Content-Type", "text/vtt; charset=utf-8");
-    res.setHeader("Cache-Control", "public, max-age=3600");
+    res.setHeader("Cache-Control", "public, max-age=86400");
+    res.setHeader("X-Subtitle-Cache", "MISS");
     return res.send(vttText);
-  } catch {
+  } catch (err: any) {
+    if (err?.name === "AbortError" || res.writableEnded) return;
     return res.status(502).send("Failed to fetch subtitle");
   }
 });
