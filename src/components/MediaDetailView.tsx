@@ -1439,11 +1439,12 @@ export default function MediaDetailView({
                                   const tempBadge = getTemporalBadge(ep.airDate);
                                   const epCode = `E${String(ep.episodeNumber).padStart(2, '0')}`;
                                   const isFutureEp = ep.airDate ? new Date(ep.airDate).getTime() > Date.now() : false;
+                                  const hasEpisodeFile = typeof ep.hasFile === 'boolean' ? ep.hasFile : ep.available === true;
                                   const canPlayEpisode =
                                     (media.status === 'available' || media.status === 'partially_available') &&
                                     settings.jellyfinEnabled &&
                                     !isFutureEp &&
-                                    ep.available !== false;
+                                    hasEpisodeFile;
 
                                   return (
                                     <div
@@ -1461,7 +1462,7 @@ export default function MediaDetailView({
                                             </span>
 
                                             <div className="flex items-center gap-1.5 shrink-0">
-                                              {canPlayEpisode && (
+                                              {canPlayEpisode ? (
                                                 <button
                                                   type="button"
                                                   onClick={(e) => {
@@ -1478,7 +1479,11 @@ export default function MediaDetailView({
                                                   <Play size={10} fill="currentColor" />
                                                   <span>Lire</span>
                                                 </button>
-                                              )}
+                                              ) : !isFutureEp && (media.status === 'available' || media.status === 'partially_available') ? (
+                                                <span className="px-2 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-500 text-[10px] font-mono uppercase">
+                                                  Manquant
+                                                </span>
+                                              ) : null}
 
                                               {isAdmin && (
                                                 <button
