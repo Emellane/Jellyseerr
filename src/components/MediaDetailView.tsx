@@ -706,7 +706,7 @@ export default function MediaDetailView({
                       />
 
                       <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded text-[9px] uppercase font-mono font-bold bg-black/80 backdrop-blur-md text-zinc-100 border border-white/10">
-                        {simItem.type === 'movie' ? 'Film' : 'Série'}
+                        {simItem.type === 'movie' ? t('common.movieUpper') : t('common.seriesUpper')}
                       </span>
 
                       {itemStatusInfo.status === 'available' || itemStatusInfo.status === 'partially_available' ? (

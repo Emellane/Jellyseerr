@@ -40,7 +40,7 @@ export const CollectionView: React.FC<CollectionViewProps> = ({
   currentUser,
   triggerNotification,
 }) => {
-  const { lang } = useI18n();
+  const { t, lang } = useI18n();
   const [collection, setCollection] = useState<CollectionItem | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
@@ -449,7 +449,7 @@ export const CollectionView: React.FC<CollectionViewProps> = ({
                     />
 
                     <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-black/80 backdrop-blur-md text-zinc-100 border border-white/10 uppercase">
-                      {item.type === 'tv' ? 'Série' : 'Film'}
+                      {item.type === 'tv' ? t('common.seriesUpper') : t('common.movieUpper')}
                     </span>
 
                     {isAvailable ? (

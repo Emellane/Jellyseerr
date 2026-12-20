@@ -34,7 +34,7 @@ export const PersonDetails: React.FC<PersonDetailsProps> = ({
   onBack,
   onSelectMedia
 }) => {
-  const { lang } = useI18n();
+  const { t, lang } = useI18n();
   const [person, setPerson] = useState<PersonDetailsType | null>(null);
   const [appearances, setAppearances] = useState<PersonAppearanceMedia[]>([]);
   const [loading, setLoading] = useState(true);
@@ -400,7 +400,7 @@ export const PersonDetails: React.FC<PersonDetailsProps> = ({
                   {/* Top-left TYPE BADGE */}
                   <div className="absolute top-2 left-2 z-20">
                     <span className="text-[9px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded shadow-md backdrop-blur-md bg-black/80 text-zinc-100 border border-zinc-700">
-                      {item.type === 'movie' ? 'FILM' : 'SÉRIE'}
+                      {item.type === 'movie' ? t('common.movieUpper') : t('common.seriesUpper')}
                     </span>
                   </div>
 
