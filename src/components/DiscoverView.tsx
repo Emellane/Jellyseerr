@@ -633,15 +633,6 @@ export default function DiscoverView({
           </div>
         </div>
       </div>
-
-      <div className="mt-2 space-y-0.5 px-0.5">
-        <h3 className="text-xs font-bold text-gray-100 group-hover:text-white transition-colors line-clamp-1">
-          {item.title}
-        </h3>
-        <p className="text-[11px] text-gray-400 font-sans line-clamp-1">
-          {item.releaseDate ? item.releaseDate.substring(0, 4) : ''}
-        </p>
-      </div>
     </div>
   );
 
@@ -970,14 +961,12 @@ export default function DiscoverView({
                     </span>
                   </div>
                   {renderCardStatusIndicator(req.status)}
-                </div>
-                <div className="mt-2 space-y-0.5 px-0.5">
-                  <h3 className="text-xs font-bold text-zinc-100 group-hover:text-white transition-colors line-clamp-1">
-                    {req.title}
-                  </h3>
-                  <p className="text-[11px] text-zinc-400 font-sans line-clamp-1">
-                    {req.releaseDate ? req.releaseDate.substring(0, 4) : ''}
-                  </p>
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/20 to-transparent opacity-0 group-hover:opacity-100 transition-opacity p-3 flex flex-col justify-end z-10">
+                    <p className="text-white font-bold text-xs line-clamp-2">{req.title}</p>
+                    {req.releaseDate && (
+                      <span className="text-[10px] text-gray-300 mt-1 font-mono">{req.releaseDate.substring(0, 4)}</span>
+                    )}
+                  </div>
                 </div>
               </div>
             ))}

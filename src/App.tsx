@@ -2032,16 +2032,6 @@ export default function App() {
                         </div>
                       </div>
                     </div>
-
-                    {/* Clean Title & Year matching Discover / Search cards */}
-                    <div className="mt-2 space-y-0.5 px-0.5">
-                      <h3 className="text-xs font-bold text-gray-100 group-hover:text-white transition-colors line-clamp-1">
-                        {item.title}
-                      </h3>
-                      <p className="text-[11px] text-gray-400 font-sans line-clamp-1">
-                        {item.releaseDate ? item.releaseDate.split('-')[0] : ''}
-                      </p>
-                    </div>
                   </motion.div>
                 ))}
             </div>

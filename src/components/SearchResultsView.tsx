@@ -281,16 +281,6 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
                     </div>
                   </div>
                 </div>
-
-                {/* Clean Title & Year beneath poster */}
-                <div className="mt-2 space-y-0.5 px-0.5">
-                  <h4 className="text-xs font-bold text-gray-100 group-hover:text-white transition-colors line-clamp-1">
-                    {item.title}
-                  </h4>
-                  <p className="text-[11px] text-gray-400 font-sans line-clamp-1">
-                    {item.releaseDate ? item.releaseDate.substring(0, 4) : ''}
-                  </p>
-                </div>
               </div>
             );
           })}

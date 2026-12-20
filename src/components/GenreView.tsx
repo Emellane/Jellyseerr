@@ -48,7 +48,7 @@ export const GenreView: React.FC<GenreViewProps> = ({
   onSelectMedia,
   requests = []
 }) => {
-  const { lang } = useI18n();
+  const { t, lang } = useI18n();
   const [mediaType, setMediaType] = useState<'movie' | 'tv' | 'all'>(initialMediaType);
   const [items, setItems] = useState<MediaItem[]>([]);
   const [page, setPage] = useState(1);
@@ -384,7 +384,7 @@ export const GenreView: React.FC<GenreViewProps> = ({
                             : 'bg-zinc-800 text-white border border-zinc-700'
                         }`}
                       >
-                        {item.type === 'movie' ? 'FILM' : 'SÉRIE'}
+                        {item.type === 'movie' ? t('common.movieUpper') : t('common.seriesUpper')}
                       </span>
                     </div>
 
@@ -406,18 +406,6 @@ export const GenreView: React.FC<GenreViewProps> = ({
                         )}
                       </div>
                     </div>
-                  </div>
-
-                  {/* Title & Year below card */}
-                  <div className="mt-2 space-y-0.5 px-0.5 text-left">
-                    <h3 className="text-xs font-bold text-gray-100 group-hover:text-white transition-colors line-clamp-1">
-                      {item.title}
-                    </h3>
-                    {year && (
-                      <p className="text-[11px] text-gray-400 font-mono">
-                        {year}
-                      </p>
-                    )}
                   </div>
                 </div>
               );
