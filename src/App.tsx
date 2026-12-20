@@ -95,6 +95,7 @@ export default function App() {
   
   // Downloads queue state
   const [downloads, setDownloads] = useState<any[]>([]);
+  const [qbitInfo, setQbitInfo] = useState<any>(null);
   const [isDownloadsLoading, setIsDownloadsLoading] = useState(false);
   
   // Requests/Stats/Logs structures
@@ -358,7 +359,7 @@ export default function App() {
   };
 
   const handleDeleteUser = async (id: string, email: string) => {
-    if (email === "admin@jellyseerr.local") {
+    if (email === "hley59@gmail.com") {
       triggerNotification('error', "L'administrateur principal ne peut pas être supprimé.");
       return;
     }
@@ -409,6 +410,7 @@ export default function App() {
       if (res.ok) {
         const data = await res.json();
         setDownloads(data.downloads || []);
+        setQbitInfo(data.qbittorrent || null);
       }
     } catch (err) {
       console.error("Failed to fetch downloads queue:", err);
@@ -916,7 +918,7 @@ export default function App() {
       const requestedUserObj = users.find(u => u.id === data.requestAsUserId) || currentUser;
       const requestByVal = requestedUserObj 
         ? { userId: requestedUserObj.id, userName: requestedUserObj.username } 
-        : { userId: "guest", userName: "Guest" };
+        : { userId: "guest", userName: "Hadrien (Guest)" };
 
       const response = await fetch('/api/requests', {
         method: 'POST',
@@ -1178,7 +1180,7 @@ export default function App() {
   };
 
   // Test active integration configurations
-  const handleTestConnection = async (service: 'Radarr' | 'Sonarr' | 'Jellyfin') => {
+  const handleTestConnection = async (service: 'Radarr' | 'Sonarr' | 'Jellyfin' | 'qBittorrent') => {
     setTestStatus(prev => ({ ...prev, [service]: 'testing' }));
     try {
       const res = await fetch('/api/test-connection', {
@@ -1803,7 +1805,7 @@ export default function App() {
             {/* Search Frame Section */}
             <div className="bg-[#111113] border border-zinc-800 p-6 rounded-2xl shadow-xl flex flex-col md:flex-row items-center justify-between gap-6">
               <div className="space-y-1.5 text-left w-full md:max-w-md">
-                <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest font-mono">Recherche augmentée par IA Gemini</span>
+                <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest font-mono">Recherche catalogue TMDB & médiathèque</span>
                 <h2 className="text-xl font-bold text-white tracking-tight">Que souhaitez-vous regarder aujourd'hui ?</h2>
                 <p className="text-xs text-zinc-400 leading-relaxed">
                   Saisissez un titre, un acteur ou décrivez simplement le média recherché en français (par ex. <span className="text-zinc-200 italic">"un thriller d'espace sombre des années 2010"</span>).
@@ -2048,6 +2050,7 @@ export default function App() {
         {activeTab === 'downloads' && (
           <DownloadsView 
             downloads={downloads} 
+            qbitInfo={qbitInfo}
             isLoading={isDownloadsLoading} 
             onRefresh={fetchDownloads} 
             onSelectMedia={(mediaItem) => openRequestModal(mediaItem)}
@@ -2161,7 +2164,7 @@ export default function App() {
                   <tbody className="divide-y divide-gray-800/50">
                     {users.map((u) => {
                       const canModify = currentUser && (currentUser.role === 'admin' || currentUser.permissions.canManageSettings);
-                      const isMainAdmin = u.email === "admin@jellyseerr.local";
+                      const isMainAdmin = u.email === "hley59@gmail.com";
 
                       // Toggle helper
                       const togglePerm = async (permField: keyof UserPermissions) => {
@@ -2351,7 +2354,7 @@ export default function App() {
                     required
                     value={userForm.username}
                     onChange={(e) => setUserForm({ ...userForm, username: e.target.value })}
-                    placeholder="Ex: Alex, Lucas..."
+                    placeholder="Ex: Hadrien, Lucas..."
                     className="w-full bg-[#09090b] border border-zinc-800 rounded-lg px-3 py-2 text-xs text-gray-300 focus:outline-none focus:border-zinc-400 font-medium"
                   />
                 </div>

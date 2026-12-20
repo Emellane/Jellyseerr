@@ -8,8 +8,12 @@ import {
   AlertTriangle,
   CheckCircle2,
   Pause,
+  Play,
+  Trash2,
   AlertCircle,
   ArrowDown,
+  ArrowUp,
+  Users,
   Search,
   Film,
   Tv,
@@ -47,10 +51,34 @@ export interface DownloadItem {
   quality: string;
   sizeFormatted: string;
   sizeleftFormatted: string;
+  hash?: string;
+  dlspeed?: number;
+  upspeed?: number;
+  dlspeedFormatted?: string;
+  upspeedFormatted?: string;
+  seeds?: number;
+  totalSeeds?: number;
+  peers?: number;
+  totalPeers?: number;
+  ratio?: number;
+  qbitState?: string;
+  qbitPaused?: boolean;
+  source?: string;
+}
+
+export interface QBitGlobalInfo {
+  enabled: boolean;
+  connected: boolean;
+  globalDlSpeed: number;
+  globalUpSpeed: number;
+  globalDlSpeedFormatted: string;
+  globalUpSpeedFormatted: string;
+  totalTorrents: number;
 }
 
 interface DownloadsViewProps {
   downloads: DownloadItem[];
+  qbitInfo?: QBitGlobalInfo | null;
   isLoading: boolean;
   onRefresh: () => void;
   onSelectMedia?: (media: MediaItem) => void;
@@ -60,6 +88,7 @@ interface DownloadsViewProps {
 
 export const DownloadsView: React.FC<DownloadsViewProps> = ({
   downloads,
+  qbitInfo,
   isLoading,
   onRefresh,
   onSelectMedia,
@@ -70,6 +99,23 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
   const [statusFilter, setStatusFilter] = useState<'all' | 'downloading' | 'blocked_queued' | 'completed_importing' | 'error'>('all');
   const [typeFilter, setTypeFilter] = useState<'all' | 'movie' | 'tv'>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [busyHash, setBusyHash] = useState<string | null>(null);
+
+  const handleQbitAction = async (hash: string, action: 'pause' | 'resume' | 'delete', deleteFiles = false) => {
+    setBusyHash(hash);
+    try {
+      const res = await fetch(`/api/downloads/qbit/${action}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ hash, deleteFiles }),
+      });
+      if (res.ok) {
+        onRefresh();
+      }
+    } finally {
+      setBusyHash(null);
+    }
+  };
 
   const toggleInteractiveSearch = (id: string) => {
     setExpandedSearchIds(prev => ({
@@ -183,13 +229,26 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
       <div className="bg-[#111113] border border-zinc-800 rounded-2xl p-5 space-y-5 shadow-xl">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div className="space-y-1">
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2.5 flex-wrap">
               <h2 className="text-lg sm:text-xl font-extrabold text-white tracking-tight">
                 Téléchargements
               </h2>
               <span className="text-[10px] font-mono uppercase tracking-widest px-2 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-zinc-400">
                 Radarr & Sonarr
               </span>
+              {qbitInfo?.connected && (
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 flex items-center gap-2">
+                  <span>qBittorrent</span>
+                  <span className="flex items-center gap-0.5 text-white">
+                    <ArrowDown size={10} className="text-emerald-400" />
+                    {qbitInfo.globalDlSpeedFormatted}
+                  </span>
+                  <span className="flex items-center gap-0.5 text-zinc-300">
+                    <ArrowUp size={10} className="text-zinc-400" />
+                    {qbitInfo.globalUpSpeedFormatted}
+                  </span>
+                </span>
+              )}
             </div>
             <p className="text-xs text-zinc-400">
               Suivi en temps réel de la file d'attente de vos clients de téléchargement et recherche interactive de releases.
@@ -453,20 +512,54 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                         <span className="px-2 py-1 rounded-md bg-[#09090b] border border-zinc-800 text-white font-mono text-xs font-bold min-w-[46px] text-center">
                           {item.progress}%
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => toggleInteractiveSearch(item.id)}
-                          className={`px-2.5 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1 transition-all cursor-pointer border ${
-                            isSearchOpen
-                              ? 'bg-white text-zinc-950 border-white'
-                              : 'bg-[#09090b] hover:bg-zinc-900 text-zinc-200 border-zinc-800'
-                          }`}
-                          title="Rechercher et forcer une autre release"
-                        >
-                          <Search size={11} />
-                          <span className="hidden sm:inline">Releases</span>
-                          {isSearchOpen ? <ChevronUp size={11} /> : <ChevronDown size={11} />}
-                        </button>
+                        {qbitInfo?.connected && item.hash && (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              disabled={busyHash === item.hash}
+                              onClick={() => handleQbitAction(item.hash!, item.qbitPaused ? 'resume' : 'pause')}
+                              className="p-1.5 rounded-md bg-[#09090b] hover:bg-zinc-900 border border-zinc-800 hover:border-zinc-600 text-zinc-300 hover:text-white transition-colors cursor-pointer disabled:opacity-40"
+                              title={item.qbitPaused ? 'Reprendre le torrent' : 'Mettre en pause'}
+                            >
+                              {busyHash === item.hash ? (
+                                <Loader2 size={12} className="animate-spin" />
+                              ) : item.qbitPaused ? (
+                                <Play size={12} />
+                              ) : (
+                                <Pause size={12} />
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busyHash === item.hash}
+                              onClick={() => {
+                                if (window.confirm(`Supprimer le torrent « ${item.title} » de qBittorrent (avec les fichiers) ?`)) {
+                                  handleQbitAction(item.hash!, 'delete', true);
+                                }
+                              }}
+                              className="p-1.5 rounded-md bg-[#09090b] hover:bg-rose-500/15 border border-zinc-800 hover:border-rose-500/40 text-zinc-400 hover:text-rose-400 transition-colors cursor-pointer disabled:opacity-40"
+                              title="Supprimer le torrent de qBittorrent"
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          </div>
+                        )}
+                        {item.source !== 'qbit' && (
+                          <button
+                            type="button"
+                            onClick={() => toggleInteractiveSearch(item.id)}
+                            className={`px-2.5 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1 transition-all cursor-pointer border ${
+                              isSearchOpen
+                                ? 'bg-white text-zinc-950 border-white'
+                                : 'bg-[#09090b] hover:bg-zinc-900 text-zinc-200 border-zinc-800'
+                            }`}
+                            title="Rechercher et forcer une autre release"
+                          >
+                            <Search size={11} />
+                            <span className="hidden sm:inline">Releases</span>
+                            {isSearchOpen ? <ChevronUp size={11} /> : <ChevronDown size={11} />}
+                          </button>
+                        )}
                       </div>
                     </div>
 
@@ -484,6 +577,29 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                           <span>
                             Restant : <strong className="text-zinc-200">{item.sizeleftFormatted}</strong> / {item.sizeFormatted}
                           </span>
+                          {item.dlspeedFormatted && (
+                            <span className="flex items-center gap-1 text-zinc-200">
+                              <ArrowDown size={11} className="text-emerald-400" />
+                              <strong>{item.dlspeedFormatted}</strong>
+                            </span>
+                          )}
+                          {typeof item.upspeed === 'number' && item.upspeed > 0 && item.upspeedFormatted && (
+                            <span className="flex items-center gap-1 text-zinc-400">
+                              <ArrowUp size={11} className="text-zinc-500" />
+                              <span>{item.upspeedFormatted}</span>
+                            </span>
+                          )}
+                          {typeof item.seeds === 'number' && (
+                            <span className="flex items-center gap-1 text-zinc-400" title="Sources (Seeds) / Pairs (Peers)">
+                              <Users size={11} className="text-zinc-500" />
+                              <span>
+                                {item.seeds}({item.totalSeeds ?? 0}) / {item.peers ?? 0}({item.totalPeers ?? 0})
+                              </span>
+                            </span>
+                          )}
+                          {typeof item.ratio === 'number' && item.ratio > 0 && (
+                            <span className="text-zinc-500">Ratio {item.ratio.toFixed(2)}</span>
+                          )}
                           {item.errorMessage && (
                             <span className="text-amber-400/90 flex items-center gap-1 truncate max-w-md" title={item.errorMessage}>
                               <AlertTriangle size={11} className="shrink-0" />

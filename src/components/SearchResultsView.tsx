@@ -172,7 +172,7 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
         <div className="space-y-4">
           <div className="flex items-center gap-2 text-xs text-zinc-200 font-mono">
             <Sparkles size={14} className="animate-pulse text-zinc-300" />
-            <span>Recherche intelligente avec Gemini et indexation TMDB en cours...</span>
+            <span>Recherche dans le catalogue TMDB en cours...</span>
           </div>
           <PosterGridSkeleton count={12} />
         </div>

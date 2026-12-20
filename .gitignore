@@ -7,6 +7,6 @@ coverage/
 .env*
 !.env.example
 data/
-*.sqlite
-*.sqlite*
 *.db
+*.sqlite
+*.sqlite3

@@ -19,6 +19,7 @@ import {
   Film,
   Tv,
   FolderOpen,
+  Download,
 } from 'lucide-react';
 import { AppSettings } from '../types';
 import { DiskSpaceStatsCard } from './DiskSpaceStatsCard';
@@ -47,7 +48,7 @@ interface SettingsViewProps {
   setSettings: React.Dispatch<React.SetStateAction<AppSettings>>;
   handleSaveSettings: (e: React.FormEvent) => void;
   testStatus: Record<string, 'idle' | 'testing' | 'success' | 'error'>;
-  handleTestConnection: (service: 'Radarr' | 'Sonarr' | 'Jellyfin') => void;
+  handleTestConnection: (service: 'Radarr' | 'Sonarr' | 'Jellyfin' | 'qBittorrent') => void;
   jellyfinLibraries: JellyfinLibraryItem[];
   isSyncingLibs: boolean;
   handleSyncLibraries: () => void;
@@ -102,6 +103,7 @@ export function SettingsView({
     if (settings.radarrEnabled) handleTestConnection('Radarr');
     if (settings.sonarrEnabled) handleTestConnection('Sonarr');
     if (settings.jellyfinEnabled) handleTestConnection('Jellyfin');
+    if (settings.qbittorrentEnabled) handleTestConnection('qBittorrent');
   };
 
   const toggleKeyVisibility = (field: string) => {
@@ -125,7 +127,7 @@ export function SettingsView({
 
   const isScanning = scanState.status === 'Running' || isStartingScan;
 
-  const renderTestBadge = (service: 'Radarr' | 'Sonarr' | 'Jellyfin') => {
+  const renderTestBadge = (service: 'Radarr' | 'Sonarr' | 'Jellyfin' | 'qBittorrent') => {
     const st = testStatus[service];
     if (st === 'success') {
       return (
@@ -553,6 +555,93 @@ export function SettingsView({
               >
                 {testStatus.Jellyfin === 'testing' ? <Loader2 className="animate-spin" size={13} /> : <Wifi size={13} />}
                 <span>{testStatus.Jellyfin === 'testing' ? 'Test en cours...' : 'Tester la connexion'}</span>
+              </button>
+            </div>
+          </div>
+
+          {/* qBittorrent WebUI Client Setup */}
+          <div className="bg-[#111113] border border-zinc-800 rounded-2xl p-5 space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-zinc-800/80">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-[#09090b] border border-zinc-800 flex items-center justify-center text-zinc-300">
+                  <Download size={15} />
+                </div>
+                <div>
+                  <h3 className="text-xs font-bold text-white uppercase tracking-wider font-mono flex items-center gap-2">
+                    qBittorrent {renderTestBadge('qBittorrent')}
+                  </h3>
+                  <p className="text-[10px] text-zinc-500">Suivi temps réel (vitesses, sources, pause/reprise, détection stagnant)</p>
+                </div>
+              </div>
+              <label className="relative inline-flex items-center cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(settings.qbittorrentEnabled)}
+                  onChange={(e) => setSettings({ ...settings, qbittorrentEnabled: e.target.checked })}
+                  className="sr-only peer"
+                />
+                <div className="w-8 h-4 bg-zinc-800 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-zinc-400 after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:bg-emerald-500 peer-checked:after:bg-white" />
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div className="space-y-1">
+                <label className="text-[10px] uppercase font-bold text-zinc-500 font-mono">URL WebUI</label>
+                <input
+                  type="text"
+                  value={settings.qbittorrentUrl || ''}
+                  onChange={(e) => setSettings({ ...settings, qbittorrentUrl: e.target.value })}
+                  disabled={!settings.qbittorrentEnabled}
+                  placeholder="http://localhost:8080"
+                  className="w-full bg-[#09090b] border border-zinc-800 rounded-lg px-3 py-2 text-xs font-mono text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-zinc-500 disabled:opacity-40"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-[10px] uppercase font-bold text-zinc-500 font-mono">Nom d'utilisateur</label>
+                <input
+                  type="text"
+                  value={settings.qbittorrentUsername || ''}
+                  onChange={(e) => setSettings({ ...settings, qbittorrentUsername: e.target.value })}
+                  disabled={!settings.qbittorrentEnabled}
+                  placeholder="admin (optionnel si bypass local)"
+                  className="w-full bg-[#09090b] border border-zinc-800 rounded-lg px-3 py-2 text-xs font-mono text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-zinc-500 disabled:opacity-40"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-[10px] uppercase font-bold text-zinc-500 font-mono">Mot de passe</label>
+                <div className="relative">
+                  <input
+                    type={showKeys.qbit ? 'text' : 'password'}
+                    value={settings.qbittorrentPassword || ''}
+                    onChange={(e) => setSettings({ ...settings, qbittorrentPassword: e.target.value })}
+                    disabled={!settings.qbittorrentEnabled}
+                    placeholder="Mot de passe WebUI"
+                    className="w-full bg-[#09090b] border border-zinc-800 rounded-lg pl-3 pr-9 py-2 text-xs font-mono text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-zinc-500 disabled:opacity-40"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => toggleKeyVisibility('qbit')}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-200 cursor-pointer"
+                  >
+                    {showKeys.qbit ? <EyeOff size={13} /> : <Eye size={13} />}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+              <p className="text-[11px] text-zinc-500">
+                Activez l'interface Web dans qBittorrent (Outils → Options → Interface Web). Pensez à enregistrer avant de tester.
+              </p>
+              <button
+                type="button"
+                id="test-qbit-btn"
+                onClick={() => handleTestConnection('qBittorrent')}
+                disabled={!settings.qbittorrentEnabled || testStatus.qBittorrent === 'testing'}
+                className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#09090b] hover:bg-zinc-900 border border-zinc-800 hover:border-zinc-600 text-zinc-200 transition-colors cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-40"
+              >
+                {testStatus.qBittorrent === 'testing' ? <Loader2 className="animate-spin" size={13} /> : <Wifi size={13} />}
+                <span>{testStatus.qBittorrent === 'testing' ? 'Test en cours...' : 'Tester qBittorrent'}</span>
               </button>
             </div>
           </div>

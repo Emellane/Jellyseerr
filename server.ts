@@ -5,7 +5,6 @@ import fs from "fs";
 import { Readable } from "node:stream";
 import crypto from "node:crypto";
 import { createServer as createViteServer } from "vite";
-import { GoogleGenAI, Type } from "@google/genai";
 import { MediaItem, MediaRequest, AppSettings, ActivityLog, User } from "./src/types";
 import {
   createJellyfinClient,
@@ -18,6 +17,14 @@ import {
   RadarrClient,
   SonarrClient
 } from "./server/clients/index.js";
+import {
+  createQBittorrentClient,
+  formatQBitSpeed,
+  formatQBitEta,
+  mapQBitState,
+  QBitTorrent,
+  QBitTransferInfo
+} from "./server/qbittorrent";
 import {
   getSQLiteDB,
   dbGetMovies,
@@ -224,13 +231,13 @@ const defaultSettings: AppSettings = {
   jellyfinEnabled: process.env.JELLYFIN_ENABLED !== undefined ? process.env.JELLYFIN_ENABLED === "true" : false,
   autoApproveMovies: false,
   autoApproveTV: false,
-  tmdbApiKey: process.env.TMDB_API_KEY || "",
+  tmdbApiKey: process.env.TMDB_API_KEY || "a5064d3737359dd93eb556d29a4162df",
 };
 
 const defaultAdminUser: User = {
   id: "user_admin",
-  username: "Admin",
-  email: "admin@jellyseerr.local",
+  username: "Hadrien (Admin)",
+  email: "hley59@gmail.com",
   role: "admin",
   permissions: {
     canRequest: true,
@@ -281,9 +288,9 @@ function getDB() {
           if (!parsed.settings.jellyfinUrl && process.env.JELLYFIN_URL) { parsed.settings.jellyfinUrl = process.env.JELLYFIN_URL; modified = true; }
           if (!parsed.settings.jellyfinApiKey && process.env.JELLYFIN_API_KEY) { parsed.settings.jellyfinApiKey = process.env.JELLYFIN_API_KEY; modified = true; }
           if (parsed.settings.jellyfinEnabled === undefined && process.env.JELLYFIN_ENABLED !== undefined) { parsed.settings.jellyfinEnabled = process.env.JELLYFIN_ENABLED === "true"; modified = true; }
-          // Load TMDB key from .env if missing
-          if (!parsed.settings.tmdbApiKey && process.env.TMDB_API_KEY) {
-            parsed.settings.tmdbApiKey = process.env.TMDB_API_KEY;
+          // Update TMDB key if missing or using old keys
+          if (!parsed.settings.tmdbApiKey || parsed.settings.tmdbApiKey === "cbd692d9509df95b3577ad377a06487e") {
+            parsed.settings.tmdbApiKey = "a5064d3737359dd93eb556d29a4162df";
             modified = true;
           }
         }
@@ -342,25 +349,6 @@ getSQLiteDB().then(async (sqliteDB) => {
   await syncJellyfinLibraries(settings);
   startScanScheduler(() => getDB().settings);
 }).catch(err => console.error("SQLite init error:", err));
-
-// Setup Gemini Client if API key is present
-const apiKey = process.env.GEMINI_API_KEY;
-let ai: GoogleGenAI | null = null;
-if (apiKey && apiKey !== "MY_GEMINI_API_KEY" && apiKey.trim() !== "") {
-  try {
-    ai = new GoogleGenAI({
-      apiKey: apiKey,
-      httpOptions: {
-        headers: {
-          "User-Agent": "aistudio-build",
-        },
-      },
-    });
-    console.log("Initialized server-side Gemini AI Client successfully.");
-  } catch (err) {
-    console.error("Failed to initialize Gemini Client with provided key", err);
-  }
-}
 
 // --- Periodic Housekeeping Engine ---
 setInterval(() => {
@@ -513,9 +501,11 @@ const TMDB_GENRES_MAP: Record<number, string> = {
   10768: "War & Politics"
 };
 
-const FALLBACK_TMDB_KEYS: string[] = process.env.TMDB_API_KEY
-  ? [process.env.TMDB_API_KEY]
-  : [];
+const FALLBACK_TMDB_KEYS = [
+  "a5064d3737359dd93eb556d29a4162df",
+  "bc50218d91157b1ba4f142ef7baaa6a0",
+  "e9e9d8da18ae29fc430845952232787c"
+];
 
 const MOCK_TMDB_DATABASE: (MediaItem & { seasons?: any[] })[] = [
   {
@@ -2891,52 +2881,6 @@ app.get("/api/media/search", async (req, res) => {
         }
       } catch (err) {
         console.error("Error searching through Sonarr fallback:", err);
-      }
-    }
-
-    if (!radarrSearched && !sonarrSearched && ai) {
-      try {
-        console.log(`Querying Gemini fallback search with query: "${query}"`);
-        const systemPrompt = `Tu es un racleur de bases de données de films et séries TV de haute précision (type TMDB) pour un système d'automatisation multimédia (Jellyseerr).
-        Génère une liste de films ou séries correspondant au mot-clé de recherche de l'utilisateur.
-        Retourne UNIQUEMENT une liste au format JSON contenant entre 4 et 8 objets correspondant au filtre.
-        Génère des titres réels, des résumés exacts en français s'ils existent (sinon une excellente traduction), des dates réalistes.
-        Pour les posterUrl et backdropUrl, utilise obligatoirement des images d'Unsplash thématiques (par exemple, "https://images.unsplash.com/photo-X?w=600...").
-        `;
-
-        const response = await ai.models.generateContent({
-          model: "gemini-3.5-flash",
-          contents: `L'utilisateur recherche le média ou le thème suivant : "${query}". Génère les détails de recherche au format JSON pour l'indexer directement.`,
-          config: {
-            systemInstruction: systemPrompt,
-            responseMimeType: "application/json",
-            responseSchema: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  id: { type: Type.STRING, description: "ID unique de format 'movie_...' ou 'tv_...' basé sur le nom" },
-                  title: { type: Type.STRING },
-                  type: { type: Type.STRING, enum: ["movie", "tv"] },
-                  overview: { type: Type.STRING },
-                  releaseDate: { type: Type.STRING },
-                  rating: { type: Type.NUMBER },
-                  genres: { type: Type.ARRAY, items: { type: Type.STRING } },
-                  posterUrl: { type: Type.STRING },
-                  backdropUrl: { type: Type.STRING },
-                  cast: { type: Type.ARRAY, items: { type: Type.STRING } },
-                  creator: { type: Type.STRING }
-                },
-                required: ["id", "title", "type", "overview", "releaseDate", "rating", "genres", "posterUrl", "backdropUrl", "cast", "creator"]
-              }
-            }
-          }
-        });
-
-        const jsonString = response.text.trim();
-        results = JSON.parse(jsonString);
-      } catch (err) {
-        console.error("Gemini Search generation error:", err);
       }
     }
   }
@@ -5340,36 +5284,204 @@ function parseQueueRecord(rawQ: any, type: 'movie' | 'tv') {
     protocol: q.protocol || "torrent",
     quality: q.quality?.quality?.name || "HD-1080p",
     sizeFormatted: formatBytes(size),
-    sizeleftFormatted: formatBytes(sizeleft)
+    sizeleftFormatted: formatBytes(sizeleft),
+    hash: q.downloadId ? String(q.downloadId).toLowerCase() : undefined,
+    releaseTitle: q.title || ""
   };
 }
 
-// Get Active Downloads Queue (Radarr + Sonarr)
+// Get Active Downloads Queue (Radarr + Sonarr + qBittorrent live enrichment)
 app.get("/api/downloads", requireAdmin, async (req, res) => {
   const db = getDB();
   try {
-    const [radarrQueue, sonarrQueue] = await Promise.all([
+    const qbitClient = createQBittorrentClient(db.settings);
+
+    const [radarrQueue, sonarrQueue, qbitTorrents, qbitTransfer] = await Promise.all([
       fetchRadarrQueue(db.settings),
-      fetchSonarrQueue(db.settings)
+      fetchSonarrQueue(db.settings),
+      qbitClient ? qbitClient.getTorrents().catch(() => null) : Promise.resolve(null),
+      qbitClient ? qbitClient.getTransferInfo().catch(() => null) : Promise.resolve(null)
     ]);
+
+    const qbitConnected = Array.isArray(qbitTorrents);
+    const qbitByHash = new Map<string, QBitTorrent>();
+    const qbitByName = new Map<string, QBitTorrent>();
+    const matchedHashes = new Set<string>();
+
+    if (qbitTorrents) {
+      for (const t of qbitTorrents) {
+        if (t.hash) qbitByHash.set(t.hash.toLowerCase(), t);
+        if (t.name) qbitByName.set(t.name.toLowerCase().trim(), t);
+      }
+    }
+
+    const enrichWithQbit = (item: any) => {
+      if (!qbitConnected) return item;
+      let match: QBitTorrent | undefined;
+      if (item.hash) {
+        match = qbitByHash.get(String(item.hash).toLowerCase());
+      }
+      if (!match && item.releaseTitle) {
+        match = qbitByName.get(String(item.releaseTitle).toLowerCase().trim());
+      }
+      if (!match) return item;
+
+      matchedHashes.add(match.hash.toLowerCase());
+      const mapped = mapQBitState(match.state);
+      const qbitProgress = Math.min(100, Math.max(0, Math.round((match.progress || 0) * 100)));
+
+      let stateCategory = item.stateCategory;
+      let stateLabel = item.stateLabel;
+      if (mapped.category === "error") {
+        stateCategory = "error";
+        stateLabel = mapped.label;
+      } else if (mapped.category === "blocked_queued" && stateCategory !== "error" && stateCategory !== "completed_importing") {
+        stateCategory = "blocked_queued";
+        stateLabel = mapped.label;
+      } else if (mapped.category === "downloading" && stateCategory === "downloading") {
+        stateLabel = mapped.label;
+      }
+
+      return {
+        ...item,
+        hash: match.hash,
+        progress: qbitProgress > 0 || item.progress === 0 ? qbitProgress : item.progress,
+        sizeleft: typeof match.amount_left === "number" ? match.amount_left : item.sizeleft,
+        sizeleftFormatted: typeof match.amount_left === "number" ? formatBytes(match.amount_left) : item.sizeleftFormatted,
+        stateCategory,
+        stateLabel,
+        status: mapped.isPaused ? "paused" : item.status,
+        timeleft: mapped.isPaused
+          ? "En pause"
+          : match.dlspeed > 0
+          ? formatQBitEta(match.eta)
+          : item.timeleft,
+        dlspeed: match.dlspeed || 0,
+        upspeed: match.upspeed || 0,
+        dlspeedFormatted: formatQBitSpeed(match.dlspeed || 0),
+        upspeedFormatted: formatQBitSpeed(match.upspeed || 0),
+        seeds: match.num_seeds ?? 0,
+        totalSeeds: match.num_complete ?? 0,
+        peers: match.num_leechs ?? 0,
+        totalPeers: match.num_incomplete ?? 0,
+        ratio: typeof match.ratio === "number" ? Number(match.ratio.toFixed(2)) : undefined,
+        qbitState: match.state,
+        qbitPaused: mapped.isPaused,
+        source: "arr+qbit"
+      };
+    };
 
     const radarrDownloads = radarrQueue
       .map((q: any) => parseQueueRecord(q, 'movie'))
-      .filter((item): item is NonNullable<ReturnType<typeof parseQueueRecord>> => item !== null);
+      .filter((item): item is NonNullable<ReturnType<typeof parseQueueRecord>> => item !== null)
+      .map(enrichWithQbit);
 
     const sonarrDownloads = sonarrQueue
       .map((q: any) => parseQueueRecord(q, 'tv'))
-      .filter((item): item is NonNullable<ReturnType<typeof parseQueueRecord>> => item !== null);
+      .filter((item): item is NonNullable<ReturnType<typeof parseQueueRecord>> => item !== null)
+      .map(enrichWithQbit);
 
-    const combined = [...radarrDownloads, ...sonarrDownloads];
+    // Include standalone active (non-completed/non-seeding) qBittorrent torrents not tracked by Radarr/Sonarr
+    const standaloneQbitDownloads: any[] = [];
+    if (qbitTorrents) {
+      for (const t of qbitTorrents) {
+        const h = t.hash.toLowerCase();
+        if (matchedHashes.has(h)) continue;
+        const mapped = mapQBitState(t.state);
+        if (mapped.category === "completed_importing" && (t.progress || 0) >= 1) continue;
+        const isTv = /S\d{1,2}E\d{1,2}|S\d{1,2}\b|saison\s*\d/i.test(t.name) || /sonarr|tv|serie/i.test(t.category || "");
+        const pct = Math.min(100, Math.max(0, Math.round((t.progress || 0) * 100)));
+        standaloneQbitDownloads.push({
+          id: `qbit_${t.hash}`,
+          hash: t.hash,
+          title: t.name,
+          subtitle: t.category ? `Catégorie : ${t.category}` : "Torrent qBittorrent",
+          type: isTv ? "tv" : "movie",
+          posterUrl: "",
+          size: t.size || 0,
+          sizeleft: t.amount_left || 0,
+          progress: pct,
+          status: mapped.isPaused ? "paused" : t.state,
+          stateCategory: mapped.category,
+          stateLabel: mapped.label,
+          trackedDownloadStatus: mapped.category === "error" ? "error" : mapped.category === "blocked_queued" ? "warning" : "ok",
+          errorMessage: mapped.category === "blocked_queued" && t.state.toLowerCase() === "stalleddl"
+            ? "Aucune source connectée (stagnant dans qBittorrent)"
+            : null,
+          timeleft: mapped.isPaused ? "En pause" : formatQBitEta(t.eta),
+          downloadClient: "qBittorrent",
+          protocol: "torrent",
+          quality: /2160p|4K/i.test(t.name) ? "2160p" : /1080p/i.test(t.name) ? "1080p" : /720p/i.test(t.name) ? "720p" : "Torrent",
+          sizeFormatted: formatBytes(t.size || 0),
+          sizeleftFormatted: formatBytes(t.amount_left || 0),
+          dlspeed: t.dlspeed || 0,
+          upspeed: t.upspeed || 0,
+          dlspeedFormatted: formatQBitSpeed(t.dlspeed || 0),
+          upspeedFormatted: formatQBitSpeed(t.upspeed || 0),
+          seeds: t.num_seeds ?? 0,
+          totalSeeds: t.num_complete ?? 0,
+          peers: t.num_leechs ?? 0,
+          totalPeers: t.num_incomplete ?? 0,
+          ratio: typeof t.ratio === "number" ? Number(t.ratio.toFixed(2)) : undefined,
+          qbitState: t.state,
+          qbitPaused: mapped.isPaused,
+          source: "qbit"
+        });
+      }
+    }
+
+    const combined = [...radarrDownloads, ...sonarrDownloads, ...standaloneQbitDownloads];
 
     res.json({
       count: combined.length,
-      downloads: combined
+      downloads: combined,
+      qbittorrent: {
+        enabled: Boolean(db.settings?.qbittorrentEnabled),
+        connected: qbitConnected,
+        globalDlSpeed: qbitTransfer?.dl_info_speed || 0,
+        globalUpSpeed: qbitTransfer?.up_info_speed || 0,
+        globalDlSpeedFormatted: formatQBitSpeed(qbitTransfer?.dl_info_speed || 0),
+        globalUpSpeedFormatted: formatQBitSpeed(qbitTransfer?.up_info_speed || 0),
+        totalTorrents: qbitTorrents ? qbitTorrents.length : 0
+      }
     });
   } catch (err: any) {
     console.error("Error fetching downloads queue:", err);
     res.status(500).json({ error: "Impossible de récupérer la file de téléchargement.", downloads: [] });
+  }
+});
+
+// qBittorrent Direct Torrent Controls (Admin only)
+app.post("/api/downloads/qbit/:action", requireAdmin, async (req, res) => {
+  const { action } = req.params;
+  const { hash, deleteFiles } = req.body || {};
+  if (!hash || typeof hash !== "string") {
+    return res.status(400).json({ error: "Hash du torrent requis." });
+  }
+  const db = getDB();
+  const qbitClient = createQBittorrentClient(db.settings);
+  if (!qbitClient) {
+    return res.status(400).json({ error: "qBittorrent n'est pas activé ou configuré." });
+  }
+
+  try {
+    let ok = false;
+    if (action === "pause") {
+      ok = await qbitClient.pauseTorrents([hash]);
+    } else if (action === "resume") {
+      ok = await qbitClient.resumeTorrents([hash]);
+    } else if (action === "delete") {
+      ok = await qbitClient.deleteTorrents([hash], Boolean(deleteFiles));
+    } else {
+      return res.status(400).json({ error: "Action qBittorrent inconnue." });
+    }
+
+    if (!ok) {
+      return res.status(502).json({ error: "qBittorrent a refusé la commande." });
+    }
+    return res.json({ success: true });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || "Erreur de communication avec qBittorrent." });
   }
 });
 
@@ -5868,6 +5980,23 @@ app.post("/api/test-connection", requireAdmin, async (req, res) => {
       return res.json({ success: true, message: `Connexion à Jellyfin établie avec succès ! Nom du serveur : ${info?.ServerName || "Inconnu"}` });
     }
 
+    if (service === "qBittorrent") {
+      const client = createQBittorrentClient(db.settings);
+      if (!client) {
+        return res.status(400).json({ error: "L'intégration qBittorrent n'est pas activée ou configurée." });
+      }
+      const version = await client.getVersion();
+      db.logs.unshift({
+        id: "log_test_ok_" + Date.now(),
+        timestamp: new Date().toISOString(),
+        service: "Jellyseerr",
+        level: "info",
+        message: `Connexion à qBittorrent vérifiée avec succès. Version : ${version || "Inconnue"}`
+      });
+      saveDB(db);
+      return res.json({ success: true, message: `Connexion à qBittorrent établie ! Version : ${version || "Inconnue"}` });
+    }
+
     throw new Error("Service non pris en charge.");
 
   } catch (err: any) {
@@ -5986,7 +6115,7 @@ async function syncJellyfinUsers(settings: AppSettings, db: any): Promise<void> 
 
     // Prune stale Jellyfin users removed from the Jellyfin server, and remove the old mock admin once real Jellyfin admins exist
     db.users = db.users.filter((u: any) => {
-      if (hasJellyfinAdmin && (u.id === "user_admin" || u.email === "admin@jellyseerr.local")) {
+      if (hasJellyfinAdmin && (u.id === "user_admin" || u.email === "hley59@gmail.com")) {
         return false;
       }
       if (u.email && u.email.endsWith("@jellyfin.local")) {
@@ -6097,7 +6226,7 @@ app.put("/api/users/:id", requireAdmin, (req, res) => {
   }
 
   const user = db.users[userIndex];
-  const isPrimaryAdmin = user.email?.toLowerCase() === "admin@jellyseerr.local";
+  const isPrimaryAdmin = user.email?.toLowerCase() === "hley59@gmail.com";
   const adminCount = db.users.filter((u: User) => u.role === "admin").length;
   const isLastAdmin = user.role === "admin" && adminCount <= 1;
 
@@ -6143,7 +6272,7 @@ app.delete("/api/users/:id", requireAdmin, (req, res) => {
 
   // Prevent deleting the primary admin or the last remaining admin
   const adminCount = db.users.filter((u: User) => u.role === "admin").length;
-  if (user.email?.toLowerCase() === "admin@jellyseerr.local" || (user.role === "admin" && adminCount <= 1)) {
+  if (user.email?.toLowerCase() === "hley59@gmail.com" || (user.role === "admin" && adminCount <= 1)) {
     return res.status(403).json({ error: "Action interdite : vous ne pouvez pas supprimer l'administrateur principal ou le dernier administrateur." });
   }
 

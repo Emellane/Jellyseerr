@@ -91,6 +91,10 @@ export interface AppSettings {
   jellyfinUrl: string;
   jellyfinApiKey: string;
   jellyfinEnabled: boolean;
+  qbittorrentUrl?: string;
+  qbittorrentUsername?: string;
+  qbittorrentPassword?: string;
+  qbittorrentEnabled?: boolean;
   autoApproveMovies: boolean;
   autoApproveTV: boolean;
   tmdbApiKey?: string;
