@@ -22,6 +22,14 @@ export function getTmdbPosterSrcSet(url?: string): string | undefined {
   return `${w342} 342w, ${w500} 500w`;
 }
 
+export function getTmdbBackdropSrc(url?: string, preferred: 'w780' | 'w1280' = 'w1280'): string {
+  if (!url) return '';
+  if (url.includes('image.tmdb.org/t/p/')) {
+    return url.replace(TMDB_SIZE_RE, `/t/p/${preferred}/`);
+  }
+  return url;
+}
+
 export function getTmdbBackdropSrcSet(url?: string): string | undefined {
   if (!url || !url.includes('image.tmdb.org/t/p/')) return undefined;
   const w780 = url.replace(TMDB_SIZE_RE, '/t/p/w780/');

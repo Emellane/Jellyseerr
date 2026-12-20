@@ -56,6 +56,7 @@ import {
 import { MediaItem, MediaRequest, AppSettings, ActivityLog, DashboardStats, MediaType, User as UserType, UserRole, UserPermissions } from './types';
 import { useI18n } from './i18n';
 import { getTmdbPosterSrc, getTmdbPosterSrcSet, POSTER_SIZES, prefetchPosters } from './utils/imagePerf';
+import { cachedFetchJson } from './utils/clientCache';
 import DiscoverView from './components/DiscoverView';
 import { DiskSpaceStatsCard } from './components/DiskSpaceStatsCard';
 import { PageSuspenseSkeleton, PosterGridSkeleton } from './components/Skeleton';
@@ -759,7 +760,7 @@ export default function App() {
       if (isAdmin && (activeTab === 'settings' || scanState.status === 'Running')) fetchScanStatus();
     };
 
-    const pollInterval = scanState.status === 'Running' ? 1000 : 4000;
+    const pollInterval = scanState.status === 'Running' ? 1500 : 20000;
     const timer = setInterval(runPoll, pollInterval);
     document.addEventListener('visibilitychange', runPoll);
 
@@ -883,9 +884,8 @@ export default function App() {
       const lookupId = media.tmdbId
         ? String(media.tmdbId)
         : media.id.replace('movie_', '').replace('tv_', '').replace('jellyfin_', '');
-      const res = await fetch(`/api/media/details?type=${media.type}&id=${lookupId}&title=${encodeURIComponent(media.originalTitle || media.title)}&lang=${lang}`);
-      if (res.ok) {
-        const details = await res.json();
+      const details = await cachedFetchJson(`/api/media/details?type=${media.type}&id=${lookupId}&title=${encodeURIComponent(media.originalTitle || media.title)}&lang=${lang}`);
+      if (details) {
 
         setSelectedMedia(prev => {
           if (prev && (prev.id === media.id || (prev.tmdbId && String(prev.tmdbId) === String(details.tmdbId)))) {

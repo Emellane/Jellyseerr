@@ -33,6 +33,8 @@ import { CastSlider } from './CastSlider';
 import { SagaSkeleton, CarouselSkeleton } from './Skeleton';
 import { InteractiveSearchModal } from './InteractiveSearchModal';
 import { useI18n } from '../i18n';
+import { cachedFetchJson } from '../utils/clientCache';
+import { getTmdbBackdropSrc, getTmdbBackdropSrcSet, BACKDROP_SIZES } from '../utils/imagePerf';
 
 const WebVideoPlayer = lazy(() =>
   import('./WebVideoPlayer').then((m) => ({ default: m.WebVideoPlayer }))
@@ -321,46 +323,35 @@ export default function MediaDetailView({
     setCollectionDetails(null);
 
     const targetColId = media?.collection?.id;
-    if (targetColId) {
-      setLoadingCollection(true);
-      fetch(`/api/collection/${targetColId}?lang=${lang}`)
-        .then((res) => {
-          if (!res.ok) throw new Error("Collection fetch failed");
-          return res.json();
-        })
-        .then((data) => {
-          if (data && data.parts) {
-            setCollectionDetails(data);
-          } else {
-            setCollectionDetails(null);
-          }
-        })
-        .catch((err) => {
+    if (!targetColId) {
+      setLoadingCollection(false);
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingCollection(true);
+    cachedFetchJson(`/api/collection/${targetColId}?lang=${lang}`)
+      .then((data) => {
+        if (cancelled) return;
+        if (data && data.parts) {
+          setCollectionDetails(data);
+        } else {
+          setCollectionDetails(null);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
           console.error("Failed to fetch collection details:", err);
           setCollectionDetails(null);
-        })
-        .finally(() => setLoadingCollection(false));
-    } else if (media?.type === 'movie' && media?.id) {
-      // Fallback: fetch media details to discover collection if not directly attached on media prop
-      const cleanId = media.id.replace('movie_', '').replace('tv_', '').replace('jellyfin_', '');
-      setLoadingCollection(true);
-      fetch(`/api/media/details?type=movie&id=${cleanId}&title=${encodeURIComponent(media.originalTitle || media.title)}&lang=${lang}`)
-        .then((res) => res.ok ? res.json() : null)
-        .then((details) => {
-          if (details?.collection?.id) {
-            setInternalCollection(details.collection);
-            return fetch(`/api/collection/${details.collection.id}?lang=${lang}`)
-              .then((res) => res.ok ? res.json() : null)
-              .then((data) => {
-                if (data && data.parts) setCollectionDetails(data);
-              });
-          }
-        })
-        .catch((err) => {
-          console.error("Failed to fetch media details collection fallback:", err);
-        })
-        .finally(() => setLoadingCollection(false));
-    }
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingCollection(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [media?.id, media?.collection?.id, lang]);
 
   const carouselRef = useRef<HTMLDivElement>(null);
@@ -371,9 +362,8 @@ export default function MediaDetailView({
 
     setLoadingSeasons(prev => ({ ...prev, [seasonNumber]: true }));
     try {
-      const res = await fetch(`/api/media/tv/${media.id}/season/${seasonNumber}?title=${encodeURIComponent(media.originalTitle || media.title)}&lang=${lang}`);
-      if (res.ok) {
-        const data = await res.json();
+      const data = await cachedFetchJson(`/api/media/tv/${media.id}/season/${seasonNumber}?title=${encodeURIComponent(media.originalTitle || media.title)}&lang=${lang}`);
+      if (data) {
         setEpisodesCache(prev => ({ ...prev, [seasonNumber]: data.episodes || [] }));
       }
     } catch (err) {
@@ -413,17 +403,36 @@ export default function MediaDetailView({
 
       const diffMs = epDate.getTime() - today.getTime();
       const diffDays = Math.round(diffMs / (1000 * 60 * 60 * 24));
+      const absDays = Math.abs(diffDays);
+
+      const formatRelativeSpan = (days: number) => {
+        if (days >= 365) {
+          const years = Math.floor(days / 365);
+          return lang === 'en'
+            ? `${years} ${years > 1 ? 'years' : 'year'}`
+            : `${years} ${years > 1 ? 'ans' : 'an'}`;
+        }
+        if (days >= 30) {
+          const months = Math.floor(days / 30);
+          return lang === 'en'
+            ? `${months} ${months > 1 ? 'months' : 'month'}`
+            : `${months} mois`;
+        }
+        return lang === 'en'
+          ? `${days} ${days > 1 ? 'days' : 'day'}`
+          : `${days} ${days > 1 ? 'jours' : 'jour'}`;
+      };
 
       if (lang === 'en') {
         if (diffDays === 0) return 'Airs today';
         if (diffDays === 1) return 'Airs tomorrow';
-        if (diffDays > 1) return `Airs in ${diffDays} days`;
-        if (diffDays < 0) return `Aired ${Math.abs(diffDays)} days ago`;
+        if (diffDays > 1) return `Airs in ${formatRelativeSpan(absDays)}`;
+        if (diffDays < 0) return `Aired ${formatRelativeSpan(absDays)} ago`;
       }
       if (diffDays === 0) return "Diffusion aujourd'hui";
       if (diffDays === 1) return "Diffusion demain";
-      if (diffDays > 1) return `Diffusion dans ${diffDays} jours`;
-      if (diffDays < 0) return `Diffusé il y a ${Math.abs(diffDays)} jours`;
+      if (diffDays > 1) return `Diffusion dans ${formatRelativeSpan(absDays)}`;
+      if (diffDays < 0) return `Diffusé il y a ${formatRelativeSpan(absDays)}`;
     } catch {
       return null;
     }
@@ -440,9 +449,8 @@ export default function MediaDetailView({
     try {
       const resolvedSimilarId = media.tmdbId || media.id;
       const endpoint = `/api/media/similar?type=${media.type}&id=${resolvedSimilarId}&title=${encodeURIComponent(media.originalTitle || media.title)}&page=${pageToFetch}&lang=${lang}`;
-      const res = await fetch(endpoint);
-      const data = await res.json();
-      if (data.results) {
+      const data = await cachedFetchJson(endpoint);
+      if (data?.results) {
         const filtered = data.results.filter((m: MediaItem) => m.id !== media.id);
         
         if (reset) {
@@ -841,7 +849,10 @@ export default function MediaDetailView({
     ? formatDate(media.releaseDate)
     : t('detail.unknownDate');
 
-  const seasonCount = media.seasons ? media.seasons.length : 1;
+  const regularSeasonsCount = media.seasons
+    ? media.seasons.filter((s: any) => (s.seasonNumber ?? 1) > 0).length
+    : 0;
+  const seasonCount = regularSeasonsCount || (media.seasons ? media.seasons.length : 1);
 
   return (
     <motion.div 
@@ -874,10 +885,12 @@ export default function MediaDetailView({
         {/* Backdrop Art + Responsive Hero Content */}
         <div className="relative w-full min-h-[380px] md:min-h-[430px] flex items-end overflow-hidden bg-zinc-950">
           <img
-            src={media.backdropUrl || media.posterUrl}
+            src={getTmdbBackdropSrc(media.backdropUrl || media.posterUrl, 'w1280')}
+            srcSet={getTmdbBackdropSrcSet(media.backdropUrl || media.posterUrl)}
+            sizes={BACKDROP_SIZES}
             alt={media.title}
             fetchPriority="high"
-            className="absolute inset-0 w-full h-full object-cover object-[center_20%] opacity-80 contrast-[1.06] saturate-[1.06]"
+            className="absolute inset-0 w-full h-full object-cover object-[center_18%] opacity-80 contrast-[1.06] saturate-[1.06]"
           />
           {/* Multi-stage Obsidian Gradient Masks */}
           <div className="absolute inset-0 bg-gradient-to-r from-[#09090b] via-[#09090b]/65 via-48% to-transparent" />
@@ -1188,8 +1201,10 @@ export default function MediaDetailView({
                   {(collectionDetails?.backdropUrl || activeCollection.backdropUrl) && (
                     <div className="absolute inset-0 z-0 opacity-15 pointer-events-none">
                       <img
-                        src={collectionDetails?.backdropUrl || activeCollection.backdropUrl!}
+                        src={getTmdbBackdropSrc(collectionDetails?.backdropUrl || activeCollection.backdropUrl!, 'w1280')}
                         alt={activeCollection.name}
+                        loading="lazy"
+                        decoding="async"
                         className="w-full h-full object-cover"
                       />
                       <div className="absolute inset-0 bg-gradient-to-r from-[#111113] via-[#111113]/85 to-transparent" />
@@ -1316,7 +1331,7 @@ export default function MediaDetailView({
                                   });
                                 }
                               }}
-                              className={`group relative aspect-[2/3] rounded-xl overflow-hidden bg-zinc-900 border transition-colors duration-150 ${
+                              className={`group relative aspect-[2/3] rounded-xl overflow-hidden skeleton-shimmer border transition-colors duration-150 ${
                                 isCurrent
                                   ? 'border-white/70 shadow-lg shadow-black/50 ring-1 ring-white/30'
                                   : 'border-zinc-800 hover:border-zinc-500 cursor-pointer'
@@ -1377,204 +1392,6 @@ export default function MediaDetailView({
                     </div>
                   ) : null}
                 </motion.div>
-              )}
-
-              {/* Season Collapsible Accordion Section (for TV Series) */}
-              {!isMovie && media.seasons && media.seasons.length > 0 && (
-                <div className="space-y-4 pt-2">
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-2.5">
-                      <h3 className="text-base font-bold text-white tracking-tight">{t('detail.seasons')}</h3>
-                      <span className="px-2 py-0.5 rounded bg-[#111113] border border-zinc-800 text-[10px] font-mono text-zinc-400">
-                        {media.seasons.length} {media.seasons.length > 1 ? t('detail.seasonPlural') : t('detail.seasonSingular')}
-                      </span>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => setEpisodeSortAsc((prev) => !prev)}
-                      className="px-2.5 py-1 rounded-lg bg-[#111113] hover:bg-zinc-900 border border-zinc-800 hover:border-zinc-600 text-[11px] font-mono text-zinc-300 transition-colors cursor-pointer"
-                    >
-                      {episodeSortAsc ? t('detail.orderAsc') : t('detail.orderDesc')}
-                    </button>
-                  </div>
-
-                  <div className="space-y-2.5">
-                    {media.seasons.map((s: any) => {
-                      const sNum = s.seasonNumber;
-                      const isExpanded = Boolean(expandedSeasons[sNum]);
-                      const episodes = episodesCache[sNum] || [];
-                      const isLoading = Boolean(loadingSeasons[sNum]);
-                      const sortedEpisodes = episodes.slice().sort((a: any, b: any) =>
-                        episodeSortAsc ? a.episodeNumber - b.episodeNumber : b.episodeNumber - a.episodeNumber
-                      );
-
-                      return (
-                        <div
-                          key={sNum}
-                          className="rounded-xl bg-[#111113] border border-zinc-800 overflow-hidden transition-colors"
-                        >
-                          {/* Accordion Header */}
-                          <div
-                            onClick={() => toggleSeasonAccordion(sNum)}
-                            className="w-full px-5 py-3.5 flex items-center justify-between hover:bg-zinc-900/60 transition-colors cursor-pointer select-none"
-                          >
-                            <div className="flex items-center gap-3">
-                              <span className="text-sm font-bold text-white">
-                                {s.name || `Saison ${sNum}`}
-                              </span>
-                              <span className="px-2 py-0.5 rounded-md bg-[#09090b] border border-zinc-800 text-zinc-400 font-mono text-[11px]">
-                                {s.episodeCount || episodes.length || 10} {t('detail.epShort')}
-                              </span>
-                            </div>
-
-                            <div className="flex items-center gap-3">
-                              {s.status === 'available' ? (
-                                <span className="px-2.5 py-0.5 rounded-md text-[10px] font-bold font-mono uppercase bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
-                                  {t('status.available')}
-                                </span>
-                              ) : s.status === 'partially_available' || s.status === 'partially' ? (
-                                <span className="px-2.5 py-0.5 rounded-md text-[10px] font-bold font-mono uppercase bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-                                  {t('status.partial')}
-                                </span>
-                              ) : (
-                                <span className="px-2.5 py-0.5 rounded-md text-[10px] font-bold font-mono uppercase bg-[#09090b] text-zinc-500 border border-zinc-800">
-                                  {t('detail.missing')}
-                                </span>
-                              )}
-
-                              {isExpanded ? (
-                                <ChevronUp size={16} className="text-zinc-400" />
-                              ) : (
-                                <ChevronDown size={16} className="text-zinc-400" />
-                              )}
-                            </div>
-                          </div>
-
-                          {/* Accordion Content (Episodes List) */}
-                          {isExpanded && (
-                            <div className="border-t border-zinc-800 divide-y divide-zinc-800/70 bg-[#09090b]">
-                              {isLoading ? (
-                                <div className="p-6 flex items-center justify-center gap-2.5 text-zinc-400 text-xs font-mono">
-                                  <Loader2 size={15} className="animate-spin" />
-                                  <span>{t('detail.loadingEpisodes')}</span>
-                                </div>
-                              ) : sortedEpisodes.length > 0 ? (
-                                sortedEpisodes.map((ep: any) => {
-                                  const formattedAir = formatAirDate(ep.airDate);
-                                  const tempBadge = getTemporalBadge(ep.airDate);
-                                  const epCode = `E${String(ep.episodeNumber).padStart(2, '0')}`;
-                                  const isFutureEp = ep.airDate ? new Date(ep.airDate).getTime() > Date.now() : false;
-                                  const hasEpisodeFile = typeof ep.hasFile === 'boolean' ? ep.hasFile : ep.available === true;
-                                  const canPlayEpisode =
-                                    (media.status === 'available' || media.status === 'partially_available') &&
-                                    settings.jellyfinEnabled &&
-                                    !isFutureEp &&
-                                    hasEpisodeFile;
-
-                                  return (
-                                    <div
-                                      key={ep.episodeNumber}
-                                      className="p-4 hover:bg-[#111113]/80 transition-colors"
-                                    >
-                                      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-                                        <div className="space-y-2 flex-1 min-w-0">
-                                          <div className="flex flex-wrap items-center gap-2">
-                                            <span className="px-1.5 py-0.5 rounded bg-[#111113] border border-zinc-800 text-[10px] font-mono font-bold text-zinc-300 shrink-0">
-                                              {epCode}
-                                            </span>
-                                            <span className="text-sm font-bold text-white">
-                                              {ep.name || `Épisode ${ep.episodeNumber}`}
-                                            </span>
-
-                                            <div className="flex items-center gap-1.5 shrink-0">
-                                              {canPlayEpisode ? (
-                                                <button
-                                                  type="button"
-                                                  onClick={(e) => {
-                                                    e.stopPropagation();
-                                                    setPlayerTargetEpisode({
-                                                      seasonNumber: sNum,
-                                                      episodeNumber: ep.episodeNumber,
-                                                    });
-                                                    setShowWebPlayer(true);
-                                                  }}
-                                                  className="px-2 py-0.5 rounded-md bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-[11px] font-bold transition-colors cursor-pointer inline-flex items-center gap-1"
-                                                  title="Lire cet épisode dans le lecteur intégré"
-                                                >
-                                                  <Play size={10} fill="currentColor" />
-                                                  <span>{t('detail.play')}</span>
-                                                </button>
-                                              ) : !isFutureEp && (media.status === 'available' || media.status === 'partially_available') ? (
-                                                <span className="px-2 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-500 text-[10px] font-mono uppercase">
-                                                  {t('status.missing')}
-                                                </span>
-                                              ) : null}
-
-                                              {isAdmin && (
-                                                <button
-                                                  type="button"
-                                                  onClick={(e) => {
-                                                    e.stopPropagation();
-                                                    setSearchTargetEpisode({
-                                                      seasonNumber: sNum,
-                                                      episodeNumber: ep.episodeNumber,
-                                                      episodeTitle: ep.name,
-                                                    });
-                                                    setShowInteractiveSearch(true);
-                                                  }}
-                                                  className="px-2 py-0.5 rounded-md bg-[#111113] hover:bg-zinc-800 border border-zinc-800 hover:border-zinc-600 text-zinc-300 hover:text-white text-[11px] font-mono transition-colors cursor-pointer inline-flex items-center gap-1"
-                                                  title={t('detail.episodeSearchTitle')}
-                                                >
-                                                  <Search size={11} />
-                                                  <span>{t('common.search')}</span>
-                                                </button>
-                                              )}
-                                            </div>
-                                          </div>
-
-                                          {(formattedAir || tempBadge) && (
-                                            <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono text-zinc-500">
-                                              {formattedAir && <span>{formattedAir}</span>}
-                                              {formattedAir && tempBadge && <span>•</span>}
-                                              {tempBadge && <span className="text-zinc-400">{tempBadge}</span>}
-                                            </div>
-                                          )}
-
-                                          {ep.overview && (
-                                            <p className="text-xs text-zinc-400 leading-relaxed max-w-3xl">
-                                              {ep.overview}
-                                            </p>
-                                          )}
-                                        </div>
-
-                                        {ep.stillPath && (
-                                          <div className="w-full sm:w-44 h-24 shrink-0 rounded-lg overflow-hidden border border-zinc-800 bg-zinc-900">
-                                            <img
-                                              src={ep.stillPath}
-                                              alt={ep.name}
-                                              loading="lazy"
-                                              className="w-full h-full object-cover hover:scale-105 transition-transform duration-300"
-                                              referrerPolicy="no-referrer"
-                                            />
-                                          </div>
-                                        )}
-                                      </div>
-                                    </div>
-                                  );
-                                })
-                              ) : (
-                                <div className="p-6 text-center text-xs text-zinc-500 font-mono">
-                                  Aucun détail d'épisode disponible.
-                                </div>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
               )}
 
             </div>
@@ -1648,13 +1465,13 @@ export default function MediaDetailView({
                     </span>
                   </div>
 
-                  {(isMovie ? Boolean(media.runtime) : true) && (
+                  {(isMovie ? Boolean(media.runtime) : Boolean(media.runtime)) && (
                     <div className="py-2.5">
                       <span className="text-[10px] font-bold text-zinc-500 uppercase tracking-wider font-mono block">
                         {isMovie ? t('detail.runtime') : t('detail.episodeRuntime')}
                       </span>
                       <span className="text-zinc-200 font-semibold font-mono block mt-0.5">
-                        {isMovie ? formatRuntime(media.runtime) : `${media.runtime || 50} min`}
+                        {isMovie ? formatRuntime(media.runtime) : `${media.runtime} min`}
                       </span>
                     </div>
                   )}
@@ -1729,6 +1546,211 @@ export default function MediaDetailView({
 
           </div>
 
+          {/* Full-width Season Collapsible Accordion Section (for TV Series) */}
+          {!isMovie && media.seasons && media.seasons.length > 0 && (
+            <div className="space-y-4 pt-6 border-t border-zinc-800/80">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <h3 className="text-base font-bold text-white tracking-tight">{t('detail.seasons')}</h3>
+                  <span className="px-2 py-0.5 rounded bg-[#111113] border border-zinc-800 text-[10px] font-mono text-zinc-400">
+                    {seasonCount} {seasonCount > 1 ? t('detail.seasonPlural') : t('detail.seasonSingular')}
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setEpisodeSortAsc((prev) => !prev)}
+                  className="px-2.5 py-1 rounded-lg bg-[#111113] hover:bg-zinc-900 border border-zinc-800 hover:border-zinc-600 text-[11px] font-mono text-zinc-300 transition-colors cursor-pointer"
+                >
+                  {episodeSortAsc ? t('detail.orderAsc') : t('detail.orderDesc')}
+                </button>
+              </div>
+
+              <div className="space-y-2.5">
+                {media.seasons.map((s: any) => {
+                  const sNum = s.seasonNumber;
+                  const isExpanded = Boolean(expandedSeasons[sNum]);
+                  const episodes = episodesCache[sNum] || [];
+                  const isLoading = Boolean(loadingSeasons[sNum]);
+                  const sortedEpisodes = episodes.slice().sort((a: any, b: any) =>
+                    episodeSortAsc ? a.episodeNumber - b.episodeNumber : b.episodeNumber - a.episodeNumber
+                  );
+
+                  return (
+                    <div
+                      key={sNum}
+                      className="rounded-xl bg-[#111113] border border-zinc-800 overflow-hidden transition-colors"
+                    >
+                      {/* Accordion Header */}
+                      <div
+                        onClick={() => toggleSeasonAccordion(sNum)}
+                        className="w-full px-5 py-3.5 flex items-center justify-between hover:bg-zinc-900/60 transition-colors cursor-pointer select-none"
+                      >
+                        <div className="flex items-center gap-3">
+                          <span className="text-sm font-bold text-white">
+                            {s.name || `Saison ${sNum}`}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-md bg-[#09090b] border border-zinc-800 text-zinc-400 font-mono text-[11px]">
+                            {s.episodeCount || episodes.length || 10} {t('detail.epShort')}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-3">
+                          {s.status === 'available' ? (
+                            <span className="px-2.5 py-0.5 rounded-md text-[10px] font-bold font-mono uppercase bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                              {t('status.available')}
+                            </span>
+                          ) : s.status === 'partially_available' || s.status === 'partially' ? (
+                            <span className="px-2.5 py-0.5 rounded-md text-[10px] font-bold font-mono uppercase bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                              {t('status.partial')}
+                            </span>
+                          ) : (
+                            <span className="px-2.5 py-0.5 rounded-md text-[10px] font-bold font-mono uppercase bg-[#09090b] text-zinc-500 border border-zinc-800">
+                              {t('detail.missing')}
+                            </span>
+                          )}
+
+                          {isExpanded ? (
+                            <ChevronUp size={16} className="text-zinc-400" />
+                          ) : (
+                            <ChevronDown size={16} className="text-zinc-400" />
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Accordion Content (Episodes List) */}
+                      {isExpanded && (
+                        <div className="border-t border-zinc-800 divide-y divide-zinc-800/70 bg-[#09090b]">
+                          {isLoading ? (
+                            <div className="p-6 flex items-center justify-center gap-2.5 text-zinc-400 text-xs font-mono">
+                              <Loader2 size={15} className="animate-spin" />
+                              <span>{t('detail.loadingEpisodes')}</span>
+                            </div>
+                          ) : sortedEpisodes.length > 0 ? (
+                            sortedEpisodes.map((ep: any) => {
+                              const formattedAir = formatAirDate(ep.airDate);
+                              const tempBadge = getTemporalBadge(ep.airDate);
+                              const epCode = `E${String(ep.episodeNumber).padStart(2, '0')}`;
+                              const isFutureEp = ep.airDate ? new Date(ep.airDate).getTime() > Date.now() : false;
+                              const hasEpisodeFile = typeof ep.hasFile === 'boolean' ? ep.hasFile : ep.available === true;
+                              const canPlayEpisode =
+                                (media.status === 'available' || media.status === 'partially_available') &&
+                                settings.jellyfinEnabled &&
+                                !isFutureEp &&
+                                hasEpisodeFile;
+
+                              return (
+                                <div
+                                  key={ep.episodeNumber}
+                                  className="p-4 hover:bg-[#111113]/80 transition-colors"
+                                >
+                                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+                                    <div className="space-y-2 flex-1 min-w-0">
+                                      <div className="flex items-center justify-between gap-3">
+                                        <div className="flex items-center gap-2 min-w-0">
+                                          <span className="px-1.5 py-0.5 rounded bg-[#111113] border border-zinc-800 text-[10px] font-mono font-bold text-zinc-300 shrink-0">
+                                            {epCode}
+                                          </span>
+                                          <span className="text-sm font-bold text-white truncate" title={ep.name || `Épisode ${ep.episodeNumber}`}>
+                                            {ep.name || `Épisode ${ep.episodeNumber}`}
+                                          </span>
+                                        </div>
+
+                                        <div className="flex items-center gap-1.5 shrink-0">
+                                          {isFutureEp ? (
+                                            <span className="px-2 py-0.5 rounded-md bg-amber-500/10 border border-amber-500/25 text-amber-300 text-[10px] font-mono font-semibold uppercase">
+                                              {lang === 'en' ? 'Upcoming' : 'À venir'}
+                                            </span>
+                                          ) : canPlayEpisode ? (
+                                            <button
+                                              type="button"
+                                              onClick={(e) => {
+                                                e.stopPropagation();
+                                                setPlayerTargetEpisode({
+                                                  seasonNumber: sNum,
+                                                  episodeNumber: ep.episodeNumber,
+                                                });
+                                                setShowWebPlayer(true);
+                                              }}
+                                              className="px-2 py-0.5 rounded-md bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-[11px] font-bold transition-colors cursor-pointer inline-flex items-center gap-1"
+                                              title="Lire cet épisode dans le lecteur intégré"
+                                            >
+                                              <Play size={10} fill="currentColor" />
+                                              <span>{t('detail.play')}</span>
+                                            </button>
+                                          ) : (media.status === 'available' || media.status === 'partially_available') ? (
+                                            <span className="px-2 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-500 text-[10px] font-mono uppercase">
+                                              {t('status.missing')}
+                                            </span>
+                                          ) : null}
+
+                                          {isAdmin && !isFutureEp && (
+                                            <button
+                                              type="button"
+                                              onClick={(e) => {
+                                                e.stopPropagation();
+                                                setSearchTargetEpisode({
+                                                  seasonNumber: sNum,
+                                                  episodeNumber: ep.episodeNumber,
+                                                  episodeTitle: ep.name,
+                                                });
+                                                setShowInteractiveSearch(true);
+                                              }}
+                                              className="px-2 py-0.5 rounded-md bg-[#111113] hover:bg-zinc-800 border border-zinc-800 hover:border-zinc-600 text-zinc-300 hover:text-white text-[11px] font-mono transition-colors cursor-pointer inline-flex items-center gap-1"
+                                              title={t('detail.episodeSearchTitle')}
+                                            >
+                                              <Search size={11} />
+                                              <span>{t('common.search')}</span>
+                                            </button>
+                                          )}
+                                        </div>
+                                      </div>
+
+                                      {(formattedAir || tempBadge) && (
+                                        <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono text-zinc-500">
+                                          {formattedAir && <span>{formattedAir}</span>}
+                                          {formattedAir && tempBadge && <span>•</span>}
+                                          {tempBadge && <span className="text-zinc-400">{tempBadge}</span>}
+                                        </div>
+                                      )}
+
+                                      {ep.overview && (
+                                        <p className="text-xs text-zinc-400 leading-relaxed line-clamp-3">
+                                          {ep.overview}
+                                        </p>
+                                      )}
+                                    </div>
+
+                                    {ep.stillPath && (
+                                      <div className="w-full sm:w-44 h-24 shrink-0 rounded-lg overflow-hidden border border-zinc-800 skeleton-shimmer">
+                                        <img
+                                          src={ep.stillPath}
+                                          alt={ep.name}
+                                          loading="lazy"
+                                          decoding="async"
+                                          className="w-full h-full object-cover hover:scale-105 transition-transform duration-300"
+                                          referrerPolicy="no-referrer"
+                                        />
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })
+                          ) : (
+                            <div className="p-6 text-center text-xs text-zinc-500 font-mono">
+                              {lang === 'en' ? 'No episode details available.' : "Aucun détail d'épisode disponible."}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {/* Similar Titles / Recommendations Carousel (Overseerr / Seerr standard feature) */}
           <div className="pt-8 border-t border-zinc-800 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1788,7 +1810,7 @@ export default function MediaDetailView({
                     <div
                       key={simItem.id}
                       onClick={() => (onSelectMedia ? onSelectMedia(simItem) : null)}
-                      className="shrink-0 w-[calc((100%-16px)/2)] sm:w-[calc((100%-32px)/3)] md:w-[calc((100%-48px)/4)] lg:w-[calc((100%-80px)/6)] group relative aspect-[2/3] rounded-xl overflow-hidden bg-zinc-900 border border-zinc-800 hover:border-zinc-500 shadow-md transition-colors duration-150 cursor-pointer text-left"
+                      className="shrink-0 w-[calc((100%-16px)/2)] sm:w-[calc((100%-32px)/3)] md:w-[calc((100%-48px)/4)] lg:w-[calc((100%-80px)/6)] group relative aspect-[2/3] rounded-xl overflow-hidden skeleton-shimmer border border-zinc-800 hover:border-zinc-500 shadow-md transition-colors duration-150 cursor-pointer text-left"
                     >
                       <img
                         src={simItem.posterUrl}

@@ -2,6 +2,7 @@
 import { ChevronLeft, ChevronRight, User, Loader2, Award } from 'lucide-react';
 import { CastMember, CrewMember } from '../types';
 import { useI18n } from '../i18n';
+import { cachedFetchJson } from '../utils/clientCache';
 
 interface CastSliderProps {
   mediaId: string;
@@ -23,9 +24,8 @@ export const CastSlider: React.FC<CastSliderProps> = ({ mediaId, mediaType, onSe
       setLoading(true);
       try {
         const cleanId = String(mediaId).replace("movie_", "").replace("tv_", "").replace("jellyfin_", "");
-        const res = await fetch(`/api/media/credits?type=${mediaType}&id=${cleanId}&lang=${lang}`);
-        if (!res.ok) throw new Error("Failed to fetch credits");
-        const data = await res.json();
+        const data = await cachedFetchJson(`/api/media/credits?type=${mediaType}&id=${cleanId}&lang=${lang}`);
+        if (!data) throw new Error("Failed to fetch credits");
         if (isMounted) {
           setCast(data.cast || []);
           setCrew(data.crew || []);

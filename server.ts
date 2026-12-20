@@ -3373,8 +3373,14 @@ app.get("/api/media/details", async (req, res) => {
         }
         if (creditsData && Array.isArray(creditsData.crew)) {
           if (type === "movie") {
-            const director = creditsData.crew.find((c: any) => c.job === "Director");
-            if (director) creator = director.name;
+            const directors = Array.from(
+              new Set(
+                creditsData.crew
+                  .filter((c: any) => c.job === "Director" && c.name)
+                  .map((c: any) => String(c.name))
+              )
+            );
+            if (directors.length > 0) creator = directors.join(", ");
           } else {
             const creatorObj = creditsData.crew.find((c: any) => c.job === "Executive Producer" || c.job === "Producer");
             if (creatorObj) creator = creatorObj.name;
@@ -3461,7 +3467,7 @@ app.get("/api/media/details", async (req, res) => {
   };
   const bestBackdropPath = pickBestBackdropPath(detailsData);
   const backdropUrl = bestBackdropPath
-    ? `https://image.tmdb.org/t/p/original${bestBackdropPath}`
+    ? `https://image.tmdb.org/t/p/w1280${bestBackdropPath}`
     : "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=1200";
   const genres = (detailsData.genres || []).map((g: any) => g.name);
 
@@ -3689,14 +3695,38 @@ app.get("/api/media/details", async (req, res) => {
       ? detailsData.production_companies.map((p: any) => p.name).filter(Boolean)
       : [];
 
+    const regionNames = (() => {
+      try {
+        return new Intl.DisplayNames([getRequestLang()], { type: "region" });
+      } catch {
+        return null;
+      }
+    })();
     const productionCountries = Array.isArray(detailsData?.production_countries)
-      ? detailsData.production_countries.map((c: any) => c.name).filter(Boolean)
+      ? detailsData.production_countries
+          .map((c: any) => {
+            if (c?.iso_3166_1 && regionNames) {
+              try {
+                const localized = regionNames.of(String(c.iso_3166_1).toUpperCase());
+                if (localized) return localized;
+              } catch {
+                // fallback to TMDB name
+              }
+            }
+            return c?.name;
+          })
+          .filter(Boolean)
       : [];
 
     const originalTitle = detailsData?.original_title || detailsData?.original_name || title;
     const originalLanguage = detailsData?.original_language || "fr";
     const productionStatus = detailsData?.status || "Released";
-    const runtime = detailsData?.runtime || (Array.isArray(detailsData?.episode_run_time) ? detailsData.episode_run_time[0] : undefined);
+    const runtime =
+      detailsData?.runtime ||
+      (Array.isArray(detailsData?.episode_run_time) && detailsData.episode_run_time.length > 0 ? detailsData.episode_run_time[0] : undefined) ||
+      detailsData?.last_episode_to_air?.runtime ||
+      detailsData?.next_episode_to_air?.runtime ||
+      undefined;
     const networks = Array.isArray(detailsData?.networks) 
       ? detailsData.networks.map((n: any) => n.name).join(", ") 
       : (typeof detailsData?.networks === 'string' ? detailsData.networks : undefined);
@@ -4417,15 +4447,19 @@ app.get("/api/media/similar", async (req, res) => {
         if (recRes) {
           if (recRes.total_pages) totalPages = recRes.total_pages;
           if (Array.isArray(recRes.results)) {
-            rawItems = recRes.results.map(mapItem);
+            rawItems = recRes.results.filter((m: any) => Boolean(m.poster_path)).map(mapItem).slice(0, 20);
           }
         }
 
-        if (simRes) {
+        // Only backfill from TMDB /similar when /recommendations returned fewer than 20 relevant titles
+        if (rawItems.length < 20 && simRes) {
           if (simRes.total_pages && simRes.total_pages > totalPages) totalPages = simRes.total_pages;
           if (Array.isArray(simRes.results)) {
             const existingIds = new Set(rawItems.map(i => i.id));
-            for (const item of simRes.results.map(mapItem)) {
+            for (const m of simRes.results) {
+              if (rawItems.length >= 20) break;
+              if (!m.poster_path) continue;
+              const item = mapItem(m);
               if (!existingIds.has(item.id)) {
                 rawItems.push(item);
                 existingIds.add(item.id);

@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import { MediaItem, MediaRequest } from '../types';
 import { useI18n } from '../i18n';
-import { getTmdbPosterSrc, getTmdbPosterSrcSet, getTmdbBackdropSrcSet, POSTER_SIZES, BACKDROP_SIZES } from '../utils/imagePerf';
+import { getTmdbPosterSrc, getTmdbPosterSrcSet, getTmdbBackdropSrc, getTmdbBackdropSrcSet, POSTER_SIZES, BACKDROP_SIZES } from '../utils/imagePerf';
 
 interface DiscoverViewProps {
   trendingMedia: MediaItem[];
@@ -707,7 +707,7 @@ export default function DiscoverView({
                 className="absolute inset-0 z-0 pointer-events-none"
               >
                 <img
-                  src={heroItem.backdropUrl || heroItem.posterUrl}
+                  src={getTmdbBackdropSrc(heroItem.backdropUrl || heroItem.posterUrl, 'w1280')}
                   srcSet={getTmdbBackdropSrcSet(heroItem.backdropUrl || heroItem.posterUrl)}
                   sizes={BACKDROP_SIZES}
                   width={1280}
