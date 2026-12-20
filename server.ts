@@ -1481,7 +1481,8 @@ async function crossReferenceWithJellyfinAndRequests(items: MediaItem[], setting
       if (j.type !== item.type) return false;
       if (j.id && item.id && j.id === item.id) return true;
       const jTmdb = String((j as any).tmdbId || "").trim();
-      if (jTmdb && cleanNumericId && /^\d+$/.test(cleanNumericId) && jTmdb === cleanNumericId) return true;
+      const hasBothNumericTmdb = /^\d+$/.test(jTmdb) && /^\d+$/.test(cleanNumericId);
+      if (hasBothNumericTmdb) return jTmdb === cleanNumericId;
       return j.title && itemTitleLower && j.title.trim().toLowerCase() === itemTitleLower;
     });
     if (inLocalCatalog && (inLocalCatalog as any).status === "available") {
@@ -3136,12 +3137,13 @@ app.get("/api/media/details", async (req, res) => {
     const sqliteDB = await getSQLiteDB();
     jItems = type === "movie" ? dbGetMovies(sqliteDB, 3000, 0) : dbGetSeries(sqliteDB, 3000, 0);
     const targetTmdbNum = detailsData?.id ? String(detailsData.id) : cleanId;
-    const matched = jItems.find(
-      (j) =>
-        (targetTmdbNum && /^\d+$/.test(targetTmdbNum) && String(j.tmdbId) === targetTmdbNum) ||
-        j.id === mediaId ||
-        (j.title && title && j.title.toLowerCase() === title.toLowerCase())
-    );
+    const matched = jItems.find((j) => {
+      if (j.id === mediaId) return true;
+      const jTmdb = String(j.tmdbId || "").trim();
+      const hasBothNumericTmdb = /^\d+$/.test(jTmdb) && /^\d+$/.test(targetTmdbNum);
+      if (hasBothNumericTmdb) return jTmdb === targetTmdbNum;
+      return Boolean(j.title && title && j.title.toLowerCase() === title.toLowerCase());
+    });
     if (matched) {
       const isTrulyAvailable =
         matched.status === "available" ||
@@ -3192,10 +3194,10 @@ app.get("/api/media/details", async (req, res) => {
         progress = size > 0 ? Math.round(((size - sizeleft) / size) * 100) : 0;
       } else {
         // 2. Check live Radarr movie status (hasFile vs monitored)
-        const rMovie = radarrMovies.find((m: any) =>
-          (!isNaN(cleanTmdbIdNum) && m.tmdbId === cleanTmdbIdNum) ||
-          (m.title && m.title.toLowerCase() === titleLower)
-        );
+        const rMovie = radarrMovies.find((m: any) => {
+          if (!isNaN(cleanTmdbIdNum) && m.tmdbId) return m.tmdbId === cleanTmdbIdNum;
+          return Boolean(m.title && m.title.toLowerCase() === titleLower);
+        });
         if (rMovie) {
           if (rMovie.hasFile) {
             status = "available";
@@ -3226,10 +3228,12 @@ app.get("/api/media/details", async (req, res) => {
 
     jEpCounts = fetchedEpCounts;
     const cleanIdNum = parseInt(cleanId);
-    const sSeries = sonarrSeries.find((s: any) =>
-      (!isNaN(cleanIdNum) && (s.tvdbId === cleanIdNum || s.tmdbId === cleanIdNum)) ||
-      (s.title && s.title.toLowerCase() === title.toLowerCase())
-    );
+    const sSeries = sonarrSeries.find((s: any) => {
+      if (!isNaN(cleanIdNum) && (s.tmdbId || s.tvdbId)) {
+        return s.tmdbId === cleanIdNum || s.tvdbId === cleanIdNum;
+      }
+      return Boolean(s.title && s.title.toLowerCase() === title.toLowerCase());
+    });
     if (sSeries) {
       sonarrStats = sSeries.statistics;
       const stats = sSeries.statistics || {};
