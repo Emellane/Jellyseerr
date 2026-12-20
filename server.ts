@@ -3209,6 +3209,7 @@ app.get("/api/media/details", async (req, res) => {
 
   // Cross-reference with Radarr / Sonarr + Download Queue + Jellyfin episodes in PARALLEL
   let sonarrStats: any = null;
+  let matchedSonarrSeries: any = null;
   let jEpCounts: Record<number, number> = {};
 
   if (type === "movie" && !inJellyfin) {
@@ -3283,6 +3284,7 @@ app.get("/api/media/details", async (req, res) => {
       );
     });
     if (sSeries) {
+      matchedSonarrSeries = sSeries;
       sonarrStats = sSeries.statistics;
       const stats = sSeries.statistics || {};
       const isFullyAvailable = stats.totalEpisodeCount > 0
@@ -3313,16 +3315,18 @@ app.get("/api/media/details", async (req, res) => {
       const sNum = s.season_number;
       const totalEpCount = s.episode_count || 0;
       const jCount = jEpCounts[sNum] || 0;
+      const sonarrSeasonCount = matchedSonarrSeries?.seasons?.find((ss: any) => ss.seasonNumber === sNum)?.statistics?.episodeFileCount || 0;
+      const effectiveEpCount = Math.max(jCount, sonarrSeasonCount);
 
       if (sNum > 0) {
         totalExpectedEpisodes += totalEpCount;
-        totalAvailableEpisodes += Math.min(jCount, totalEpCount > 0 ? totalEpCount : jCount);
+        totalAvailableEpisodes += Math.min(effectiveEpCount, totalEpCount > 0 ? totalEpCount : effectiveEpCount);
       }
 
       let seasonStatus = "none";
-      if (totalEpCount > 0 && jCount >= totalEpCount) {
+      if (totalEpCount > 0 && effectiveEpCount >= totalEpCount) {
         seasonStatus = "available";
-      } else if (jCount > 0) {
+      } else if (effectiveEpCount > 0) {
         seasonStatus = "partially_available";
       }
 
@@ -3340,7 +3344,7 @@ app.get("/api/media/details", async (req, res) => {
         seasonNumber: sNum,
         name: s.name || `Saison ${sNum}`,
         episodeCount: totalEpCount,
-        jellyfinEpisodeCount: jCount,
+        jellyfinEpisodeCount: effectiveEpCount,
         status: seasonStatus,
         airDate: s.air_date,
         posterPath: s.poster_path ? `https://image.tmdb.org/t/p/w500${s.poster_path}` : null
@@ -3895,7 +3899,8 @@ app.get("/api/media/tv/:id/season/:seasonNumber", async (req, res) => {
   const { id, seasonNumber } = req.params;
   const db = getDB();
   const cleanId = String(id).replace("tv_", "").replace("movie_", "").replace("jellyfin_", "");
-  const sNum = parseInt(seasonNumber) || 1;
+  const parsedSeason = parseInt(seasonNumber, 10);
+  const sNum = Number.isNaN(parsedSeason) ? 1 : parsedSeason;
   const title = req.query.title ? String(req.query.title).trim() : "";
 
   try {
@@ -3975,37 +3980,74 @@ app.get("/api/media/tv/:id/season/:seasonNumber", async (req, res) => {
       });
     }
 
-    // 3. Cross-reference episode file availability with Sonarr / Jellyfin if enabled
+    // 3. Cross-reference episode file availability with Sonarr + Jellyfin
     let sonarrEpisodes: any[] = [];
-    if (db.settings.sonarrEnabled) {
-      try {
-        const sonarrSeries = await fetchSonarrSeries(db.settings);
-        const cleanIdNum = parseInt(cleanId);
-        const sSeries = sonarrSeries.find((s: any) => 
-          (!isNaN(cleanIdNum) && (s.tvdbId === cleanIdNum || s.tmdbId === cleanIdNum)) ||
-          (s.title && title && s.title.toLowerCase() === title.toLowerCase())
-        );
-        if (sSeries && sSeries.id) {
-          const epRes = await fetch(`${db.settings.sonarrUrl.replace(/\/$/, '')}/api/v3/episode?seriesId=${sSeries.id}&seasonNumber=${sNum}`, {
-            headers: { "X-Api-Key": db.settings.sonarrApiKey || "" }
+    const jellyfinAvailableEps = new Set<number>();
+    const cleanIdNum = parseInt(tmdbTvId, 10);
+
+    await Promise.all([
+      (async () => {
+        if (!db.settings.sonarrEnabled) return;
+        try {
+          const sonarrSeries = await fetchSonarrSeries(db.settings);
+          const sSeries = sonarrSeries.find((s: any) => {
+            if (!isNaN(cleanIdNum) && s.tmdbId) return s.tmdbId === cleanIdNum;
+            if (!isNaN(cleanIdNum) && s.tvdbId === cleanIdNum) return true;
+            return Boolean(s.title && title && s.title.toLowerCase() === title.toLowerCase());
           });
-          if (epRes.ok) {
-            sonarrEpisodes = await epRes.json();
+          if (sSeries && sSeries.id) {
+            const epRes = await fetch(`${db.settings.sonarrUrl.replace(/\/$/, '')}/api/v3/episode?seriesId=${sSeries.id}&seasonNumber=${sNum}`, {
+              headers: { "X-Api-Key": db.settings.sonarrApiKey || "" },
+              signal: AbortSignal.timeout(5000)
+            });
+            if (epRes.ok) {
+              sonarrEpisodes = await epRes.json();
+            }
           }
+        } catch (sErr) {
+          console.warn("Error fetching Sonarr episode files:", sErr);
         }
-      } catch (sErr) {
-        console.warn("Error fetching Sonarr episode files:", sErr);
-      }
-    }
+      })(),
+      (async () => {
+        if (!db.settings.jellyfinEnabled || !db.settings.jellyfinUrl || !db.settings.jellyfinApiKey) return;
+        try {
+          const sqliteDB = await getSQLiteDB();
+          const allSeries = dbGetSeries(sqliteDB, 5000, 0);
+          const localSeries = allSeries.find((s: any) =>
+            (!isNaN(cleanIdNum) && String(s.tmdbId) === String(cleanIdNum)) ||
+            (title && s.title && s.title.toLowerCase() === title.toLowerCase())
+          );
+          const jfSeriesId = (localSeries as any)?.jellyfinId ||
+            (localSeries?.id?.startsWith("jellyfin_") ? localSeries.id.replace("jellyfin_", "") : null);
+          if (jfSeriesId) {
+            const jUrl = `${db.settings.jellyfinUrl.replace(/\/$/, '')}/Shows/${encodeURIComponent(jfSeriesId)}/Episodes?Season=${sNum}&Fields=Path`;
+            const jRes = await fetch(jUrl, {
+              headers: buildJellyfinHeaders(db.settings.jellyfinApiKey),
+              signal: AbortSignal.timeout(5000)
+            });
+            if (jRes.ok) {
+              const jData = await jRes.json();
+              for (const jEp of (jData?.Items || [])) {
+                if (typeof jEp.IndexNumber === "number") {
+                  jellyfinAvailableEps.add(jEp.IndexNumber);
+                }
+              }
+            }
+          }
+        } catch {
+          // ignore Jellyfin episode lookup error
+        }
+      })()
+    ]);
 
     const hasSonarrData = sonarrEpisodes.length > 0;
 
     episodesList = episodesList.map((ep) => {
-      let hasFile = false;
+      let hasFile = jellyfinAvailableEps.has(ep.episodeNumber);
       if (hasSonarrData) {
         const sEp = sonarrEpisodes.find((se: any) => se.episodeNumber === ep.episodeNumber);
         if (sEp) {
-          hasFile = Boolean(sEp.hasFile);
+          if (sEp.hasFile) hasFile = true;
           if (!ep.overview && sEp.overview) ep.overview = sEp.overview;
           if (!ep.airDate && sEp.airDate) ep.airDate = sEp.airDate;
         }
@@ -4013,7 +4055,8 @@ app.get("/api/media/tv/:id/season/:seasonNumber", async (req, res) => {
 
       return {
         ...ep,
-        hasFile
+        hasFile,
+        available: hasFile
       };
     });
 
