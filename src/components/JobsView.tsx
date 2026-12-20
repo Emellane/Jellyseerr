@@ -325,7 +325,7 @@ export function JobsView() {
             </p>
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap self-start md:self-auto">
+          <div className="flex items-center gap-2 flex-wrap md:flex-nowrap shrink-0 self-start md:self-auto">
             <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#09090b] border border-zinc-800 text-[11px] font-mono text-emerald-400">
               <span className={`w-1.5 h-1.5 rounded-full bg-emerald-400 ${hasRunningJob ? 'animate-ping' : 'animate-pulse'}`} />
               <span>SYNC {hasRunningJob ? '2S' : '5S'}</span>

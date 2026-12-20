@@ -1067,13 +1067,13 @@ export default function MediaDetailView({
             {/* Left Column (2/3 width) */}
             <div className="lg:col-span-2 space-y-8 text-left">
               
-              {/* Content Tags Badges (Fixed single-row height to prevent layout shift) */}
+              {/* Content Tags Badges (min-height prevents shift, flex-wrap prevents clipping) */}
               {(media.tags === undefined || media.tags.length > 0) && (
                 <div className="space-y-2">
                   <span className="text-[10px] font-extrabold text-zinc-400 uppercase tracking-wider font-mono flex items-center gap-1.5">
                     <Tag size={12} className="text-zinc-400" /> Tags du contenu
                   </span>
-                  <div className="flex items-center gap-2 overflow-x-auto no-scrollbar h-7">
+                  <div className="flex flex-wrap items-center gap-2 min-h-[28px]">
                     {media.tags === undefined ? (
                       Array.from({ length: 6 }).map((_, idx) => (
                         <div
@@ -1438,6 +1438,12 @@ export default function MediaDetailView({
                                   const formattedAir = formatAirDate(ep.airDate);
                                   const tempBadge = getTemporalBadge(ep.airDate);
                                   const epCode = `E${String(ep.episodeNumber).padStart(2, '0')}`;
+                                  const isFutureEp = ep.airDate ? new Date(ep.airDate).getTime() > Date.now() : false;
+                                  const canPlayEpisode =
+                                    (media.status === 'available' || media.status === 'partially_available') &&
+                                    settings.jellyfinEnabled &&
+                                    !isFutureEp &&
+                                    ep.available !== false;
 
                                   return (
                                     <div
@@ -1447,15 +1453,15 @@ export default function MediaDetailView({
                                       <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
                                         <div className="space-y-2 flex-1 min-w-0">
                                           <div className="flex flex-wrap items-center gap-2">
-                                            <span className="px-1.5 py-0.5 rounded bg-[#111113] border border-zinc-800 text-[10px] font-mono font-bold text-zinc-300">
+                                            <span className="px-1.5 py-0.5 rounded bg-[#111113] border border-zinc-800 text-[10px] font-mono font-bold text-zinc-300 shrink-0">
                                               {epCode}
                                             </span>
                                             <span className="text-sm font-bold text-white">
                                               {ep.name || `Épisode ${ep.episodeNumber}`}
                                             </span>
 
-                                            {(media.status === 'available' || media.status === 'partially_available') &&
-                                              settings.jellyfinEnabled && (
+                                            <div className="flex items-center gap-1.5 shrink-0">
+                                              {canPlayEpisode && (
                                                 <button
                                                   type="button"
                                                   onClick={(e) => {
@@ -1474,25 +1480,26 @@ export default function MediaDetailView({
                                                 </button>
                                               )}
 
-                                            {isAdmin && (
-                                              <button
-                                                type="button"
-                                                onClick={(e) => {
-                                                  e.stopPropagation();
-                                                  setSearchTargetEpisode({
-                                                    seasonNumber: sNum,
-                                                    episodeNumber: ep.episodeNumber,
-                                                    episodeTitle: ep.name,
-                                                  });
-                                                  setShowInteractiveSearch(true);
-                                                }}
-                                                className="px-2 py-0.5 rounded-md bg-[#111113] hover:bg-zinc-800 border border-zinc-800 hover:border-zinc-600 text-zinc-300 hover:text-white text-[11px] font-mono transition-colors cursor-pointer inline-flex items-center gap-1"
-                                                title="Recherche interactive pour cet épisode"
-                                              >
-                                                <Search size={11} />
-                                                <span>Releases</span>
-                                              </button>
-                                            )}
+                                              {isAdmin && (
+                                                <button
+                                                  type="button"
+                                                  onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    setSearchTargetEpisode({
+                                                      seasonNumber: sNum,
+                                                      episodeNumber: ep.episodeNumber,
+                                                      episodeTitle: ep.name,
+                                                    });
+                                                    setShowInteractiveSearch(true);
+                                                  }}
+                                                  className="px-2 py-0.5 rounded-md bg-[#111113] hover:bg-zinc-800 border border-zinc-800 hover:border-zinc-600 text-zinc-300 hover:text-white text-[11px] font-mono transition-colors cursor-pointer inline-flex items-center gap-1"
+                                                  title="Recherche interactive pour cet épisode"
+                                                >
+                                                  <Search size={11} />
+                                                  <span>Releases</span>
+                                                </button>
+                                              )}
+                                            </div>
                                           </div>
 
                                           {(formattedAir || tempBadge) && (

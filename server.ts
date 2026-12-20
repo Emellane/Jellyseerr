@@ -1045,7 +1045,12 @@ async function fetchTMDBPopularMovies(settings: AppSettings, page: number = 1): 
 async function fetchTMDBPopularSeries(settings: AppSettings, page: number = 1): Promise<MediaItem[]> {
   const allSeries: MediaItem[] = [];
   try {
-    const data = await fetchFromTMDB("/tv/popular", `&language=fr-FR&page=${page}`, settings);
+    // Use /discover/tv excluding Talk (10767), News (10763) & Reality (10764) so popular series only show scripted TV series
+    const data = await fetchFromTMDB(
+      "/discover/tv",
+      `&language=fr-FR&sort_by=popularity.desc&without_genres=10767,10763,10764&page=${page}`,
+      settings
+    );
     if (data && Array.isArray(data.results)) {
       const items = data.results.map((item: any) => {
         const posterUrl = item.poster_path 

@@ -103,8 +103,8 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
 
   return (
     <div className="space-y-6 pb-16 text-zinc-100 font-sans text-left">
-      {/* Top Header Navigation & Inline Filter Pills */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-zinc-800/80 pb-4">
+      {/* Top Header Navigation & Genre Filter Pills (stacked cleanly on 2 rows) */}
+      <div className="flex flex-col gap-3.5 border-b border-zinc-800/80 pb-4">
         <div className="flex items-center gap-3.5">
           <button
             onClick={onClearSearch}

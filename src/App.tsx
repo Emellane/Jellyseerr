@@ -219,6 +219,8 @@ export default function App() {
       return;
     }
     setActiveTab(tab);
+    setHasSearched(false);
+    setSearchQuery('');
     setSelectedMedia(null);
     setSelectedGenreView(null);
     setSelectedCategoryOverview(null);
@@ -1562,7 +1564,7 @@ export default function App() {
             </div>
 
             {/* Center: Desktop horizontal navigation */}
-            <nav className="hidden lg:flex items-center gap-1 overflow-x-auto no-scrollbar">
+            <nav className="hidden lg:flex items-center gap-0.5 xl:gap-1 min-w-0 overflow-x-auto no-scrollbar">
               {[
                 { id: 'discover', label: 'Découvrir', icon: Sparkles },
                 { id: 'movies', label: 'Films', icon: Film },
@@ -1596,13 +1598,13 @@ export default function App() {
                   <button
                     key={navItem.id}
                     onClick={() => handleTabSelect(navItem.id)}
-                    className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                    className={`flex items-center gap-1 xl:gap-1.5 px-1.5 xl:px-2.5 py-1.5 rounded-lg text-[11px] xl:text-xs font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                       isActive
                         ? 'bg-white text-zinc-950 shadow-sm'
                         : 'text-zinc-400 hover:text-white hover:bg-zinc-900'
                     }`}
                   >
-                    <Icon size={14} />
+                    <Icon size={13} className="shrink-0" />
                     <span>{navItem.label}</span>
                     {navItem.badge > 0 && (
                       <span
@@ -1623,8 +1625,8 @@ export default function App() {
             </nav>
 
             {/* Right: Compact Search + User Profile */}
-            <div className="flex items-center gap-2.5 shrink-0">
-              <form onSubmit={handleGlobalSearch} className="w-36 sm:w-44 xl:w-52 relative">
+            <div className="flex items-center gap-2 shrink-0">
+              <form onSubmit={handleGlobalSearch} className="w-32 sm:w-36 xl:w-48 relative">
                 <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none">
                   {isSearching ? <Loader2 size={13} className="animate-spin text-zinc-300" /> : <Search size={13} />}
                 </span>
@@ -1633,7 +1635,7 @@ export default function App() {
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Rechercher... (Ctrl+K)"
+                  placeholder="Rechercher..."
                   className="w-full bg-[#111113] border border-zinc-800 hover:border-zinc-700 focus:border-zinc-500 rounded-lg pl-8 pr-7 py-1.5 text-xs text-zinc-100 focus:outline-none transition-all placeholder:text-zinc-500"
                 />
                 {searchQuery && (
