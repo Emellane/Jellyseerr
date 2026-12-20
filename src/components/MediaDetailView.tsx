@@ -999,7 +999,7 @@ export default function MediaDetailView({
                     title="Recherche interactive de releases (Radarr / Sonarr)"
                   >
                     <Search size={14} className="text-zinc-300" />
-                    <span>Releases</span>
+                    <span>Recherche</span>
                   </button>
                 )}
 
@@ -1496,7 +1496,7 @@ export default function MediaDetailView({
                                                   title="Recherche interactive pour cet épisode"
                                                 >
                                                   <Search size={11} />
-                                                  <span>Releases</span>
+                                                  <span>Recherche</span>
                                                 </button>
                                               )}
                                             </div>

@@ -556,7 +556,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                             title="Rechercher et forcer une autre release"
                           >
                             <Search size={11} />
-                            <span className="hidden sm:inline">Releases</span>
+                            <span className="hidden sm:inline">Recherche</span>
                             {isSearchOpen ? <ChevronUp size={11} /> : <ChevronDown size={11} />}
                           </button>
                         )}
