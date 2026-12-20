@@ -34,41 +34,90 @@ export interface JobItem {
   currentStep?: string;
 }
 
-const PRESETS = [
-  { label: '5 min', fullLabel: 'Toutes les 5 minutes', value: '5min', cron: '*/5 * * * *' },
-  { label: '15 min', fullLabel: 'Toutes les 15 minutes', value: '15min', cron: '*/15 * * * *' },
-  { label: '30 min', fullLabel: 'Toutes les 30 minutes', value: '30min', cron: '*/30 * * * *' },
-  { label: '1 heure', fullLabel: 'Une fois par heure', value: '1hour', cron: '0 * * * *' },
-  { label: 'Quotidien', fullLabel: 'Une fois par jour', value: 'daily', cron: '0 4 * * *' },
-  { label: 'Hebdo', fullLabel: 'Une fois par semaine', value: 'weekly', cron: '0 0 * * 0' },
-  { label: 'Personnalisé', fullLabel: 'Expression Cron personnalisée', value: 'custom', cron: '' },
-];
-
-const DAYS_OF_WEEK = [
-  { label: 'Dimanche', value: 0 },
-  { label: 'Lundi', value: 1 },
-  { label: 'Mardi', value: 2 },
-  { label: 'Mercredi', value: 3 },
-  { label: 'Jeudi', value: 4 },
-  { label: 'Vendredi', value: 5 },
-  { label: 'Samedi', value: 6 },
-];
-
 type JobFilter = 'all' | 'running' | 'process' | 'command';
 
-const JOB_DESCRIPTIONS: Record<string, string> = {
-  scan_recent_jellyfin: 'Indexe rapidement les derniers films et séries ajoutés dans Jellyfin.',
-  scan_full_jellyfin: 'Analyse complète de toutes les bibliothèques Jellyfin actives dans SQLite.',
-  scan_radarr: 'Synchronise le catalogue de films et leur état de téléchargement depuis Radarr.',
-  scan_sonarr: 'Synchronise les séries, saisons et épisodes disponibles depuis Sonarr.',
-  sync_media_availability: 'Croise Jellyfin, Radarr et Sonarr pour passer les demandes en Disponible.',
-  sync_downloads: 'Met à jour la progression de la file d’attente active (Radarr / Sonarr / qBittorrent).',
-  reset_download_sync: 'Réinitialise le suivi de synchronisation de la file de téléchargements.',
-  clean_image_cache: 'Vide le cache mémoire des jaquettes et images proxy Jellyfin.',
-};
+function formatHumanCron(cron: string, lang: 'fr' | 'en', days: string[]): string {
+  const c = (cron || '').trim();
+  const minMatch = c.match(/^\*\/(\d+)\s+\*\s+\*\s+\*\s+\*$/);
+  if (minMatch) {
+    const n = minMatch[1];
+    return lang === 'en' ? `Every ${n} minutes` : `Toutes les ${n} minutes`;
+  }
+  const hourMatch = c.match(/^0\s+\*\/(\d+)\s+\*\s+\*\s+\*$/);
+  if (hourMatch) {
+    const n = hourMatch[1];
+    return lang === 'en' ? `Every ${n} hours` : `Toutes les ${n} heures`;
+  }
+  if (c === '0 * * * *') return lang === 'en' ? 'Every hour' : 'Toutes les heures';
+  const dailyMatch = c.match(/^(\d{1,2})\s+(\d{1,2})\s+\*\s+\*\s+\*$/);
+  if (dailyMatch) {
+    const hh = dailyMatch[2].padStart(2, '0');
+    const mm = dailyMatch[1].padStart(2, '0');
+    return lang === 'en' ? `Daily at ${hh}:${mm}` : `Tous les jours à ${hh}h${mm}`;
+  }
+  const weeklyMatch = c.match(/^(\d{1,2})\s+(\d{1,2})\s+\*\s+\*\s+(\d)$/);
+  if (weeklyMatch) {
+    const hh = weeklyMatch[2].padStart(2, '0');
+    const mm = weeklyMatch[1].padStart(2, '0');
+    const dayName = days[parseInt(weeklyMatch[3], 10)] || days[0];
+    return lang === 'en' ? `Every ${dayName} at ${hh}:${mm}` : `Chaque ${dayName.toLowerCase()} à ${hh}h${mm}`;
+  }
+  return c;
+}
+
+function formatRelativeNextRun(iso: string | null | undefined, lang: 'fr' | 'en'): string | null {
+  if (!iso) return null;
+  const target = new Date(iso).getTime();
+  if (Number.isNaN(target)) return null;
+  const diffSec = Math.max(0, Math.round((target - Date.now()) / 1000));
+  if (diffSec < 60) return lang === 'en' ? `in ${diffSec}s` : `dans ${diffSec}s`;
+  const diffMin = Math.round(diffSec / 60);
+  if (diffMin < 60) {
+    return lang === 'en'
+      ? `in ${diffMin} minute${diffMin > 1 ? 's' : ''}`
+      : `dans ${diffMin} minute${diffMin > 1 ? 's' : ''}`;
+  }
+  const diffHours = Math.round(diffMin / 60);
+  if (diffHours < 24) {
+    return lang === 'en'
+      ? `in ${diffHours} hour${diffHours > 1 ? 's' : ''}`
+      : `dans ${diffHours} heure${diffHours > 1 ? 's' : ''}`;
+  }
+  const diffDays = Math.round(diffHours / 24);
+  return lang === 'en'
+    ? `in ${diffDays} day${diffDays > 1 ? 's' : ''}`
+    : `dans ${diffDays} jour${diffDays > 1 ? 's' : ''}`;
+}
 
 export function JobsView() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
+  const presets = useMemo(
+    () => [
+      { label: t('jobs.preset5min'), value: '5min', cron: '*/5 * * * *' },
+      { label: t('jobs.preset15min'), value: '15min', cron: '*/15 * * * *' },
+      { label: t('jobs.preset30min'), value: '30min', cron: '*/30 * * * *' },
+      { label: t('jobs.preset1hour'), value: '1hour', cron: '0 * * * *' },
+      { label: t('jobs.presetDaily'), value: 'daily', cron: '0 4 * * *' },
+      { label: t('jobs.presetWeekly'), value: 'weekly', cron: '0 0 * * 0' },
+      { label: t('jobs.presetCustom'), value: 'custom', cron: '' },
+    ],
+    [t]
+  );
+  const daysOfWeek = useMemo(
+    () => [
+      { label: t('jobs.day0'), value: 0 },
+      { label: t('jobs.day1'), value: 1 },
+      { label: t('jobs.day2'), value: 2 },
+      { label: t('jobs.day3'), value: 3 },
+      { label: t('jobs.day4'), value: 4 },
+      { label: t('jobs.day5'), value: 5 },
+      { label: t('jobs.day6'), value: 6 },
+    ],
+    [t]
+  );
+  const dayLabels = useMemo(() => daysOfWeek.map((d) => d.label), [daysOfWeek]);
+  const getJobDisplayName = (job: JobItem) => t(`jobs.names.${job.handler}`, { defaultValue: job.name });
+  const getJobDescription = (job: JobItem) => t(`jobs.descriptions.${job.handler}`, { defaultValue: '' });
   const [jobs, setJobs] = useState<JobItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -147,7 +196,8 @@ export function JobsView() {
       if (filter === 'process' && job.type !== 'process') return false;
       if (filter === 'command' && job.type !== 'command') return false;
       if (q) {
-        const hay = `${job.name} ${job.humanCron || ''} ${job.cron} ${job.type}`.toLowerCase();
+        const displayName = getJobDisplayName(job);
+        const hay = `${displayName} ${job.name} ${formatHumanCron(job.cron, lang, dayLabels)} ${job.cron} ${job.type}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -163,13 +213,16 @@ export function JobsView() {
       if (res.ok && data.success) {
         setToast({
           type: 'success',
-          message: `Disponibilités synchronisées : ${data.availableCount}/${data.totalRequests} disponibles (${data.updatedCount} mise${data.updatedCount > 1 ? 's' : ''} à jour).`,
+          message:
+            lang === 'en'
+              ? `Availability synced: ${data.availableCount}/${data.totalRequests} available (${data.updatedCount} updated).`
+              : `Disponibilités synchronisées : ${data.availableCount}/${data.totalRequests} disponibles (${data.updatedCount} mise${data.updatedCount > 1 ? 's' : ''} à jour).`,
         });
       } else {
-        setToast({ type: 'error', message: data.error || 'Échec de la synchronisation des disponibilités.' });
+        setToast({ type: 'error', message: data.error || t('jobs.toastSyncError') });
       }
     } catch {
-      setToast({ type: 'error', message: 'Erreur réseau lors de la synchronisation.' });
+      setToast({ type: 'error', message: t('jobs.toastNetworkError') });
     } finally {
       setIsSyncingAvailability(false);
     }
@@ -182,13 +235,13 @@ export function JobsView() {
       const res = await fetch(`/api/jobs/${job.id}/run`, { method: 'POST' });
       const data = await res.json();
       if (res.ok && data.success) {
-        setToast({ type: 'success', message: data.message || `Tâche "${job.name}" lancée avec succès.` });
+        setToast({ type: 'success', message: t('jobs.toastRunSuccess', { name: getJobDisplayName(job) }) });
         fetchJobs(true);
       } else {
-        setToast({ type: 'error', message: data.error || "Erreur lors de l'exécution de la tâche." });
+        setToast({ type: 'error', message: data.error || t('jobs.toastRunError') });
       }
     } catch (err: any) {
-      setToast({ type: 'error', message: err.message || "Erreur de connexion lors de l'exécution de la tâche." });
+      setToast({ type: 'error', message: err.message || t('jobs.toastRunError') });
     } finally {
       setRunningJobId(null);
     }
@@ -245,7 +298,7 @@ export function JobsView() {
 
     const finalCron = getComputedCron().trim();
     if (!finalCron) {
-      setToast({ type: 'error', message: 'Veuillez saisir une expression cron valide.' });
+      setToast({ type: 'error', message: t('jobs.toastCronRequired') });
       return;
     }
 
@@ -258,14 +311,14 @@ export function JobsView() {
       });
       const data = await res.json();
       if (res.ok && data.success) {
-        setToast({ type: 'success', message: `Planification de "${editingJob.name}" mise à jour.` });
+        setToast({ type: 'success', message: t('jobs.toastCronUpdated', { name: getJobDisplayName(editingJob) }) });
         setEditingJob(null);
         fetchJobs(true);
       } else {
-        setToast({ type: 'error', message: data.error || 'Expression cron invalide.' });
+        setToast({ type: 'error', message: data.error || t('jobs.toastCronInvalid') });
       }
     } catch (err: any) {
-      setToast({ type: 'error', message: err.message || 'Échec de la sauvegarde.' });
+      setToast({ type: 'error', message: err.message || t('jobs.toastSaveError') });
     } finally {
       setIsSaving(false);
     }
@@ -274,7 +327,7 @@ export function JobsView() {
   const formatLastRun = (iso?: string) => {
     if (!iso) return null;
     try {
-      return new Date(iso).toLocaleString('fr-FR', {
+      return new Date(iso).toLocaleString(lang === 'en' ? 'en-US' : 'fr-FR', {
         day: '2-digit',
         month: '2-digit',
         hour: '2-digit',
@@ -405,10 +458,10 @@ export function JobsView() {
           <div className="flex items-center gap-1.5 flex-wrap pt-2 sm:pt-2">
             {(
               [
-                { id: 'all', label: 'Toutes', count: stats.total },
-                { id: 'running', label: 'En cours', count: stats.running },
-                { id: 'process', label: 'Processus', count: stats.processes },
-                { id: 'command', label: 'Commandes', count: stats.commands },
+                { id: 'all', label: t('jobs.filterAll'), count: stats.total },
+                { id: 'running', label: t('jobs.filterRunning'), count: stats.running },
+                { id: 'process', label: t('jobs.filterProcess'), count: stats.processes },
+                { id: 'command', label: t('jobs.filterCommand'), count: stats.commands },
               ] as const
             ).map((tab) => {
               const active = filter === tab.id;
@@ -441,7 +494,7 @@ export function JobsView() {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Filtrer une tâche..."
+              placeholder={t('jobs.searchPlaceholder')}
               className="w-full bg-[#09090b] border border-zinc-800 rounded-lg pl-8 pr-8 py-1.5 text-xs text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-zinc-500 transition-colors"
             />
             {searchQuery && (
@@ -464,9 +517,9 @@ export function JobsView() {
       ) : filteredJobs.length === 0 ? (
         <div className="bg-[#111113] border border-zinc-800 rounded-2xl p-12 text-center space-y-2">
           <Clock size={28} className="mx-auto text-zinc-600" />
-          <p className="text-sm font-semibold text-zinc-300">Aucune tâche trouvée</p>
+          <p className="text-sm font-semibold text-zinc-300">{t('jobs.emptyTitle')}</p>
           <p className="text-xs text-zinc-500">
-            Essayez de modifier votre filtre ou votre recherche.
+            {t('jobs.emptyDesc')}
           </p>
         </div>
       ) : (
@@ -475,17 +528,19 @@ export function JobsView() {
             const isProcess = job.type === 'process';
             const isRunningThis = runningJobId === job.id || Boolean(job.isRunning);
             const lastRunStr = formatLastRun(job.lastRun);
-            const nextRunStr =
-              job.nextRunFormatted ||
-              (job.nextRun
-                ? new Date(job.nextRun).toLocaleString('fr-FR', {
-                    day: '2-digit',
-                    month: '2-digit',
-                    year: 'numeric',
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  })
-                : 'Inconnue');
+            const nextRunStr = job.nextRun
+              ? new Date(job.nextRun).toLocaleString(lang === 'en' ? 'en-US' : 'fr-FR', {
+                  day: '2-digit',
+                  month: '2-digit',
+                  year: 'numeric',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })
+              : t('jobs.unknown');
+            const nextRunRel = formatRelativeNextRun(job.nextRun, lang);
+            const humanCronStr = formatHumanCron(job.cron, lang, dayLabels);
+            const jobDisplayName = getJobDisplayName(job);
+            const jobDescription = getJobDescription(job);
 
             return (
               <div
@@ -515,7 +570,7 @@ export function JobsView() {
 
                     <div className="min-w-0 flex-1 space-y-1.5">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <h3 className="text-sm font-bold text-white truncate">{job.name}</h3>
+                        <h3 className="text-sm font-bold text-white truncate">{jobDisplayName}</h3>
                         <span
                           className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase tracking-wider border ${
                             isProcess
@@ -523,32 +578,32 @@ export function JobsView() {
                               : 'bg-amber-500/10 text-amber-300 border-amber-500/30'
                           }`}
                         >
-                          {isProcess ? 'Processus' : 'Commande'}
+                          {isProcess ? t('jobs.typeProcess') : t('jobs.typeCommand')}
                         </span>
                         {job.isRunning ? (
                           <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
                             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                            En cours
+                            {t('jobs.statusRunning')}
                           </span>
                         ) : (
                           <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-mono text-zinc-400 bg-[#09090b] border border-zinc-800/80">
                             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500/70" />
-                            Planifiée
+                            {t('jobs.statusScheduled')}
                           </span>
                         )}
                       </div>
 
-                      {JOB_DESCRIPTIONS[job.handler] && (
+                      {jobDescription && (
                         <p className="text-[11px] text-zinc-500 leading-snug">
-                          {JOB_DESCRIPTIONS[job.handler]}
+                          {jobDescription}
                         </p>
                       )}
 
                       <div className="flex items-center gap-2.5 flex-wrap text-[11px] text-zinc-400">
-                        {job.humanCron && (
+                        {humanCronStr && (
                           <span className="inline-flex items-center gap-1.5">
                             <Clock size={12} className="text-zinc-500" />
-                            <span className="text-zinc-300">{job.humanCron}</span>
+                            <span className="text-zinc-300">{humanCronStr}</span>
                           </span>
                         )}
                         <code className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[#09090b] border border-zinc-800 text-zinc-400">
@@ -556,7 +611,7 @@ export function JobsView() {
                         </code>
                         {lastRunStr && (
                           <span className="text-[11px] text-zinc-500 font-mono">
-                            Dernière : <span className="text-zinc-400">{lastRunStr}</span>
+                            {t('jobs.lastRun')} <span className="text-zinc-400">{lastRunStr}</span>
                           </span>
                         )}
                       </div>
@@ -566,7 +621,7 @@ export function JobsView() {
                         <div className="pt-2 space-y-1.5 max-w-xl">
                           <div className="flex items-center justify-between text-[11px] font-mono">
                             <span className="text-zinc-300 truncate pr-3" title={job.currentStep}>
-                              {job.currentStep || 'Analyse / Synchronisation en cours...'}
+                              {job.currentStep || t('jobs.runningFallback')}
                             </span>
                             <span className="text-white font-bold shrink-0">{job.progress ?? 0}%</span>
                           </div>
@@ -585,13 +640,13 @@ export function JobsView() {
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between lg:justify-end gap-3.5 pt-3 lg:pt-0 border-t lg:border-t-0 border-zinc-800/80 shrink-0">
                     <div className="text-left lg:text-right min-w-[155px]">
                       <p className="text-[10px] font-mono uppercase tracking-wider text-zinc-500">
-                        Prochaine exécution
+                        {t('jobs.nextRun')}
                       </p>
                       <p className="text-xs font-mono font-semibold text-zinc-200 mt-0.5">
                         {nextRunStr}
                       </p>
-                      {job.nextRunRelative && job.nextRunRelative !== 'Inconnue' && (
-                        <p className="text-[11px] text-zinc-400">{job.nextRunRelative}</p>
+                      {nextRunRel && (
+                        <p className="text-[11px] text-zinc-400">{nextRunRel}</p>
                       )}
                     </div>
 
@@ -601,7 +656,7 @@ export function JobsView() {
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#09090b] hover:bg-zinc-900 border border-zinc-800 hover:border-zinc-600 text-zinc-200 font-semibold text-xs transition-colors cursor-pointer"
                       >
                         <Pencil size={12} />
-                        <span>Modifier</span>
+                        <span>{t('jobs.edit')}</span>
                       </button>
 
                       <button
@@ -614,7 +669,7 @@ export function JobsView() {
                         ) : (
                           <Play size={12} className="fill-current" />
                         )}
-                        <span>{isRunningThis ? 'En cours...' : 'Exécuter'}</span>
+                        <span>{isRunningThis ? t('jobs.runningBtn') : t('jobs.run')}</span>
                       </button>
                     </div>
                   </div>
@@ -641,8 +696,8 @@ export function JobsView() {
                   <Clock size={15} />
                 </div>
                 <div>
-                  <h3 className="text-sm font-bold text-white">Planification de la tâche</h3>
-                  <p className="text-[11px] text-zinc-400 truncate max-w-[320px]">{editingJob.name}</p>
+                  <h3 className="text-sm font-bold text-white">{t('jobs.modalTitle')}</h3>
+                  <p className="text-[11px] text-zinc-400 truncate max-w-[320px]">{getJobDisplayName(editingJob)}</p>
                 </div>
               </div>
               <button
@@ -659,9 +714,9 @@ export function JobsView() {
               <div className="bg-[#09090b] p-3.5 rounded-xl border border-zinc-800 flex items-center justify-between gap-3">
                 <div className="space-y-0.5">
                   <p className="text-[10px] font-mono uppercase tracking-wider text-zinc-500">
-                    Fréquence actuelle
+                    {t('jobs.currentFrequency')}
                   </p>
-                  <p className="text-xs font-semibold text-zinc-200">{editingJob.humanCron || 'Personnalisée'}</p>
+                  <p className="text-xs font-semibold text-zinc-200">{formatHumanCron(editingJob.cron, lang, dayLabels) || t('jobs.custom')}</p>
                 </div>
                 <code className="text-xs font-mono bg-[#111113] border border-zinc-800 text-zinc-300 px-2.5 py-1 rounded-lg">
                   {editingJob.cron}
@@ -671,10 +726,10 @@ export function JobsView() {
               {/* Preset Selector Pills */}
               <div className="space-y-2">
                 <label className="text-[11px] font-mono uppercase tracking-wider font-bold text-zinc-400 block">
-                  Nouvelle fréquence
+                  {t('jobs.newFrequency')}
                 </label>
                 <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
-                  {PRESETS.map((p) => {
+                  {presets.map((p) => {
                     const active = selectedPreset === p.value;
                     return (
                       <button
@@ -698,7 +753,7 @@ export function JobsView() {
               {selectedPreset === 'daily' && (
                 <div className="p-3.5 bg-[#09090b] border border-zinc-800 rounded-xl space-y-2">
                   <label className="text-xs font-semibold text-zinc-300 block">
-                    Heure d'exécution quotidienne
+                    {t('jobs.dailyHourLabel')}
                   </label>
                   <select
                     value={dailyHour}
@@ -707,7 +762,7 @@ export function JobsView() {
                   >
                     {Array.from({ length: 24 }).map((_, h) => (
                       <option key={h} value={h}>
-                        À {h.toString().padStart(2, '0')}:00
+                        {t('jobs.atHour', { hour: h.toString().padStart(2, '0') })}
                       </option>
                     ))}
                   </select>
@@ -717,13 +772,13 @@ export function JobsView() {
               {selectedPreset === 'weekly' && (
                 <div className="p-3.5 bg-[#09090b] border border-zinc-800 rounded-xl grid grid-cols-2 gap-3">
                   <div className="space-y-1.5">
-                    <label className="text-xs font-semibold text-zinc-300 block">Jour</label>
+                    <label className="text-xs font-semibold text-zinc-300 block">{t('jobs.day')}</label>
                     <select
                       value={weeklyDay}
                       onChange={(e) => setWeeklyDay(parseInt(e.target.value, 10))}
                       className="w-full bg-[#111113] border border-zinc-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-zinc-500"
                     >
-                      {DAYS_OF_WEEK.map((d) => (
+                      {daysOfWeek.map((d) => (
                         <option key={d.value} value={d.value}>
                           {d.label}
                         </option>
@@ -731,7 +786,7 @@ export function JobsView() {
                     </select>
                   </div>
                   <div className="space-y-1.5">
-                    <label className="text-xs font-semibold text-zinc-300 block">Heure</label>
+                    <label className="text-xs font-semibold text-zinc-300 block">{t('jobs.hour')}</label>
                     <select
                       value={weeklyHour}
                       onChange={(e) => setWeeklyHour(parseInt(e.target.value, 10))}
@@ -739,7 +794,7 @@ export function JobsView() {
                     >
                       {Array.from({ length: 24 }).map((_, h) => (
                         <option key={h} value={h}>
-                          À {h.toString().padStart(2, '0')}:00
+                          {t('jobs.atHour', { hour: h.toString().padStart(2, '0') })}
                         </option>
                       ))}
                     </select>
@@ -750,7 +805,7 @@ export function JobsView() {
               {selectedPreset === 'custom' && (
                 <div className="p-3.5 bg-[#09090b] border border-zinc-800 rounded-xl space-y-2">
                   <label className="text-xs font-semibold text-zinc-300 block">
-                    Expression Cron personnalisée
+                    {t('jobs.customCronLabel')}
                   </label>
                   <input
                     type="text"
@@ -760,16 +815,16 @@ export function JobsView() {
                     className="w-full bg-[#111113] border border-zinc-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-zinc-500 tracking-wider"
                   />
                   <p className="text-[10px] text-zinc-500 font-mono">
-                    Format : minute heure jour-du-mois mois jour-de-semaine
+                    {t('jobs.cronFormatHint')}
                   </p>
                 </div>
               )}
 
               {/* Preview computed expression */}
               <div className="p-3 bg-[#09090b] border border-zinc-800 rounded-xl flex items-center justify-between text-xs font-mono">
-                <span className="text-[11px] text-zinc-400">Expression appliquée :</span>
+                <span className="text-[11px] text-zinc-400">{t('jobs.appliedExpression')}</span>
                 <code className="font-bold text-white bg-[#111113] px-2.5 py-0.5 rounded border border-zinc-700">
-                  {getComputedCron() || 'Invalide'}
+                  {getComputedCron() || t('jobs.invalid')}
                 </code>
               </div>
 
@@ -780,7 +835,7 @@ export function JobsView() {
                   onClick={() => setEditingJob(null)}
                   className="px-4 py-2 rounded-lg text-xs font-semibold text-zinc-300 hover:text-white bg-[#09090b] hover:bg-zinc-900 border border-zinc-800 transition-colors cursor-pointer"
                 >
-                  Annuler
+                  {t('common.cancel')}
                 </button>
                 <button
                   type="submit"
@@ -788,7 +843,7 @@ export function JobsView() {
                   className="px-4 py-2 rounded-lg text-xs font-bold bg-white hover:bg-zinc-200 text-zinc-950 transition-colors flex items-center gap-2 cursor-pointer disabled:opacity-50"
                 >
                   {isSaving && <Loader2 size={13} className="animate-spin" />}
-                  <span>Enregistrer</span>
+                  <span>{t('common.save')}</span>
                 </button>
               </div>
             </form>
