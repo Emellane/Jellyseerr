@@ -496,25 +496,25 @@ export default function DiscoverView({
     const handleHeaderClick = () => {
       if (overviewType && onOpenCategoryOverview) {
         onOpenCategoryOverview(overviewType);
-      } else if (title === 'Demandes récentes' && onNavigateToRequests) {
+      } else if ((title === 'Demandes récentes' || title === t('discover.recentRequests')) && onNavigateToRequests) {
         onNavigateToRequests();
-      } else if (title === 'Tendances' && onOpenGenreView) {
-        onOpenGenreView('trending', 0, 'Tendances', 'all');
-      } else if (title === 'Films populaires' && onOpenGenreView) {
-        onOpenGenreView('popular_movies', 0, 'Films populaires', 'movie');
-      } else if (title === 'Films à venir' && onOpenGenreView) {
-        onOpenGenreView('upcoming_movies', 0, 'Films à venir', 'movie');
-      } else if (title === 'Séries populaires' && onOpenGenreView) {
-        onOpenGenreView('popular_series', 0, 'Séries populaires', 'tv');
-      } else if (title === 'Séries à venir' && onOpenGenreView) {
-        onOpenGenreView('upcoming_series', 0, 'Séries à venir', 'tv');
-      } else if (title === 'Studios' && onOpenCategoryOverview) {
+      } else if ((title === 'Tendances' || title === t('discover.trending')) && onOpenGenreView) {
+        onOpenGenreView('trending', 0, t('discover.trending'), 'all');
+      } else if ((title === 'Films populaires' || title === t('discover.popularMovies')) && onOpenGenreView) {
+        onOpenGenreView('popular_movies', 0, t('discover.popularMovies'), 'movie');
+      } else if ((title === 'Films à venir' || title === t('discover.upcomingMovies')) && onOpenGenreView) {
+        onOpenGenreView('upcoming_movies', 0, t('discover.upcomingMovies'), 'movie');
+      } else if ((title === 'Séries populaires' || title === t('discover.popularSeries')) && onOpenGenreView) {
+        onOpenGenreView('popular_series', 0, t('discover.popularSeries'), 'tv');
+      } else if ((title === 'Séries à venir' || title === t('discover.upcomingSeries')) && onOpenGenreView) {
+        onOpenGenreView('upcoming_series', 0, t('discover.upcomingSeries'), 'tv');
+      } else if ((title === 'Studios' || title === t('discover.studios')) && onOpenCategoryOverview) {
         onOpenCategoryOverview('studios');
-      } else if (title === 'Diffuseurs' && onOpenCategoryOverview) {
+      } else if ((title === 'Diffuseurs' || title === t('discover.networks')) && onOpenCategoryOverview) {
         onOpenCategoryOverview('networks');
-      } else if (title === 'Séries par genres' && onOpenCategoryOverview) {
+      } else if ((title === 'Séries par genres' || title === t('discover.tvGenres')) && onOpenCategoryOverview) {
         onOpenCategoryOverview('tv_genres');
-      } else if (title === 'Films par genres' && onOpenCategoryOverview) {
+      } else if ((title === 'Films par genres' || title === t('discover.movieGenres')) && onOpenCategoryOverview) {
         onOpenCategoryOverview('movie_genres');
       } else {
         scrollContainer(ref, 'right');

@@ -1865,7 +1865,7 @@ export default function App() {
                   </span>
                   <input
                     type="text"
-                    placeholder="Rechercher des films ou séries TV sur TMDB..."
+                    placeholder={t('catalog.searchPlaceholder')}
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     className="w-full bg-[#09090b] border border-zinc-800 rounded-xl py-3 pl-10 pr-10 text-sm text-zinc-100 focus:outline-none focus:border-zinc-500 placeholder-zinc-500 transition-all font-sans"
@@ -1875,7 +1875,7 @@ export default function App() {
                       type="button"
                       onClick={clearSearch}
                       className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white hover:bg-zinc-800 p-1 rounded-md cursor-pointer"
-                      title="Effacer la recherche"
+                      title={t('nav.clearSearch')}
                     >
                       <X size={14} />
                     </button>

@@ -818,13 +818,13 @@ export function SettingsView({
               <div className="space-y-0.5">
                 <h2 className="text-sm font-bold text-white flex items-center gap-2">
                   <Database size={15} className="text-zinc-300" />
-                  Bibliothèques Jellyfin
+                  {t('settings.librariesTitle')}
                   <span className="px-2 py-0.5 rounded bg-[#09090b] border border-zinc-800 text-[10px] font-mono text-zinc-400">
-                    {enabledLibsCount} actives / {jellyfinLibraries.length}
+                    {enabledLibsCount} {t('settings.librariesActive')} / {jellyfinLibraries.length}
                   </span>
                 </h2>
                 <p className="text-xs text-zinc-400">
-                  Sélectionnez les bibliothèques Jellyfin à inclure lors de la détection des médias disponibles.
+                  {t('settings.librariesSubtitle')}
                 </p>
               </div>
 
@@ -835,7 +835,7 @@ export function SettingsView({
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#09090b] hover:bg-zinc-900 border border-zinc-800 hover:border-zinc-600 text-zinc-200 font-semibold text-xs transition-colors cursor-pointer disabled:opacity-40 self-start md:self-auto shrink-0"
               >
                 <RefreshCw size={13} className={isSyncingLibs ? 'animate-spin' : ''} />
-                <span>{isSyncingLibs ? 'Synchronisation...' : 'Synchroniser les bibliothèques'}</span>
+                <span>{isSyncingLibs ? t('settings.syncingLibraries') : t('settings.syncLibraries')}</span>
               </button>
             </div>
 
@@ -844,9 +844,9 @@ export function SettingsView({
                 <div className="flex items-center gap-1.5">
                   {(
                     [
-                      { id: 'all', label: 'Toutes', count: jellyfinLibraries.length },
-                      { id: 'enabled', label: 'Actives', count: enabledLibsCount },
-                      { id: 'disabled', label: 'Désactivées', count: jellyfinLibraries.length - enabledLibsCount },
+                      { id: 'all', label: t('settings.libFilterAll'), count: jellyfinLibraries.length },
+                      { id: 'enabled', label: t('settings.libFilterEnabled'), count: enabledLibsCount },
+                      { id: 'disabled', label: t('settings.libFilterDisabled'), count: jellyfinLibraries.length - enabledLibsCount },
                     ] as const
                   ).map((f) => {
                     const active = libFilter === f.id;
@@ -880,7 +880,7 @@ export function SettingsView({
                     type="text"
                     value={libSearch}
                     onChange={(e) => setLibSearch(e.target.value)}
-                    placeholder="Filtrer une bibliothèque..."
+                    placeholder={t('settings.libSearchPlaceholder')}
                     className="w-full bg-[#09090b] border border-zinc-800 rounded-lg pl-8 pr-8 py-1.5 text-xs text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-zinc-500"
                   />
                   {libSearch && (
@@ -898,11 +898,11 @@ export function SettingsView({
 
             {jellyfinLibraries.length === 0 ? (
               <div className="p-8 bg-[#09090b] border border-dashed border-zinc-800 rounded-xl text-center text-xs text-zinc-500 font-mono">
-                Aucune bibliothèque synchronisée. Cliquez sur « Synchroniser les bibliothèques » ci-dessus.
+                {t('settings.libEmptyNone')}
               </div>
             ) : filteredLibraries.length === 0 ? (
               <div className="p-8 bg-[#09090b] border border-zinc-800 rounded-xl text-center text-xs text-zinc-500">
-                Aucune bibliothèque ne correspond à votre filtre.
+                {t('settings.libEmptyFiltered')}
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
@@ -918,7 +918,7 @@ export function SettingsView({
                         {lib.name}
                       </p>
                       <p className="text-[10px] text-zinc-500 font-mono mt-0.5">
-                        {lib.itemCount ? `${lib.itemCount} éléments` : lib.enabled ? 'Indexée' : 'Désactivée'}
+                        {lib.itemCount ? `${lib.itemCount} ${t('settings.libItems')}` : lib.enabled ? t('settings.libIndexed') : t('settings.libDisabled')}
                       </p>
                     </div>
                     <label className="relative inline-flex items-center cursor-pointer shrink-0">

@@ -174,7 +174,7 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
         <div className="space-y-4">
           <div className="flex items-center gap-2 text-xs text-zinc-200 font-mono">
             <Sparkles size={14} className="animate-pulse text-zinc-300" />
-            <span>Recherche dans le catalogue TMDB en cours...</span>
+            <span>{t('search.searching')}</span>
           </div>
           <PosterGridSkeleton count={12} />
         </div>
@@ -184,24 +184,24 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
             <Film size={32} />
           </div>
           <div>
-            <h3 className="text-base font-bold text-white">Aucun résultat trouvé</h3>
+            <h3 className="text-base font-bold text-white">{t('search.noResults')}</h3>
             <p className="text-xs text-gray-400 mt-1">
-              Aucun film ou série ne correspond à la recherche <span className="text-zinc-200 font-semibold">"{searchQuery}"</span>.
+              {t('search.noResultsFor')} <span className="text-zinc-200 font-semibold">"{searchQuery}"</span>.
             </p>
           </div>
           <button
             onClick={onClearSearch}
             className="mt-2 px-4 py-2 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 font-bold text-xs transition-all shadow-md cursor-pointer"
           >
-            Réinitialiser la recherche
+            {t('search.resetSearch')}
           </button>
         </div>
       ) : filteredResults.length === 0 ? (
         <div className="py-14 bg-[#111113]/40 border border-zinc-800/80 rounded-2xl text-center text-gray-400 flex flex-col items-center gap-2">
           <Filter size={24} className="text-zinc-300 animate-pulse" />
-          <p className="text-xs font-semibold">Aucun résultat ne correspond au filtre "{selectedGenre}".</p>
+          <p className="text-xs font-semibold">{t('search.noResultsFilter')} "{selectedGenre ? t(`genre.${selectedGenre}`, { defaultValue: selectedGenre }) : ''}".</p>
           <button onClick={() => setSelectedGenre(null)} className="text-xs text-zinc-300 hover:underline">
-            Effacer le filtre de genre
+            {t('search.clearGenre')}
           </button>
         </div>
       ) : (
@@ -237,7 +237,7 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
                   <div className="absolute top-2 left-2 z-10">
                     <span className="px-1.5 py-0.5 rounded bg-black/80 backdrop-blur-md text-[9px] font-black text-white font-mono border border-white/20 uppercase flex items-center gap-1">
                       {item.type === 'movie' ? <Film size={9} className="text-zinc-300" /> : <Tv size={9} className="text-zinc-300" />}
-                      <span>{item.type === 'movie' ? 'Film' : 'Série'}</span>
+                      <span>{item.type === 'movie' ? t('common.movieUpper') : t('common.seriesUpper')}</span>
                     </span>
                   </div>
 
@@ -291,27 +291,27 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
                     {isAvailable ? (
                       <span className="text-emerald-400 font-semibold flex items-center gap-1 truncate">
                         <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0"></span>
-                        Disponible
+                        {t('status.available')}
                       </span>
                     ) : isPartiallyAvailable ? (
                       <span className="text-emerald-300 font-semibold flex items-center gap-1 truncate">
                         <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0"></span>
-                        Partiel
+                        {t('status.partial')}
                       </span>
                     ) : isError ? (
                       <span className="text-amber-400 font-semibold flex items-center gap-1 truncate">
                         <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0"></span>
-                        Erreur / Bloqué
+                        {t('status.error')}
                       </span>
                     ) : isDownloading ? (
                       <span className="text-blue-400 font-semibold flex items-center gap-1 truncate">
                         <span className="w-1.5 h-1.5 rounded-full bg-blue-400 animate-pulse shrink-0"></span>
-                        En cours
+                        {t('status.downloading')}
                       </span>
                     ) : isPendingOrApproved ? (
                       <span className="text-zinc-200 font-semibold flex items-center gap-1 truncate">
                         <span className="w-1.5 h-1.5 rounded-full bg-zinc-400 shrink-0"></span>
-                        Demandé
+                        {t('status.requested')}
                       </span>
                     ) : isDeclined ? (
                       <span className="text-rose-400 font-semibold flex items-center gap-1 truncate">

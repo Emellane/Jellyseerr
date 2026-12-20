@@ -52,7 +52,7 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
   onSelectMedia,
   onNavigateToDownloads
 }) => {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'approved' | 'downloading' | 'error' | 'available' | 'declined'>('all');
   const [typeFilter, setTypeFilter] = useState<'all' | 'movie' | 'tv'>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -113,7 +113,7 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
         return (
           <span className="px-2.5 py-1 rounded-md bg-amber-500/15 border border-amber-500/35 text-amber-300 font-mono font-bold text-[11px] flex items-center gap-1.5">
             <AlertTriangle size={12} className="text-amber-400 shrink-0" />
-            <span>Erreur {progress ? `${progress}%` : ''}</span>
+            <span>{t('status.error')} {progress ? `${progress}%` : ''}</span>
           </span>
         );
       case 'pending':
@@ -135,7 +135,7 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
         return (
           <span className="px-2.5 py-1 rounded-md bg-blue-500/15 border border-blue-500/35 text-blue-300 font-mono font-bold text-[11px] flex items-center gap-1.5">
             <Download size={12} className="text-blue-400 animate-bounce shrink-0" />
-            <span>Téléchargement {progress ? `${progress}%` : ''}</span>
+            <span>{t('status.downloading')} {progress ? `${progress}%` : ''}</span>
           </span>
         );
       case 'declined':
@@ -236,7 +236,7 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
 
           <div className="bg-[#09090b] border border-zinc-800/90 p-3.5 rounded-xl flex items-center justify-between">
             <div>
-              <p className="text-[10px] text-zinc-500 font-mono font-bold uppercase tracking-wider">Approuvées / En cours</p>
+              <p className="text-[10px] text-zinc-500 font-mono font-bold uppercase tracking-wider">{t('requests.approvedInProgress')}</p>
               <p className="text-xl font-bold text-white font-mono mt-0.5">
                 {counts.approved + counts.downloading}
               </p>
@@ -248,7 +248,7 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
 
           <div className="bg-[#09090b] border border-zinc-800/90 p-3.5 rounded-xl flex items-center justify-between">
             <div>
-              <p className="text-[10px] text-zinc-500 font-mono font-bold uppercase tracking-wider">Importées & Dispo</p>
+              <p className="text-[10px] text-zinc-500 font-mono font-bold uppercase tracking-wider">{t('requests.importedAvailable')}</p>
               <p className="text-xl font-bold text-emerald-400 font-mono mt-0.5">{stats.availableRequests}</p>
             </div>
             <div className="h-8 w-8 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center">
@@ -290,23 +290,23 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
             <div className="h-4 w-px bg-zinc-800 mx-1 hidden sm:block" />
 
             {[
-              { key: 'all', label: 'Tout' },
-              { key: 'movie', label: 'Films', icon: Film },
-              { key: 'tv', label: 'Séries', icon: Tv },
-            ].map((t) => {
-              const Icon = t.icon;
+              { key: 'all', label: t('common.allNeutral') },
+              { key: 'movie', label: t('common.movies'), icon: Film },
+              { key: 'tv', label: t('common.seriesPlural'), icon: Tv },
+            ].map((typeTab) => {
+              const Icon = typeTab.icon;
               return (
                 <button
-                  key={t.key}
-                  onClick={() => setTypeFilter(t.key as any)}
+                  key={typeTab.key}
+                  onClick={() => setTypeFilter(typeTab.key as any)}
                   className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 transition-all cursor-pointer border ${
-                    typeFilter === t.key
+                    typeFilter === typeTab.key
                       ? 'bg-zinc-800 text-white border-zinc-600'
                       : 'bg-[#09090b] text-zinc-400 hover:text-white border-zinc-800'
                   }`}
                 >
                   {Icon && <Icon size={12} />}
-                  <span>{t.label}</span>
+                  <span>{typeTab.label}</span>
                 </button>
               );
             })}
@@ -318,7 +318,7 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Filtrer par titre ou utilisateur..."
+              placeholder={t('requests.searchPlaceholder')}
               className="w-full bg-[#09090b] border border-zinc-800 focus:border-zinc-500 rounded-lg pl-8 pr-7 py-1.5 text-xs text-zinc-100 focus:outline-none"
             />
             {searchQuery && (
@@ -344,12 +344,12 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
           </div>
           <div className="space-y-1 max-w-md">
             <p className="text-sm font-bold text-white">
-              {requests.length === 0 ? 'Aucune demande active' : 'Aucune demande ne correspond aux filtres'}
+              {requests.length === 0 ? t('requests.emptyActive') : t('requests.emptyFiltered')}
             </p>
             <p className="text-xs text-zinc-500 leading-relaxed">
               {requests.length === 0
-                ? 'Parcourez "Découvrir", "Films" ou "Séries" pour soumettre une première demande.'
-                : 'Modifiez vos filtres ou votre recherche pour afficher les autres demandes.'}
+                ? t('requests.emptyActiveHint')
+                : t('requests.emptyFilteredHint')}
             </p>
           </div>
         </div>
@@ -389,7 +389,7 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
                   <div
                     onClick={handleOpenDetails}
                     className="w-12 h-18 sm:w-14 sm:h-20 rounded-lg overflow-hidden bg-zinc-900 border border-zinc-800 shrink-0 cursor-pointer hover:border-zinc-500 transition-all group relative"
-                    title="Cliquer pour voir la fiche"
+                    title={t('requests.viewDetailsTitle')}
                   >
                     {req.posterUrl ? (
                       <img
@@ -405,7 +405,7 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
                       </div>
                     )}
                     <span className="absolute top-1 left-1 px-1 py-0.2 rounded text-[8px] font-mono font-bold uppercase bg-black/85 text-zinc-200 border border-zinc-700/80">
-                      {req.type === 'movie' ? 'Film' : 'Série'}
+                      {req.type === 'movie' ? t('common.movieUpper') : t('common.seriesUpper')}
                     </span>
                   </div>
 
@@ -431,7 +431,7 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
                           </span>
                           {req.type === 'tv' && req.autoRequestNewSeasons && (
                             <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-zinc-900 border border-zinc-700 text-zinc-300 shrink-0">
-                              + Futures Saisons
+                              {t('requests.futureSeasons')}
                             </span>
                           )}
                         </div>
@@ -443,7 +443,7 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
                           </span>
                           <span className="text-zinc-600">·</span>
                           <span>
-                            {new Date(req.requestedAt).toLocaleDateString('fr-FR')} {new Date(req.requestedAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}
+                            {new Date(req.requestedAt).toLocaleDateString(locale)} {new Date(req.requestedAt).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}
                           </span>
                           {req.rootFolder && req.rootFolder !== 'Inconnu' && (
                             <>
@@ -466,10 +466,10 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
                             id={`approve-btn-${req.id}`}
                             onClick={() => onApprove(req.id)}
                             className="px-2.5 py-1 rounded-md bg-white hover:bg-zinc-200 text-zinc-950 text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer"
-                            title="Approuver la demande"
+                            title={t('requests.approveTitle')}
                           >
                             <ThumbsUp size={11} />
-                            <span>Approuver</span>
+                            <span>{t('requests.approve')}</span>
                           </button>
                         )}
 
@@ -478,7 +478,7 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
                           onClick={() => onSync(req.id)}
                           disabled={syncingId === req.id}
                           className="px-2.5 py-1 rounded-md bg-[#09090b] hover:bg-zinc-900 border border-zinc-800 text-zinc-300 hover:text-white text-[11px] font-semibold flex items-center gap-1 transition-all cursor-pointer disabled:opacity-50"
-                          title="Synchroniser avec Radarr/Sonarr"
+                          title={t('requests.syncTitle')}
                         >
                           <RefreshCw size={11} className={syncingId === req.id ? 'animate-spin' : ''} />
                           <span className="hidden sm:inline">Sync</span>
@@ -488,7 +488,7 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
                           id={`delete-btn-${req.id}`}
                           onClick={() => onDelete(req.id)}
                           className="p-1.5 rounded-md bg-[#09090b] hover:bg-rose-500/20 border border-zinc-800 hover:border-rose-500/40 text-zinc-400 hover:text-rose-400 transition-all cursor-pointer"
-                          title="Supprimer la demande"
+                          title={t('requests.deleteTitle')}
                         >
                           <Trash2 size={12} />
                         </button>
@@ -514,14 +514,14 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
                                 <button
                                   onClick={() => onUpdateSeasonStatus(req.id, s.seasonNumber, 'approved')}
                                   className="text-emerald-400 hover:text-emerald-300 cursor-pointer"
-                                  title="Approuver cette saison"
+                                  title={t('requests.approveSeasonTitle')}
                                 >
                                   <Check size={10} />
                                 </button>
                                 <button
                                   onClick={() => onUpdateSeasonStatus(req.id, s.seasonNumber, 'declined')}
                                   className="text-rose-400 hover:text-rose-300 cursor-pointer"
-                                  title="Refuser cette saison"
+                                  title={t('requests.declineSeasonTitle')}
                                 >
                                   <X size={10} />
                                 </button>

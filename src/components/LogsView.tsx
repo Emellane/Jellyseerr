@@ -207,7 +207,7 @@ export function LogsView({ logs, onRefresh }: LogsViewProps) {
                   ? 'bg-[#09090b] border-emerald-500/30 text-emerald-400 hover:border-emerald-500/50'
                   : 'bg-[#09090b] border-zinc-800 text-zinc-400 hover:text-white hover:border-zinc-700'
               }`}
-              title={isLive ? 'Mettre le flux en pause' : 'Reprendre le flux en direct'}
+              title={isLive ? t('logs.pauseTitle') : t('logs.resumeTitle')}
             >
               {isLive ? (
                 <>
@@ -230,7 +230,7 @@ export function LogsView({ logs, onRefresh }: LogsViewProps) {
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#09090b] hover:bg-zinc-900 border border-zinc-800 hover:border-zinc-600 text-zinc-200 font-semibold text-xs transition-colors cursor-pointer disabled:opacity-40"
             >
               {copiedAll ? <Check size={13} className="text-emerald-400" /> : <Copy size={13} />}
-              <span>{copiedAll ? 'Copié' : 'Copier'}</span>
+              <span>{copiedAll ? t('logs.copied') : t('logs.copy')}</span>
             </button>
 
             <button
@@ -239,7 +239,7 @@ export function LogsView({ logs, onRefresh }: LogsViewProps) {
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#09090b] hover:bg-zinc-900 border border-zinc-800 hover:border-zinc-600 text-zinc-200 font-semibold text-xs transition-colors cursor-pointer disabled:opacity-40"
             >
               <Download size={13} />
-              <span>Exporter</span>
+              <span>{t('logs.export')}</span>
             </button>
 
             <button
@@ -248,7 +248,7 @@ export function LogsView({ logs, onRefresh }: LogsViewProps) {
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-white hover:bg-zinc-200 text-zinc-950 font-bold text-xs transition-colors cursor-pointer disabled:opacity-60"
             >
               <RefreshCw size={13} className={isRefreshing ? 'animate-spin' : ''} />
-              <span>Rafraîchir</span>
+              <span>{t('common.refresh')}</span>
             </button>
           </div>
         </div>
@@ -257,7 +257,7 @@ export function LogsView({ logs, onRefresh }: LogsViewProps) {
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           <div className="bg-[#09090b] border border-zinc-800/90 rounded-xl px-4 py-3 flex items-center justify-between">
             <div>
-              <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-500">Total entrées</p>
+              <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-500">{t('logs.totalEntries')}</p>
               <p className="text-xl font-bold text-white mt-0.5 font-mono">{stats.total}</p>
             </div>
             <div className="w-9 h-9 rounded-lg bg-[#111113] border border-zinc-800 flex items-center justify-center text-zinc-400">
@@ -267,7 +267,7 @@ export function LogsView({ logs, onRefresh }: LogsViewProps) {
 
           <div className="bg-[#09090b] border border-zinc-800/90 rounded-xl px-4 py-3 flex items-center justify-between">
             <div>
-              <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-500">Infos</p>
+              <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-500">{t('logs.infos')}</p>
               <p className="text-xl font-bold text-zinc-200 mt-0.5 font-mono">{stats.info}</p>
             </div>
             <div className="w-9 h-9 rounded-lg bg-[#111113] border border-zinc-800 flex items-center justify-center text-zinc-400">
@@ -277,7 +277,7 @@ export function LogsView({ logs, onRefresh }: LogsViewProps) {
 
           <div className="bg-[#09090b] border border-zinc-800/90 rounded-xl px-4 py-3 flex items-center justify-between">
             <div>
-              <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-500">Avertissements</p>
+              <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-500">{t('logs.warnings')}</p>
               <p className={`text-xl font-bold mt-0.5 font-mono ${stats.warn > 0 ? 'text-amber-400' : 'text-zinc-300'}`}>
                 {stats.warn}
               </p>
@@ -289,7 +289,7 @@ export function LogsView({ logs, onRefresh }: LogsViewProps) {
 
           <div className="bg-[#09090b] border border-zinc-800/90 rounded-xl px-4 py-3 flex items-center justify-between">
             <div>
-              <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-500">Erreurs</p>
+              <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-500">{t('logs.errors')}</p>
               <p className={`text-xl font-bold mt-0.5 font-mono ${stats.error > 0 ? 'text-rose-400' : 'text-emerald-400'}`}>
                 {stats.error}
               </p>
@@ -307,10 +307,10 @@ export function LogsView({ logs, onRefresh }: LogsViewProps) {
             <div className="flex items-center gap-1.5 flex-wrap">
               {(
                 [
-                  { id: 'all', label: 'Tous', count: stats.total },
-                  { id: 'info', label: 'Info', count: stats.info },
-                  { id: 'warn', label: 'Avert.', count: stats.warn },
-                  { id: 'error', label: 'Erreurs', count: stats.error },
+                  { id: 'all', label: t('logs.filterAll'), count: stats.total },
+                  { id: 'info', label: t('logs.filterInfo'), count: stats.info },
+                  { id: 'warn', label: t('logs.filterWarn'), count: stats.warn },
+                  { id: 'error', label: t('logs.filterError'), count: stats.error },
                 ] as const
               ).map((tab) => {
                 const active = levelFilter === tab.id;
@@ -353,7 +353,7 @@ export function LogsView({ logs, onRefresh }: LogsViewProps) {
                         : 'bg-[#09090b] text-zinc-400 border-zinc-800/80 hover:text-zinc-200 hover:border-zinc-700'
                     }`}
                   >
-                    {svc === 'all' ? 'Tous services' : svc}
+                    {svc === 'all' ? t('logs.allServices') : svc}
                   </button>
                 );
               })}
@@ -367,7 +367,7 @@ export function LogsView({ logs, onRefresh }: LogsViewProps) {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Filtrer un événement..."
+              placeholder={t('logs.searchPlaceholder')}
               className="w-full bg-[#09090b] border border-zinc-800 rounded-lg pl-8 pr-8 py-1.5 text-xs text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-zinc-500 transition-colors"
             />
             {searchQuery && (
@@ -389,7 +389,7 @@ export function LogsView({ logs, onRefresh }: LogsViewProps) {
           <div className="flex items-center gap-2">
             <Terminal size={13} className="text-zinc-400" />
             <span>
-              Affichage : <span className="text-zinc-200 font-bold">{filteredLogs.length}</span> / {logs.length} entrées
+              {t('logs.showing')} <span className="text-zinc-200 font-bold">{filteredLogs.length}</span> / {logs.length} {t('logs.entries')}
             </span>
           </div>
 
@@ -402,7 +402,7 @@ export function LogsView({ logs, onRefresh }: LogsViewProps) {
             }`}
           >
             <Clock size={11} />
-            <span>{showFullDate ? 'Date + Heure' : 'Heure seule'}</span>
+            <span>{showFullDate ? t('logs.dateAndTime') : t('logs.timeOnly')}</span>
           </button>
         </div>
 
@@ -411,11 +411,11 @@ export function LogsView({ logs, onRefresh }: LogsViewProps) {
           {filteredLogs.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center p-10 text-center space-y-2">
               <Terminal size={28} className="text-zinc-700" />
-              <p className="text-sm font-sans font-semibold text-zinc-300">Aucun événement à afficher</p>
+              <p className="text-sm font-sans font-semibold text-zinc-300">{t('logs.emptyTitle')}</p>
               <p className="text-xs font-sans text-zinc-500">
                 {logs.length === 0
-                  ? "Le journal d'activité est actuellement vide."
-                  : 'Essayez de réinitialiser vos filtres ou votre recherche.'}
+                  ? t('logs.emptyLog')
+                  : t('logs.emptyFiltered')}
               </p>
             </div>
           ) : (
@@ -456,7 +456,7 @@ export function LogsView({ logs, onRefresh }: LogsViewProps) {
                   {/* Copy line button */}
                   <button
                     onClick={() => handleCopyLine(log)}
-                    title="Copier cette ligne"
+                    title={t('logs.copyLine')}
                     className="opacity-0 group-hover:opacity-100 text-zinc-500 hover:text-white p-1 rounded hover:bg-zinc-800 transition-all shrink-0 cursor-pointer"
                   >
                     {copiedId === log.id ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}

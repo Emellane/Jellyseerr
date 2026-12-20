@@ -12,6 +12,7 @@ import {
   Database,
   Server
 } from 'lucide-react';
+import { useI18n } from '../i18n';
 
 export interface RootFolderInfo {
   path: string;
@@ -45,6 +46,7 @@ export const DiskSpaceStatsCard: React.FC<DiskSpaceStatsCardProps> = ({
   className = '',
   compact = false 
 }) => {
+  const { t, locale } = useI18n();
   const [data, setData] = useState<RootFoldersData | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
@@ -100,14 +102,14 @@ export const DiskSpaceStatsCard: React.FC<DiskSpaceStatsCardProps> = ({
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h3 className="text-base font-bold text-white tracking-tight">Espace Disque & Dossiers Racines</h3>
+              <h3 className="text-base font-bold text-white tracking-tight">{t('settings.storageTitle')}</h3>
               <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[10px] font-mono font-bold flex items-center gap-1">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-                <span>Temps Réel</span>
+                <span>{t('settings.storageRealtime')}</span>
               </span>
             </div>
             <p className="text-xs text-gray-400 mt-0.5">
-              Stockage libre disponible sur les emplacements configurés dans Radarr et Sonarr
+              {t('settings.storageSubtitle')}
             </p>
           </div>
         </div>
@@ -116,7 +118,7 @@ export const DiskSpaceStatsCard: React.FC<DiskSpaceStatsCardProps> = ({
         <div className="flex items-center gap-2">
           {lastUpdated && (
             <span className="text-[11px] font-mono text-gray-500 hidden sm:inline">
-              MàJ: {lastUpdated.toLocaleTimeString()}
+              {lastUpdated.toLocaleTimeString(locale)}
             </span>
           )}
           <button
@@ -124,10 +126,10 @@ export const DiskSpaceStatsCard: React.FC<DiskSpaceStatsCardProps> = ({
             onClick={fetchDiskSpace}
             disabled={isLoading}
             className="px-3 py-1.5 rounded-xl bg-[#111113] hover:bg-zinc-800 border border-gray-700/80 text-xs font-semibold text-gray-300 flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50 active:scale-95 shadow-sm"
-            title="Actualiser les espaces disques"
+            title={t('settings.storageRefreshTitle')}
           >
             <RefreshCw size={14} className={isLoading ? 'animate-spin text-zinc-300' : ''} />
-            <span className="hidden xs:inline">Actualiser</span>
+            <span className="hidden xs:inline">{t('common.refresh')}</span>
           </button>
         </div>
       </div>
@@ -139,7 +141,7 @@ export const DiskSpaceStatsCard: React.FC<DiskSpaceStatsCardProps> = ({
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-mono uppercase tracking-wider text-gray-400 font-semibold flex items-center gap-1.5">
               <Server size={13} className="text-zinc-300" />
-              <span>Espace Libre Total</span>
+              <span>{t('settings.storageTotalFree')}</span>
             </span>
             <Sparkles size={14} className="text-zinc-300" />
           </div>
@@ -148,7 +150,7 @@ export const DiskSpaceStatsCard: React.FC<DiskSpaceStatsCardProps> = ({
           </p>
           <div className="text-[10px] text-gray-400 font-mono flex items-center gap-1">
             <CheckCircle2 size={12} className="text-emerald-400" />
-            <span>Dossiers racines synchronisés</span>
+            <span>{t('settings.storageSynced')}</span>
           </div>
         </div>
 
@@ -157,17 +159,17 @@ export const DiskSpaceStatsCard: React.FC<DiskSpaceStatsCardProps> = ({
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-mono uppercase tracking-wider text-zinc-200 font-semibold flex items-center gap-1.5">
               <Film size={13} className="text-zinc-300" />
-              <span>Radarr (Films)</span>
+              <span>{t('settings.kpiRadarr')}</span>
             </span>
             <span className="px-1.5 py-0.5 rounded bg-zinc-900 text-zinc-200 text-[10px] font-mono border border-zinc-700">
-              {movieFolders.length} dossier{movieFolders.length > 1 ? 's' : ''}
+              {movieFolders.length} {movieFolders.length > 1 ? t('settings.storageFolderPlural') : t('settings.storageFolderSingular')}
             </span>
           </div>
           <p className="text-xl sm:text-2xl font-black font-mono text-zinc-200 tracking-tight">
             {formatBytes(totalMovieFreeBytes)}
           </p>
           <p className="text-[10px] text-gray-400 font-mono truncate">
-            {movieFolders[0]?.path || 'Stockage films'}
+            {movieFolders[0]?.path || t('settings.storageMovies')}
           </p>
         </div>
 
@@ -176,17 +178,17 @@ export const DiskSpaceStatsCard: React.FC<DiskSpaceStatsCardProps> = ({
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-mono uppercase tracking-wider text-zinc-200 font-semibold flex items-center gap-1.5">
               <Tv size={13} className="text-zinc-300" />
-              <span>Sonarr (Séries)</span>
+              <span>{t('settings.kpiSonarr')}</span>
             </span>
             <span className="px-1.5 py-0.5 rounded bg-zinc-900 text-zinc-200 text-[10px] font-mono border border-zinc-700">
-              {tvFolders.length} dossier{tvFolders.length > 1 ? 's' : ''}
+              {tvFolders.length} {tvFolders.length > 1 ? t('settings.storageFolderPlural') : t('settings.storageFolderSingular')}
             </span>
           </div>
           <p className="text-xl sm:text-2xl font-black font-mono text-zinc-200 tracking-tight">
             {formatBytes(totalTvFreeBytes)}
           </p>
           <p className="text-[10px] text-gray-400 font-mono truncate">
-            {tvFolders[0]?.path || 'Stockage séries'}
+            {tvFolders[0]?.path || t('settings.storageSeries')}
           </p>
         </div>
       </div>
@@ -204,7 +206,7 @@ export const DiskSpaceStatsCard: React.FC<DiskSpaceStatsCardProps> = ({
                   : 'bg-[#111113] text-gray-400 hover:text-white border border-zinc-800'
               }`}
             >
-              Tous les dossiers ({movieFolders.length + tvFolders.length})
+              {t('settings.storageAllFolders')} ({movieFolders.length + tvFolders.length})
             </button>
             <button
               type="button"

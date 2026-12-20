@@ -12,6 +12,7 @@ import {
   Activity,
   X,
 } from 'lucide-react';
+import { useI18n } from '../i18n';
 
 export interface CacheStatItem {
   id: string;
@@ -31,6 +32,7 @@ interface ToastState {
 }
 
 export function CacheSettingsView() {
+  const { t, locale } = useI18n();
   const [caches, setCaches] = useState<CacheStatItem[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
@@ -149,7 +151,7 @@ export function CacheSettingsView() {
           <div>
             <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-500">Hits</p>
             <p className="text-xl font-bold text-emerald-400 font-mono mt-0.5">
-              {totalHits.toLocaleString('fr-FR')}
+              {totalHits.toLocaleString(locale)}
             </p>
           </div>
           <div className="w-9 h-9 rounded-lg bg-[#09090b] border border-zinc-800 flex items-center justify-center text-emerald-400">
@@ -159,7 +161,7 @@ export function CacheSettingsView() {
 
         <div className="bg-[#111113] border border-zinc-800 rounded-xl px-4 py-3 flex items-center justify-between">
           <div>
-            <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-500">Taux de succès</p>
+            <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-500">{t('settings.cacheHitRate')}</p>
             <p className="text-xl font-bold text-white font-mono mt-0.5">{hitRate}%</p>
           </div>
           <div className="w-9 h-9 rounded-lg bg-[#09090b] border border-zinc-800 flex items-center justify-center text-zinc-400">
@@ -169,9 +171,9 @@ export function CacheSettingsView() {
 
         <div className="bg-[#111113] border border-zinc-800 rounded-xl px-4 py-3 flex items-center justify-between">
           <div>
-            <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-500">Clés stockées</p>
+            <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-500">{t('settings.cacheKeysStored')}</p>
             <p className="text-xl font-bold text-white font-mono mt-0.5">
-              {totalKeys.toLocaleString('fr-FR')}
+              {totalKeys.toLocaleString(locale)}
             </p>
           </div>
           <div className="w-9 h-9 rounded-lg bg-[#09090b] border border-zinc-800 flex items-center justify-center text-zinc-400">
@@ -186,10 +188,10 @@ export function CacheSettingsView() {
           <div className="space-y-0.5">
             <h3 className="text-sm font-bold text-white flex items-center gap-2">
               <HardDrive size={15} className="text-zinc-300" />
-              Cache de l'application
+              {t('settings.cacheTitle')}
             </h3>
             <p className="text-xs text-zinc-400">
-              Statistiques d'utilisation et mémoire occupée par les sources d'API et d'intégrations.
+              {t('settings.cacheSubtitle')}
             </p>
           </div>
 
@@ -200,16 +202,16 @@ export function CacheSettingsView() {
               className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#09090b] hover:bg-zinc-900 text-zinc-200 border border-zinc-800 hover:border-zinc-600 transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
             >
               <RefreshCw size={12} className={isRefreshing ? 'animate-spin' : ''} />
-              <span>Rafraîchir</span>
+              <span>{t('common.refresh')}</span>
             </button>
 
             <button
-              onClick={() => handleClearCache('all', 'Tous les caches')}
+              onClick={() => handleClearCache('all', t('settings.cacheClearAll'))}
               disabled={clearingId === 'all'}
               className="px-3.5 py-1.5 text-xs font-bold rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30 transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
             >
               {clearingId === 'all' ? <Loader2 size={12} className="animate-spin" /> : <Trash2 size={12} />}
-              <span>Vider tout</span>
+              <span>{t('settings.cacheClearAll')}</span>
             </button>
           </div>
         </div>
@@ -221,9 +223,9 @@ export function CacheSettingsView() {
                 <th className="py-3 px-5">Source</th>
                 <th className="py-3 px-4 text-center">Hits</th>
                 <th className="py-3 px-4 text-center">Misses</th>
-                <th className="py-3 px-4 text-center">Clés</th>
-                <th className="py-3 px-4 text-right">Taille clés</th>
-                <th className="py-3 px-4 text-right">Taille valeurs</th>
+                <th className="py-3 px-4 text-center">{t('settings.cacheColKeys')}</th>
+                <th className="py-3 px-4 text-right">{t('settings.cacheColKeySize')}</th>
+                <th className="py-3 px-4 text-right">{t('settings.cacheColValSize')}</th>
                 <th className="py-3 px-5 text-right">Action</th>
               </tr>
             </thead>
@@ -233,14 +235,14 @@ export function CacheSettingsView() {
                   <td colSpan={7} className="py-12 text-center text-zinc-500 font-mono">
                     <div className="flex items-center justify-center gap-2">
                       <Loader2 size={15} className="animate-spin text-zinc-400" />
-                      <span>Chargement des métriques du cache...</span>
+                      <span>{t('settings.cacheLoading')}</span>
                     </div>
                   </td>
                 </tr>
               ) : caches.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-12 text-center text-zinc-500 font-mono">
-                    Aucune source de cache disponible.
+                    {t('settings.cacheEmpty')}
                   </td>
                 </tr>
               ) : (

@@ -376,23 +376,23 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
             <div className="h-4 w-px bg-zinc-800 mx-1 hidden sm:block" />
 
             {[
-              { key: 'all', label: 'Tout' },
-              { key: 'movie', label: 'Films', icon: Film },
-              { key: 'tv', label: 'Séries', icon: Tv },
-            ].map((t) => {
-              const Icon = t.icon;
+              { key: 'all', label: t('common.allNeutral') },
+              { key: 'movie', label: t('common.movies'), icon: Film },
+              { key: 'tv', label: t('common.seriesPlural'), icon: Tv },
+            ].map((typeTab) => {
+              const Icon = typeTab.icon;
               return (
                 <button
-                  key={t.key}
-                  onClick={() => setTypeFilter(t.key as any)}
+                  key={typeTab.key}
+                  onClick={() => setTypeFilter(typeTab.key as any)}
                   className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 transition-all cursor-pointer border ${
-                    typeFilter === t.key
+                    typeFilter === typeTab.key
                       ? 'bg-zinc-800 text-white border-zinc-600'
                       : 'bg-[#09090b] text-zinc-400 hover:text-white border-zinc-800'
                   }`}
                 >
                   {Icon && <Icon size={12} />}
-                  <span>{t.label}</span>
+                  <span>{typeTab.label}</span>
                 </button>
               );
             })}
@@ -474,7 +474,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                       </div>
                     )}
                     <span className="absolute top-1 left-1 px-1 py-0.2 rounded text-[8px] font-mono font-bold uppercase bg-black/85 text-zinc-200 border border-zinc-700/80">
-                      {item.type === 'movie' ? 'Film' : 'Série'}
+                      {item.type === 'movie' ? t('common.movieUpper') : t('common.seriesUpper')}
                     </span>
                   </div>
 
