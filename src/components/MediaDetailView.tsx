@@ -1347,7 +1347,7 @@ export default function MediaDetailView({
 
                                 {isCurrent && (
                                   <div className="absolute inset-x-0 bottom-0 py-1 bg-zinc-800 backdrop-blur-md text-[9px] font-extrabold text-white text-center uppercase tracking-wider z-10">
-                                    Film actuel
+                                    {t('detail.currentMovie')}
                                   </div>
                                 )}
                               </div>
@@ -1377,9 +1377,9 @@ export default function MediaDetailView({
                 <div className="space-y-4 pt-2">
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2.5">
-                      <h3 className="text-base font-bold text-white tracking-tight">Saisons</h3>
+                      <h3 className="text-base font-bold text-white tracking-tight">{t('detail.seasons')}</h3>
                       <span className="px-2 py-0.5 rounded bg-[#111113] border border-zinc-800 text-[10px] font-mono text-zinc-400">
-                        {media.seasons.length} saison{media.seasons.length > 1 ? 's' : ''}
+                        {media.seasons.length} {media.seasons.length > 1 ? t('detail.seasonPlural') : t('detail.seasonSingular')}
                       </span>
                     </div>
 
@@ -1388,7 +1388,7 @@ export default function MediaDetailView({
                       onClick={() => setEpisodeSortAsc((prev) => !prev)}
                       className="px-2.5 py-1 rounded-lg bg-[#111113] hover:bg-zinc-900 border border-zinc-800 hover:border-zinc-600 text-[11px] font-mono text-zinc-300 transition-colors cursor-pointer"
                     >
-                      {episodeSortAsc ? 'Ordre : 1 → N' : 'Ordre : Récents'}
+                      {episodeSortAsc ? t('detail.orderAsc') : t('detail.orderDesc')}
                     </button>
                   </div>
 
@@ -1417,22 +1417,22 @@ export default function MediaDetailView({
                                 {s.name || `Saison ${sNum}`}
                               </span>
                               <span className="px-2 py-0.5 rounded-md bg-[#09090b] border border-zinc-800 text-zinc-400 font-mono text-[11px]">
-                                {s.episodeCount || episodes.length || 10} ép.
+                                {s.episodeCount || episodes.length || 10} {t('detail.epShort')}
                               </span>
                             </div>
 
                             <div className="flex items-center gap-3">
                               {s.status === 'available' ? (
                                 <span className="px-2.5 py-0.5 rounded-md text-[10px] font-bold font-mono uppercase bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
-                                  Disponible
+                                  {t('status.available')}
                                 </span>
                               ) : s.status === 'partially_available' || s.status === 'partially' ? (
                                 <span className="px-2.5 py-0.5 rounded-md text-[10px] font-bold font-mono uppercase bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-                                  Partiel
+                                  {t('status.partial')}
                                 </span>
                               ) : (
                                 <span className="px-2.5 py-0.5 rounded-md text-[10px] font-bold font-mono uppercase bg-[#09090b] text-zinc-500 border border-zinc-800">
-                                  Manquante
+                                  {t('detail.missing')}
                                 </span>
                               )}
 
@@ -1450,7 +1450,7 @@ export default function MediaDetailView({
                               {isLoading ? (
                                 <div className="p-6 flex items-center justify-center gap-2.5 text-zinc-400 text-xs font-mono">
                                   <Loader2 size={15} className="animate-spin" />
-                                  <span>Chargement des épisodes...</span>
+                                  <span>{t('detail.loadingEpisodes')}</span>
                                 </div>
                               ) : sortedEpisodes.length > 0 ? (
                                 sortedEpisodes.map((ep: any) => {

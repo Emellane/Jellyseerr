@@ -316,12 +316,12 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
                     ) : isDeclined ? (
                       <span className="text-rose-400 font-semibold flex items-center gap-1 truncate">
                         <span className="w-1.5 h-1.5 rounded-full bg-rose-400 shrink-0"></span>
-                        Refusé
+                        {t('status.declined')}
                       </span>
                     ) : (
                       <span className="text-gray-400 font-normal flex items-center gap-1 truncate">
                         <span className="w-1.5 h-1.5 rounded-full bg-gray-600 shrink-0"></span>
-                        Non demandé
+                        {t('status.none')}
                       </span>
                     )}
                   </div>

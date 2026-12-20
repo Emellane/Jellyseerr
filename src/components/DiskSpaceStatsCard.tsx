@@ -260,7 +260,7 @@ export const DiskSpaceStatsCard: React.FC<DiskSpaceStatsCardProps> = ({
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase bg-zinc-900 text-zinc-200 border border-zinc-700 flex items-center gap-1">
                             <Film size={11} />
-                            <span>Radarr (Films)</span>
+                            <span>{t('settings.kpiRadarr')}</span>
                           </span>
                           <span className="text-xs font-mono font-bold text-white break-all">
                             {folder.path}
@@ -271,7 +271,7 @@ export const DiskSpaceStatsCard: React.FC<DiskSpaceStatsCardProps> = ({
                       <div className="flex items-center gap-3 shrink-0">
                         <div className="text-right">
                           <span className={`px-2.5 py-1 rounded-lg text-xs font-mono font-bold border ${health.bg} ${health.border} ${health.text}`}>
-                            {folder.freeSpaceFormatted || formatBytes(folder.freeSpace)}
+                            {folder.freeSpace !== undefined ? `${formatBytes(folder.freeSpace)} ${t('settings.storageFree')}` : folder.freeSpaceFormatted}
                           </span>
                         </div>
                       </div>
@@ -292,7 +292,7 @@ export const DiskSpaceStatsCard: React.FC<DiskSpaceStatsCardProps> = ({
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase bg-zinc-900 text-zinc-200 border border-zinc-700 flex items-center gap-1">
                             <Tv size={11} />
-                            <span>Sonarr (Séries)</span>
+                            <span>{t('settings.kpiSonarr')}</span>
                           </span>
                           <span className="text-xs font-mono font-bold text-white break-all">
                             {folder.path}
@@ -303,7 +303,7 @@ export const DiskSpaceStatsCard: React.FC<DiskSpaceStatsCardProps> = ({
                       <div className="flex items-center gap-3 shrink-0">
                         <div className="text-right">
                           <span className={`px-2.5 py-1 rounded-lg text-xs font-mono font-bold border ${health.bg} ${health.border} ${health.text}`}>
-                            {folder.freeSpaceFormatted || formatBytes(folder.freeSpace)}
+                            {folder.freeSpace !== undefined ? `${formatBytes(folder.freeSpace)} ${t('settings.storageFree')}` : folder.freeSpaceFormatted}
                           </span>
                         </div>
                       </div>

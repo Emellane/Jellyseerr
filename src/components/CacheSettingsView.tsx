@@ -261,15 +261,15 @@ export function CacheSettingsView() {
                     </td>
 
                     <td className="py-3.5 px-4 text-center font-mono font-bold text-emerald-400">
-                      {cache.hits.toLocaleString('fr-FR')}
+                      {cache.hits.toLocaleString(locale)}
                     </td>
 
                     <td className="py-3.5 px-4 text-center font-mono text-zinc-400">
-                      {cache.misses.toLocaleString('fr-FR')}
+                      {cache.misses.toLocaleString(locale)}
                     </td>
 
                     <td className="py-3.5 px-4 text-center font-mono font-semibold text-zinc-200">
-                      {cache.totalKeys.toLocaleString('fr-FR')}
+                      {cache.totalKeys.toLocaleString(locale)}
                     </td>
 
                     <td className="py-3.5 px-4 text-right font-mono text-zinc-400">
@@ -285,14 +285,14 @@ export function CacheSettingsView() {
                         onClick={() => handleClearCache(cache.id, cache.name)}
                         disabled={clearingId === cache.id}
                         className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#09090b] hover:bg-rose-500/15 text-zinc-300 hover:text-rose-300 border border-zinc-800 hover:border-rose-500/30 transition-colors cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-50"
-                        title={`Vider le cache ${cache.name}`}
+                        title={t('settings.cacheClearTitle', { name: cache.name })}
                       >
                         {clearingId === cache.id ? (
                           <Loader2 size={12} className="animate-spin text-rose-300" />
                         ) : (
                           <Trash2 size={12} />
                         )}
-                        <span>Vider</span>
+                        <span>{t('settings.cacheClear')}</span>
                       </button>
                     </td>
                   </tr>

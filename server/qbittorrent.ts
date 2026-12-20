@@ -32,11 +32,11 @@ const sessionCookieCache = new Map<string, { cookie: string; expiresAt: number }
 
 export function formatQBitSpeed(bytesPerSec: number): string {
   const v = Number(bytesPerSec) || 0;
-  if (v <= 0) return "0 o/s";
-  if (v < 1024) return `${Math.round(v)} o/s`;
-  if (v < 1024 * 1024) return `${(v / 1024).toFixed(1)} Ko/s`;
-  if (v < 1024 * 1024 * 1024) return `${(v / (1024 * 1024)).toFixed(2)} Mo/s`;
-  return `${(v / (1024 * 1024 * 1024)).toFixed(2)} Go/s`;
+  if (v <= 0) return "0 B/s";
+  if (v < 1024) return `${Math.round(v)} B/s`;
+  if (v < 1024 * 1024) return `${(v / 1024).toFixed(1)} KB/s`;
+  if (v < 1024 * 1024 * 1024) return `${(v / (1024 * 1024)).toFixed(2)} MB/s`;
+  return `${(v / (1024 * 1024 * 1024)).toFixed(2)} GB/s`;
 }
 
 export function formatQBitEta(seconds: number): string {

@@ -1865,7 +1865,7 @@ export default function App() {
                   </span>
                   <input
                     type="text"
-                    placeholder={t('catalog.searchPlaceholder')}
+                    placeholder={t('catalog.inputPlaceholder')}
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     className="w-full bg-[#09090b] border border-zinc-800 rounded-xl py-3 pl-10 pr-10 text-sm text-zinc-100 focus:outline-none focus:border-zinc-500 placeholder-zinc-500 transition-all font-sans"
@@ -2201,7 +2201,7 @@ export default function App() {
             <div className="bg-[#111113] border border-zinc-800 rounded-xl overflow-hidden shadow-xl">
               <div className="px-5 py-4 border-b border-zinc-800 flex items-center justify-between bg-[#09090b]/20">
                 <span className="text-xs font-bold uppercase tracking-wider text-zinc-300">{t('users.configuredAccounts')}</span>
-                <span className="text-[11px] text-gray-500 font-mono">{t('common.total')} : {users.length}</span>
+                <span className="text-[11px] text-gray-500 font-mono">{t('common.total')}: {users.length}</span>
               </div>
 
               <div className="overflow-x-auto">
@@ -2266,7 +2266,7 @@ export default function App() {
                                     </span>
                                   )}
                                   {currentUser && currentUser.id === u.id && (
-                                    <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-white text-zinc-950">Moi</span>
+                                    <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-white text-zinc-950">{t('users.me')}</span>
                                   )}
                                 </span>
                                 <p className="text-[10px] text-zinc-500 font-mono">{u.email}</p>
@@ -2275,9 +2275,9 @@ export default function App() {
                           </td>
                           <td className="py-4 px-4 text-xs font-medium">
                             {u.role === 'admin' ? (
-                              <span className="px-2 py-0.5 rounded text-[9px] font-mono font-bold uppercase tracking-wider bg-white text-zinc-950">Admin</span>
+                              <span className="px-2 py-0.5 rounded text-[9px] font-mono font-bold uppercase tracking-wider bg-white text-zinc-950">{t('nav.admin')}</span>
                             ) : u.role === 'user' ? (
-                              <span className="px-2 py-0.5 rounded text-[9px] font-mono font-bold uppercase tracking-wider bg-zinc-900 text-zinc-300 border border-zinc-700">Membre</span>
+                              <span className="px-2 py-0.5 rounded text-[9px] font-mono font-bold uppercase tracking-wider bg-zinc-900 text-zinc-300 border border-zinc-700">{t('nav.member')}</span>
                             ) : (
                               <span className="px-2 py-0.5 rounded text-[9px] font-mono font-bold uppercase tracking-wider bg-zinc-900 text-zinc-500 border border-zinc-800">Invité</span>
                             )}
@@ -2338,18 +2338,18 @@ export default function App() {
                                     }}
                                     className="px-2 py-1 hover:bg-zinc-800 border border-transparent hover:border-zinc-800 rounded text-slate-300 font-semibold cursor-pointer"
                                   >
-                                    Éditer
+                                    {t('users.edit')}
                                   </button>
                                   <button
                                     onClick={() => handleDeleteUser(u.id, u.email)}
                                     className="px-2 py-1 hover:bg-rose-500/10 text-rose-400 rounded cursor-pointer border border-transparent"
-                                    title="Supprimer l'utilisateur"
+                                    title={t('users.deleteTitle')}
                                   >
-                                    Supprimer
+                                    {t('users.delete')}
                                   </button>
                                 </>
                               ) : (
-                                <span className="text-[10px] text-gray-600 italic">Protégé</span>
+                                <span className="text-[10px] text-gray-600 italic">{t('users.protected')}</span>
                               )}
                             </div>
                           </td>

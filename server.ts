@@ -5693,6 +5693,8 @@ function parseQueueRecord(rawQ: any, type: 'movie' | 'tv') {
   };
 }
 
+let lastQbitConnectedState: boolean | null = null;
+
 // Get Active Downloads Queue (Radarr + Sonarr + qBittorrent live enrichment)
 app.get("/api/downloads", requireAdmin, async (req, res) => {
   const db = getDB();
@@ -5707,6 +5709,20 @@ app.get("/api/downloads", requireAdmin, async (req, res) => {
     ]);
 
     const qbitConnected = Array.isArray(qbitTorrents);
+    if (qbitClient && lastQbitConnectedState !== qbitConnected) {
+      lastQbitConnectedState = qbitConnected;
+      db.logs.unshift({
+        id: "log_qbit_conn_" + Date.now(),
+        timestamp: new Date().toISOString(),
+        service: "qBittorrent",
+        level: qbitConnected ? "info" : "warn",
+        message: qbitConnected
+          ? `qBittorrent connecté (${qbitTorrents!.length} torrent(s) suivi(s)).`
+          : `Impossible de joindre qBittorrent (${db.settings.qbittorrentUrl || "URL non définie"}).`
+      });
+      if (db.logs.length > 150) db.logs = db.logs.slice(0, 150);
+      saveDB(db);
+    }
     const qbitByHash = new Map<string, QBitTorrent>();
     const qbitByName = new Map<string, QBitTorrent>();
     const matchedHashes = new Set<string>();
@@ -5880,10 +5896,38 @@ app.post("/api/downloads/qbit/:action", requireAdmin, async (req, res) => {
     }
 
     if (!ok) {
+      db.logs.unshift({
+        id: "log_qbit_err_" + Date.now(),
+        timestamp: new Date().toISOString(),
+        service: "qBittorrent",
+        level: "error",
+        message: `qBittorrent a refusé la commande "${action}" pour le torrent ${hash.slice(0, 8)}...`
+      });
+      if (db.logs.length > 150) db.logs = db.logs.slice(0, 150);
+      saveDB(db);
       return res.status(502).json({ error: "qBittorrent a refusé la commande." });
     }
+    const actionLabel = action === "pause" ? "mis en pause" : action === "resume" ? "repris" : deleteFiles ? "supprimé (+ fichiers)" : "supprimé";
+    db.logs.unshift({
+      id: "log_qbit_act_" + Date.now(),
+      timestamp: new Date().toISOString(),
+      service: "qBittorrent",
+      level: "info",
+      message: `Torrent ${hash.slice(0, 8)}... ${actionLabel} via qBittorrent.`
+    });
+    if (db.logs.length > 150) db.logs = db.logs.slice(0, 150);
+    saveDB(db);
     return res.json({ success: true });
   } catch (err: any) {
+    db.logs.unshift({
+      id: "log_qbit_exc_" + Date.now(),
+      timestamp: new Date().toISOString(),
+      service: "qBittorrent",
+      level: "error",
+      message: `Erreur qBittorrent (${action}) : ${err?.message || "Erreur de communication"}`
+    });
+    if (db.logs.length > 150) db.logs = db.logs.slice(0, 150);
+    saveDB(db);
     return res.status(500).json({ error: err?.message || "Erreur de communication avec qBittorrent." });
   }
 });
@@ -6424,7 +6468,7 @@ app.post("/api/test-connection", requireAdmin, async (req, res) => {
       db.logs.unshift({
         id: "log_test_ok_" + Date.now(),
         timestamp: new Date().toISOString(),
-        service: "Jellyseerr",
+        service: "qBittorrent",
         level: "info",
         message: `Connexion à qBittorrent vérifiée avec succès. Version : ${version || "Inconnue"}`
       });

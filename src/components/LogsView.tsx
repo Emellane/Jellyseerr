@@ -23,9 +23,9 @@ interface LogsViewProps {
 }
 
 type LevelFilter = 'all' | 'info' | 'warn' | 'error';
-type ServiceFilter = 'all' | 'Jellyfin' | 'Radarr' | 'Sonarr' | 'Jellyseerr' | 'System';
+type ServiceFilter = 'all' | 'Jellyfin' | 'Radarr' | 'Sonarr' | 'qBittorrent' | 'Jellyseerr' | 'System';
 
-const SERVICES: ServiceFilter[] = ['all', 'Jellyfin', 'Radarr', 'Sonarr', 'Jellyseerr', 'System'];
+const SERVICES: ServiceFilter[] = ['all', 'Jellyfin', 'Radarr', 'Sonarr', 'qBittorrent', 'Jellyseerr', 'System'];
 
 export function LogsView({ logs, onRefresh }: LogsViewProps) {
   const { t, locale } = useI18n();
@@ -149,6 +149,8 @@ export function LogsView({ logs, onRefresh }: LogsViewProps) {
         return 'bg-amber-500/10 text-amber-300 border-amber-500/25';
       case 'Sonarr':
         return 'bg-sky-500/10 text-sky-300 border-sky-500/25';
+      case 'qBittorrent':
+        return 'bg-cyan-500/10 text-cyan-300 border-cyan-500/25';
       case 'Jellyseerr':
         return 'bg-zinc-800 text-zinc-100 border-zinc-700';
       default:

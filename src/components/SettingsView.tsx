@@ -76,7 +76,7 @@ export function SettingsView({
   isStartingScan,
   handleStartScan,
 }: SettingsViewProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [subTab, setSubTab] = useState<SettingsTab>('services');
   const [libSearch, setLibSearch] = useState('');
   const [libFilter, setLibFilter] = useState<LibraryFilter>('all');
@@ -711,10 +711,10 @@ export function SettingsView({
                 <div className="space-y-1">
                   <h2 className="text-sm font-bold text-white flex items-center gap-2">
                     <RotateCw size={15} className="text-zinc-300" />
-                    Analyse complète Jellyfin
+                    {t('settings.scanFullTitle')}
                   </h2>
                   <p className="text-xs text-zinc-400">
-                    Indexe tout le catalogue Jellyfin dans SQLite pour actualiser les films et séries disponibles.
+                    {t('settings.scanFullDesc')}
                   </p>
                 </div>
 
@@ -725,7 +725,7 @@ export function SettingsView({
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white hover:bg-zinc-200 text-zinc-950 font-bold text-xs transition-colors cursor-pointer disabled:opacity-50 shrink-0"
                 >
                   {isScanning ? <Loader2 size={13} className="animate-spin" /> : <Search size={13} />}
-                  <span>{isScanning ? 'En cours...' : 'Analyser'}</span>
+                  <span>{isScanning ? t('settings.scanningBtn') : t('settings.scanBtn')}</span>
                 </button>
               </div>
 
@@ -738,7 +738,7 @@ export function SettingsView({
                       ) : (
                         <Loader2 size={13} className="animate-spin text-zinc-300 shrink-0" />
                       )}
-                      <span className="truncate">{scanState.currentStep || 'Analyse en cours...'}</span>
+                      <span className="truncate">{scanState.currentStep || t('settings.scanningBtn')}</span>
                     </span>
                     <span className="font-bold text-white shrink-0">{scanState.progress || 5}%</span>
                   </div>
@@ -755,13 +755,13 @@ export function SettingsView({
                 <div className="bg-[#09090b] border border-zinc-800 rounded-xl py-2.5 px-3.5 flex items-center justify-between gap-2 text-[11px] font-mono">
                   <span className="flex items-center gap-2 text-zinc-400">
                     <span className="w-2 h-2 rounded-full bg-zinc-600" />
-                    En veille
+                    {t('settings.idle')}
                   </span>
                   {scanState.lastFullScan && (
                     <span className="text-zinc-500 truncate">
-                      Dernière :{' '}
+                      {t('settings.lastRun')}{' '}
                       <span className="text-zinc-300">
-                        {new Date(scanState.lastFullScan).toLocaleString('fr-FR')}
+                        {new Date(scanState.lastFullScan).toLocaleString(locale)}
                       </span>
                     </span>
                   )}
@@ -775,10 +775,10 @@ export function SettingsView({
                 <div className="space-y-1">
                   <h2 className="text-sm font-bold text-white flex items-center gap-2">
                     <CheckCircle2 size={15} className="text-emerald-400" />
-                    Synchronisation des disponibilités
+                    {t('settings.syncAvailTitle')}
                   </h2>
                   <p className="text-xs text-zinc-400">
-                    Croise immédiatement vos demandes avec Jellyfin, Radarr et Sonarr pour actualiser les badges Disponible.
+                    {t('settings.syncAvailDesc')}
                   </p>
                 </div>
 
@@ -789,7 +789,7 @@ export function SettingsView({
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#09090b] hover:bg-zinc-900 border border-zinc-800 hover:border-zinc-600 text-zinc-200 font-semibold text-xs transition-colors cursor-pointer disabled:opacity-50 shrink-0"
                 >
                   {isSyncingAvail ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}
-                  <span>{isSyncingAvail ? 'Sync...' : 'Synchroniser'}</span>
+                  <span>{isSyncingAvail ? 'Sync...' : t('settings.syncBtn')}</span>
                 </button>
               </div>
 
@@ -797,15 +797,15 @@ export function SettingsView({
                 {availResult ? (
                   <>
                     <span className="text-emerald-400 font-semibold">
-                      {availResult.availableCount} / {availResult.totalRequests} disponibles
+                      {availResult.availableCount} / {availResult.totalRequests} {t('status.available').toLowerCase()}
                     </span>
                     <span className="text-zinc-400">
-                      {availResult.updatedCount} mise{availResult.updatedCount > 1 ? 's' : ''} à jour
+                      {availResult.updatedCount} updated
                     </span>
                   </>
                 ) : (
                   <span className="text-zinc-500">
-                    Synchronisation auto active à chaque ouverture de Demandes
+                    {t('settings.syncAutoHint')}
                   </span>
                 )}
               </div>

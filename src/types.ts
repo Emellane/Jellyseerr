@@ -103,7 +103,7 @@ export interface AppSettings {
 export interface ActivityLog {
   id: string;
   timestamp: string;
-  service: 'Radarr' | 'Sonarr' | 'Jellyfin' | 'Jellyseerr' | 'System';
+  service: 'Radarr' | 'Sonarr' | 'Jellyfin' | 'qBittorrent' | 'Jellyseerr' | 'System';
   level: 'info' | 'warn' | 'error';
   message: string;
 }
