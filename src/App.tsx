@@ -90,6 +90,7 @@ export default function App() {
   const [searchResults, setSearchResults] = useState<MediaItem[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedGenre, setSelectedGenre] = useState<string | null>(null);
+  const [catalogSort, setCatalogSort] = useState<'popular' | 'release_desc' | 'rating_desc' | 'title_asc'>('popular');
   const [isSearching, setIsSearching] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
   
@@ -618,8 +619,9 @@ export default function App() {
     }
     try {
       let endpoint = `/api/media/discover?page=${targetPage}`;
-      if (tab === 'movies') endpoint = `/api/media/movies?page=${targetPage}`;
-      else if (tab === 'series') endpoint = `/api/media/series?page=${targetPage}`;
+      const extraParams = `&sort=${encodeURIComponent(catalogSort)}${selectedGenre ? `&genre=${encodeURIComponent(selectedGenre)}` : ''}`;
+      if (tab === 'movies') endpoint = `/api/media/movies?page=${targetPage}${extraParams}`;
+      else if (tab === 'series') endpoint = `/api/media/series?page=${targetPage}${extraParams}`;
       
       const res = await fetch(endpoint, signal ? { signal } : undefined);
       const data = await res.json();
@@ -680,7 +682,7 @@ export default function App() {
     return () => observer.disconnect();
   }, [hasMoreMedia, isLoadingMoreMedia, isMediaLoading, mediaPage, activeTab]);
 
-  // Fetch discover items when active tab changes (for discover, movies, series tabs)
+  // Fetch discover items when active tab, sort, or genre changes (for movies/series tabs)
   useEffect(() => {
     if (activeTab === 'discover' || activeTab === 'movies' || activeTab === 'series') {
       fetchDiscover(activeTab, 1);
@@ -688,7 +690,7 @@ export default function App() {
     if (activeTab === 'downloads') {
       fetchDownloads();
     }
-  }, [activeTab]);
+  }, [activeTab, catalogSort, selectedGenre]);
 
   // Scroll to top of window on page/view navigation change (including SearchResultsView)
   useEffect(() => {
@@ -1894,14 +1896,14 @@ export default function App() {
                 {/* Sort selector dropdown matching Seerr screenshot */}
                 <div className="relative">
                   <select
-                    value={requestFilterStatus}
-                    onChange={(e) => setRequestFilterStatus(e.target.value as any)}
+                    value={catalogSort}
+                    onChange={(e) => setCatalogSort(e.target.value as 'popular' | 'release_desc' | 'rating_desc' | 'title_asc')}
                     className="appearance-none [-webkit-appearance:none] [-moz-appearance:none] bg-[#111113] border border-zinc-800 text-gray-300 hover:text-white px-3.5 py-2 pr-8 rounded-xl text-xs font-semibold cursor-pointer focus:outline-none focus:border-zinc-400 transition-all shadow-sm"
                   >
-                    <option value="all">Popularité décroissante</option>
-                    <option value="pending">Date de sortie récente</option>
-                    <option value="approved">Meilleure note TMDB</option>
-                    <option value="available">Titre (A-Z)</option>
+                    <option value="popular">Popularité décroissante</option>
+                    <option value="release_desc">Date de sortie récente</option>
+                    <option value="rating_desc">Meilleure note TMDB</option>
+                    <option value="title_asc">Titre (A-Z)</option>
                   </select>
                   <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2 text-gray-400">
                     <ChevronRight size={14} className="rotate-90" />

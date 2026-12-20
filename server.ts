@@ -2659,70 +2659,140 @@ app.get("/api/jellyfin/subtitle/:itemId/:mediaSourceId/:streamIndex.vtt", async 
 });
 
 // Get Movies list (local SQLite DB primary)
+function matchesCatalogGenre(item: MediaItem, genreFilter: string): boolean {
+  const f = genreFilter.trim().toLowerCase();
+  if (!f) return true;
+  if (!Array.isArray(item.genres) || item.genres.length === 0) return false;
+  return item.genres.some((g) => {
+    const gLower = String(g || "").toLowerCase();
+    switch (f) {
+      case "action": return gLower.includes("action");
+      case "aventure": return gLower.includes("aventure") || gLower.includes("adventure");
+      case "animation": return gLower.includes("animation");
+      case "comédie":
+      case "comedie": return gLower.includes("comédie") || gLower.includes("comedie") || gLower.includes("comedy");
+      case "crime": return gLower.includes("crime") || gLower.includes("policier");
+      case "documentaire": return gLower.includes("documentaire") || gLower.includes("documentary");
+      case "drame": return gLower.includes("drame") || gLower.includes("drama");
+      case "famille": return gLower.includes("famille") || gLower.includes("family") || gLower.includes("familial");
+      case "fantastique": return gLower.includes("fantastique") || gLower.includes("fantasy");
+      case "horreur": return gLower.includes("horreur") || gLower.includes("horror") || gLower.includes("épouvante");
+      case "mystère": return gLower.includes("mystère") || gLower.includes("mystere") || gLower.includes("mystery");
+      case "romance": return gLower.includes("romance");
+      case "sci-fi":
+      case "scifi": return gLower.includes("sci-fi") || gLower.includes("science-fiction") || gLower.includes("science fiction");
+      case "thriller": return gLower.includes("thriller");
+      default: return gLower.includes(f);
+    }
+  });
+}
+
+function sortCatalogItems(items: MediaItem[], sort: string): MediaItem[] {
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const copy = [...items];
+  switch (sort) {
+    case "release_desc":
+      return copy.sort((a, b) => (b.releaseDate || "").localeCompare(a.releaseDate || ""));
+    case "rating_desc":
+      return copy.sort((a, b) => (b.rating || 0) - (a.rating || 0) || (b.releaseDate || "").localeCompare(a.releaseDate || ""));
+    case "title_asc":
+      return copy.sort((a, b) => (a.title || "").localeCompare(b.title || "", "fr", { sensitivity: "base" }));
+    case "popular":
+    default:
+      // Popularity / relevance: released & available titles with strong TMDB ratings first, unreleased future items last
+      return copy.sort((a, b) => {
+        const aAvail = a.status === "available" || a.status === "partially_available" ? 1 : 0;
+        const bAvail = b.status === "available" || b.status === "partially_available" ? 1 : 0;
+        const aReleased = a.releaseDate && a.releaseDate <= todayIso ? 1 : 0;
+        const bReleased = b.releaseDate && b.releaseDate <= todayIso ? 1 : 0;
+        const aTier = aAvail ? 2 : aReleased ? 1 : 0;
+        const bTier = bAvail ? 2 : bReleased ? 1 : 0;
+        if (bTier !== aTier) return bTier - aTier;
+        const rDiff = (b.rating || 0) - (a.rating || 0);
+        if (Math.abs(rDiff) > 0.05) return rDiff;
+        return (b.releaseDate || "").localeCompare(a.releaseDate || "");
+      });
+  }
+}
+
 app.get("/api/media/movies", async (req, res) => {
   const page = Math.max(1, parseInt(req.query.page as string) || 1);
+  const sort = String(req.query.sort || "popular");
+  const genre = String(req.query.genre || "").trim();
   const limit = 30;
   const offset = (page - 1) * limit;
 
   try {
     const sqliteDB = await getSQLiteDB();
-    let localMovies = dbGetMovies(sqliteDB, limit, offset);
+    let allMovies = dbGetMovies(sqliteDB, 5000, 0);
 
     // Fallback ONLY on page 1 if local SQLite catalog is completely empty
-    if (page === 1 && localMovies.length === 0) {
+    if (page === 1 && allMovies.length === 0) {
       const db = getDB();
       const tmdbMovies = await fetchTMDBPopularMovies(db.settings, page);
       const crossReferencedMovies = await crossReferenceWithJellyfinAndRequests(tmdbMovies, db.settings, db);
       for (const item of crossReferencedMovies) {
         dbUpsertMovie(sqliteDB, item);
       }
-      localMovies = crossReferencedMovies;
+      allMovies = crossReferencedMovies;
     }
 
-    const hasMore = localMovies.length === limit;
+    const filtered = genre ? allMovies.filter((m) => matchesCatalogGenre(m, genre)) : allMovies;
+    const sorted = sortCatalogItems(filtered, sort);
+    const pageSlice = sorted.slice(offset, offset + limit);
+    const hasMore = offset + limit < sorted.length;
+
     return res.json({
-      results: normalizeMediaImages(localMovies),
+      results: normalizeMediaImages(pageSlice),
       page,
       hasMore,
-      totalPages: hasMore ? page + 1 : page
+      total: sorted.length,
+      totalPages: Math.max(1, Math.ceil(sorted.length / limit))
     });
   } catch (err) {
     console.error("Error in /api/media/movies:", err);
-    res.json({ results: [], page, totalPages: 0 });
+    res.json({ results: [], page, hasMore: false, totalPages: 0 });
   }
 });
 
 // Get TV Series list (local SQLite DB primary)
 app.get("/api/media/series", async (req, res) => {
   const page = Math.max(1, parseInt(req.query.page as string) || 1);
+  const sort = String(req.query.sort || "popular");
+  const genre = String(req.query.genre || "").trim();
   const limit = 30;
   const offset = (page - 1) * limit;
 
   try {
     const sqliteDB = await getSQLiteDB();
-    let localSeries = dbGetSeries(sqliteDB, limit, offset);
+    let allSeries = dbGetSeries(sqliteDB, 5000, 0);
 
     // Fallback ONLY on page 1 if local SQLite catalog is completely empty
-    if (page === 1 && localSeries.length === 0) {
+    if (page === 1 && allSeries.length === 0) {
       const db = getDB();
       const tmdbSeries = await fetchTMDBPopularSeries(db.settings, page);
       const crossReferencedSeries = await crossReferenceWithJellyfinAndRequests(tmdbSeries, db.settings, db);
       for (const item of crossReferencedSeries) {
         dbUpsertSeries(sqliteDB, item);
       }
-      localSeries = crossReferencedSeries;
+      allSeries = crossReferencedSeries;
     }
 
-    const hasMore = localSeries.length === limit;
+    const filtered = genre ? allSeries.filter((s) => matchesCatalogGenre(s, genre)) : allSeries;
+    const sorted = sortCatalogItems(filtered, sort);
+    const pageSlice = sorted.slice(offset, offset + limit);
+    const hasMore = offset + limit < sorted.length;
+
     return res.json({
-      results: normalizeMediaImages(localSeries),
+      results: normalizeMediaImages(pageSlice),
       page,
       hasMore,
-      totalPages: hasMore ? page + 1 : page
+      total: sorted.length,
+      totalPages: Math.max(1, Math.ceil(sorted.length / limit))
     });
   } catch (err) {
     console.error("Error in /api/media/series:", err);
-    res.json({ results: [], page, totalPages: 0 });
+    res.json({ results: [], page, hasMore: false, totalPages: 0 });
   }
 });
 
