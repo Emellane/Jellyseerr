@@ -3894,7 +3894,8 @@ app.get("/api/media/tv/:id/season/:seasonNumber", async (req, res) => {
   const { id, seasonNumber } = req.params;
   const db = getDB();
   const cleanId = String(id).replace("tv_", "").replace("movie_", "").replace("jellyfin_", "");
-  const sNum = parseInt(seasonNumber) || 1;
+  const parsedSeason = parseInt(seasonNumber, 10);
+  const sNum = Number.isNaN(parsedSeason) ? 1 : parsedSeason;
   const title = req.query.title ? String(req.query.title).trim() : "";
 
   try {
