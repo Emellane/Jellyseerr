@@ -185,42 +185,42 @@ export const GenreView: React.FC<GenreViewProps> = ({
   const renderStatusPill = (status?: string) => {
     if (status === 'available') {
       return (
-        <span className="w-6 h-6 rounded-full bg-emerald-500 text-slate-950 flex items-center justify-center shadow-lg border border-emerald-300/40" title="Disponible">
+        <span className="w-6 h-6 rounded-full bg-emerald-500 text-slate-950 flex items-center justify-center shadow-lg border border-emerald-300/40" title={t('status.available')}>
           <Check size={13} strokeWidth={3.5} />
         </span>
       );
     }
     if (status === 'partially_available') {
       return (
-        <span className="w-6 h-6 rounded-full bg-emerald-600 text-white flex items-center justify-center shadow-lg border border-emerald-300/40 text-[10px] font-bold" title="Partiellement disponible">
+        <span className="w-6 h-6 rounded-full bg-emerald-600 text-white flex items-center justify-center shadow-lg border border-emerald-300/40 text-[10px] font-bold" title={t('status.partially_available')}>
           ½
         </span>
       );
     }
     if (status === 'error') {
       return (
-        <span className="w-6 h-6 rounded-full bg-amber-500 text-zinc-950 flex items-center justify-center shadow-lg border border-amber-300/60" title="Erreur / Téléchargement bloqué">
+        <span className="w-6 h-6 rounded-full bg-amber-500 text-zinc-950 flex items-center justify-center shadow-lg border border-amber-300/60" title={t('status.error')}>
           <AlertTriangle size={12} strokeWidth={3} />
         </span>
       );
     }
     if (status === 'downloading') {
       return (
-        <span className="w-6 h-6 rounded-full bg-blue-500 text-white flex items-center justify-center shadow-lg border border-blue-300/50" title="Téléchargement en cours">
+        <span className="w-6 h-6 rounded-full bg-blue-500 text-white flex items-center justify-center shadow-lg border border-blue-300/50" title={t('status.downloading')}>
           <Loader2 size={12} strokeWidth={3} className="animate-spin" />
         </span>
       );
     }
     if (status === 'requested' || status === 'approved' || status === 'pending') {
       return (
-        <span className="w-6 h-6 rounded-full bg-zinc-900/95 text-zinc-200 border border-zinc-700 flex items-center justify-center shadow-lg" title="Demande en cours">
+        <span className="w-6 h-6 rounded-full bg-zinc-900/95 text-zinc-200 border border-zinc-700 flex items-center justify-center shadow-lg" title={t('status.requested')}>
           <Clock size={12} />
         </span>
       );
     }
     if (status === 'declined') {
       return (
-        <span className="w-6 h-6 rounded-full bg-rose-500 text-white flex items-center justify-center shadow-lg border border-rose-400/40" title="Demande refusée">
+        <span className="w-6 h-6 rounded-full bg-rose-500 text-white flex items-center justify-center shadow-lg border border-rose-400/40" title={t('status.declined')}>
           <X size={12} strokeWidth={3} />
         </span>
       );

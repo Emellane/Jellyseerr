@@ -411,26 +411,26 @@ export default function DiscoverView({
     switch (status) {
       case 'available':
         return (
-          <div className="absolute top-2.5 right-2.5 flex items-center justify-center bg-emerald-500 text-slate-950 w-5.5 h-5.5 rounded-full shadow-lg border border-emerald-400/40 z-20" title="Disponible dans la médiathèque">
+          <div className="absolute top-2.5 right-2.5 flex items-center justify-center bg-emerald-500 text-slate-950 w-5.5 h-5.5 rounded-full shadow-lg border border-emerald-400/40 z-20" title={t('status.available')}>
             <Check size={12} strokeWidth={3.5} />
           </div>
         );
       case 'partially_available':
       case 'partially':
         return (
-          <div className="absolute top-2.5 right-2.5 flex items-center justify-center bg-emerald-500/80 text-slate-950 w-5.5 h-5.5 rounded-full shadow-lg border border-emerald-300/50 z-20" title="Partiellement disponible">
+          <div className="absolute top-2.5 right-2.5 flex items-center justify-center bg-emerald-500/80 text-slate-950 w-5.5 h-5.5 rounded-full shadow-lg border border-emerald-300/50 z-20" title={t('status.partially_available')}>
             <Check size={12} strokeWidth={3.5} />
           </div>
         );
       case 'error':
         return (
-          <div className="absolute top-2.5 right-2.5 flex items-center justify-center bg-amber-500 text-zinc-950 w-5.5 h-5.5 rounded-full shadow-lg border border-amber-300/60 z-20" title="Erreur / Téléchargement bloqué">
+          <div className="absolute top-2.5 right-2.5 flex items-center justify-center bg-amber-500 text-zinc-950 w-5.5 h-5.5 rounded-full shadow-lg border border-amber-300/60 z-20" title={t('status.error')}>
             <AlertTriangle size={11} strokeWidth={3} />
           </div>
         );
       case 'downloading':
         return (
-          <div className="absolute top-2.5 right-2.5 flex items-center justify-center bg-blue-500 text-white w-5.5 h-5.5 rounded-full shadow-lg border border-blue-300/50 z-20" title="Téléchargement en cours">
+          <div className="absolute top-2.5 right-2.5 flex items-center justify-center bg-blue-500 text-white w-5.5 h-5.5 rounded-full shadow-lg border border-blue-300/50 z-20" title={t('status.downloading')}>
             <Loader2 size={11} strokeWidth={3} className="animate-spin" />
           </div>
         );
@@ -438,13 +438,13 @@ export default function DiscoverView({
       case 'requested':
       case 'approved':
         return (
-          <div className="absolute top-2.5 right-2.5 flex items-center justify-center bg-zinc-900/95 text-zinc-200 w-5.5 h-5.5 rounded-full shadow-lg border border-zinc-700 z-20" title="Demande en cours">
+          <div className="absolute top-2.5 right-2.5 flex items-center justify-center bg-zinc-900/95 text-zinc-200 w-5.5 h-5.5 rounded-full shadow-lg border border-zinc-700 z-20" title={t('status.requested')}>
             <Clock size={11} strokeWidth={3} />
           </div>
         );
       case 'declined':
         return (
-          <div className="absolute top-2.5 right-2.5 flex items-center justify-center bg-rose-500 text-white w-5.5 h-5.5 rounded-full shadow-lg border border-rose-400/25 z-20" title="Demande refusée">
+          <div className="absolute top-2.5 right-2.5 flex items-center justify-center bg-rose-500 text-white w-5.5 h-5.5 rounded-full shadow-lg border border-rose-400/25 z-20" title={t('status.declined')}>
             <X size={11} strokeWidth={3} />
           </div>
         );
