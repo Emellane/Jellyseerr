@@ -621,8 +621,8 @@ export default function App() {
       setHasMoreMedia(true);
     }
     try {
-      let endpoint = `/api/media/discover?page=${targetPage}`;
-      const extraParams = `&sort=${encodeURIComponent(catalogSort)}${selectedGenre ? `&genre=${encodeURIComponent(selectedGenre)}` : ''}${availableOnly ? '&availableOnly=true' : ''}`;
+      let endpoint = `/api/media/discover?page=${targetPage}&lang=${lang}`;
+      const extraParams = `&lang=${lang}&sort=${encodeURIComponent(catalogSort)}${selectedGenre ? `&genre=${encodeURIComponent(selectedGenre)}` : ''}${availableOnly ? '&availableOnly=true' : ''}`;
       if (tab === 'movies') endpoint = `/api/media/movies?page=${targetPage}${extraParams}`;
       else if (tab === 'series') endpoint = `/api/media/series?page=${targetPage}${extraParams}`;
       
@@ -685,7 +685,7 @@ export default function App() {
     return () => observer.disconnect();
   }, [hasMoreMedia, isLoadingMoreMedia, isMediaLoading, mediaPage, activeTab]);
 
-  // Fetch discover items when active tab, sort, genre, or availableOnly changes
+  // Fetch discover items when active tab, sort, genre, availableOnly, or language changes
   useEffect(() => {
     if (activeTab === 'discover' || activeTab === 'movies' || activeTab === 'series') {
       fetchDiscover(activeTab, 1);
@@ -693,7 +693,7 @@ export default function App() {
     if (activeTab === 'downloads') {
       fetchDownloads();
     }
-  }, [activeTab, catalogSort, selectedGenre, availableOnly]);
+  }, [activeTab, catalogSort, selectedGenre, availableOnly, lang]);
 
   // Scroll to top of window on page/view navigation change (including SearchResultsView)
   useEffect(() => {
@@ -860,7 +860,7 @@ export default function App() {
 
     try {
       const cleanId = media.id.replace('movie_', '').replace('tv_', '').replace('jellyfin_', '');
-      const res = await fetch(`/api/media/details?type=${media.type}&id=${cleanId}&title=${encodeURIComponent(media.title)}`);
+      const res = await fetch(`/api/media/details?type=${media.type}&id=${cleanId}&title=${encodeURIComponent(media.originalTitle || media.title)}&lang=${lang}`);
       if (res.ok) {
         const details = await res.json();
 
@@ -871,7 +871,8 @@ export default function App() {
             const normalize = (str: string) => (str || '').toLowerCase().replace(/[\(\[\)\]:.\-\s]/g, '');
             const pNorm = normalize(prev.title || '');
             const dNorm = normalize(details.title || '');
-            const isTitleMatch = !pNorm || !dNorm || pNorm === dNorm || pNorm.includes(dNorm) || dNorm.includes(pNorm);
+            const sameTmdbId = Boolean(details.tmdbId && (String(details.tmdbId) === String(cleanId) || String(details.tmdbId) === String(prev.tmdbId)));
+            const isTitleMatch = sameTmdbId || !pNorm || !dNorm || pNorm === dNorm || pNorm.includes(dNorm) || dNorm.includes(pNorm);
 
             if (isSimulated || !isTitleMatch) {
               return {
@@ -902,6 +903,17 @@ export default function App() {
       console.error("Error fetching media details:", err);
     }
   };
+
+  // Re-fetch currently open media detail when switching UI language (FR <-> EN)
+  const prevLangRef = useRef(lang);
+  useEffect(() => {
+    if (prevLangRef.current !== lang) {
+      prevLangRef.current = lang;
+      if (selectedMedia) {
+        openRequestModal(selectedMedia);
+      }
+    }
+  }, [lang]);
 
   // Submit media request to server from RequestModal
   const submitRequestFromModal = async (data: {
@@ -2002,7 +2014,7 @@ export default function App() {
                     <span className={`absolute top-2 left-2 px-1.5 py-0.5 rounded text-[9px] uppercase font-mono tracking-wider font-bold shadow-md ${
                       'bg-black/80 backdrop-blur-md text-zinc-100 border border-zinc-700'
                     }`}>
-                      {item.type === 'movie' ? 'FILM' : 'SÉRIE'}
+                      {item.type === 'movie' ? t('common.movieUpper') : t('common.seriesUpper')}
                     </span>
 
                     {/* Top-Right Status Badge matching Seerr */}

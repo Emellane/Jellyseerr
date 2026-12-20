@@ -197,7 +197,7 @@ export default function DiscoverView({
   onOpenCategoryOverview,
   onNavigateToRequests
 }: DiscoverViewProps) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const [heroIndex, setHeroIndex] = useState(0);
   const [heroPaused, setHeroPaused] = useState(false);
   const [recentFilter, setRecentFilter] = useState<'all' | 'movie' | 'tv'>('all');
@@ -256,12 +256,12 @@ export default function DiscoverView({
     }
   };
 
-  // Fetch sections from distinct backend endpoints on mount
+  // Fetch sections from distinct backend endpoints on mount & language change
   useEffect(() => {
     let isMounted = true;
 
     // 1. Fetch Recently Added
-    fetch('/api/media/recently-added')
+    fetch(`/api/media/recently-added?lang=${lang}`)
       .then(r => r.json())
       .then(d => {
         if (isMounted && d.results) {
@@ -272,7 +272,7 @@ export default function DiscoverView({
       .catch(() => setLoadingStates(prev => ({ ...prev, recentlyAdded: false })));
 
     // 2. Fetch Trending (All week)
-    fetch('/api/media/trending')
+    fetch(`/api/media/trending?lang=${lang}`)
       .then(r => r.json())
       .then(d => {
         if (isMounted && d.results) {
@@ -283,7 +283,7 @@ export default function DiscoverView({
       .catch(() => setLoadingStates(prev => ({ ...prev, trending: false })));
 
     // 3. Fetch Popular Movies
-    fetch('/api/media/movies/popular')
+    fetch(`/api/media/movies/popular?lang=${lang}`)
       .then(r => r.json())
       .then(d => {
         if (isMounted && d.results) {
@@ -294,7 +294,7 @@ export default function DiscoverView({
       .catch(() => setLoadingStates(prev => ({ ...prev, popularMovies: false })));
 
     // 4. Fetch Upcoming Movies
-    fetch('/api/media/movies/upcoming')
+    fetch(`/api/media/movies/upcoming?lang=${lang}`)
       .then(r => r.json())
       .then(d => {
         if (isMounted && d.results) {
@@ -305,7 +305,7 @@ export default function DiscoverView({
       .catch(() => setLoadingStates(prev => ({ ...prev, upcomingMovies: false })));
 
     // 5. Fetch Popular Series
-    fetch('/api/media/series/popular')
+    fetch(`/api/media/series/popular?lang=${lang}`)
       .then(r => r.json())
       .then(d => {
         if (isMounted && d.results) {
@@ -316,7 +316,7 @@ export default function DiscoverView({
       .catch(() => setLoadingStates(prev => ({ ...prev, popularSeries: false })));
 
     // 6. Fetch Upcoming Series
-    fetch('/api/media/series/upcoming')
+    fetch(`/api/media/series/upcoming?lang=${lang}`)
       .then(r => r.json())
       .then(d => {
         if (isMounted && d.results) {
@@ -327,7 +327,7 @@ export default function DiscoverView({
       .catch(() => setLoadingStates(prev => ({ ...prev, upcomingSeries: false })));
 
     return () => { isMounted = false; };
-  }, []);
+  }, [lang]);
 
   // Sync Watchlist from user data or localStorage
   useEffect(() => {
@@ -597,7 +597,7 @@ export default function DiscoverView({
               ? 'bg-black/80 backdrop-blur-md text-zinc-100 border border-zinc-700' 
               : 'bg-zinc-800 text-white border border-zinc-700'
           }`}>
-            {item.type === 'movie' ? 'FILM' : 'SÉRIE'}
+            {item.type === 'movie' ? t('common.movieUpper') : t('common.seriesUpper')}
           </span>
         </div>
 
@@ -731,7 +731,7 @@ export default function DiscoverView({
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                     />
                     <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded text-[9px] font-mono font-bold uppercase bg-black/85 backdrop-blur-md text-zinc-100 border border-zinc-700">
-                      {heroItem.type === 'movie' ? 'FILM' : 'SÉRIE'}
+                      {heroItem.type === 'movie' ? t('common.movieUpper') : t('common.seriesUpper')}
                     </span>
                     {renderCardStatusIndicator(heroItem.status)}
                   </div>
@@ -814,7 +814,7 @@ export default function DiscoverView({
                     setHeroIndex((prev) => (prev - 1 + effectiveHeroCandidates.length) % effectiveHeroCandidates.length)
                   }
                   className="p-1.5 rounded-lg bg-[#111113] hover:bg-zinc-800 text-zinc-400 hover:text-white transition-all border border-zinc-800 cursor-pointer"
-                  title="Précédent"
+                  title={t('detail.previous')}
                 >
                   <ChevronLeft size={15} />
                 </button>
@@ -824,7 +824,7 @@ export default function DiscoverView({
                     setHeroIndex((prev) => (prev + 1) % effectiveHeroCandidates.length)
                   }
                   className="p-1.5 rounded-lg bg-[#111113] hover:bg-zinc-800 text-zinc-400 hover:text-white transition-all border border-zinc-800 cursor-pointer"
-                  title="Suivant"
+                  title={t('detail.next')}
                 >
                   <ChevronRight size={15} />
                 </button>
@@ -849,21 +849,21 @@ export default function DiscoverView({
               onClick={clearFilter}
               className="text-xs text-gray-300 hover:text-white bg-zinc-800 hover:bg-gray-750 px-3 py-1.5 rounded-xl border border-gray-700 flex items-center gap-1.5"
             >
-              <X size={14} /> Réinitialiser le filtre
+              <X size={14} /> {t('detail.resetFilter')}
             </button>
           </div>
 
           {isFilterLoading ? (
             <div className="flex items-center justify-center py-12 text-zinc-300 gap-2">
               <Loader2 size={24} className="animate-spin" />
-              <span className="text-sm">Chargement de la sélection...</span>
+              <span className="text-sm">{t('detail.loadingSelection')}</span>
             </div>
           ) : filterResults.length > 0 ? (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
               {filterResults.map((item) => renderMediaCard(item))}
             </div>
           ) : (
-            <p className="text-center py-8 text-gray-400 text-sm">Aucun résultat trouvé pour ce filtre.</p>
+            <p className="text-center py-8 text-gray-400 text-sm">{t('detail.noFilterResults')}</p>
           )}
         </motion.div>
       )}
@@ -874,12 +874,12 @@ export default function DiscoverView({
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 flex-wrap">
-            <h2 className="text-lg sm:text-xl font-bold tracking-tight text-white">Récemment ajoutés</h2>
+            <h2 className="text-lg sm:text-xl font-bold tracking-tight text-white">{t('discover.recentlyAdded')}</h2>
             <div className="flex items-center gap-1.5">
               {[
-                { key: 'all', label: 'Tout' },
-                { key: 'movie', label: 'Films' },
-                { key: 'tv', label: 'Séries' },
+                { key: 'all', label: t('common.allNeutral') },
+                { key: 'movie', label: t('common.movies') },
+                { key: 'tv', label: t('common.seriesPlural') },
               ].map((pill) => (
                 <button
                   key={pill.key}
@@ -899,14 +899,14 @@ export default function DiscoverView({
             <button
               onClick={() => scrollContainer(carouselRefs.recentlyAdded, 'left')}
               className="p-1.5 rounded-lg bg-[#111113] hover:bg-zinc-800 text-zinc-400 hover:text-white transition-all border border-zinc-800 cursor-pointer"
-              title="Précédent"
+              title={t('detail.previous')}
             >
               <ChevronLeft size={15} />
             </button>
             <button
               onClick={() => scrollContainer(carouselRefs.recentlyAdded, 'right')}
               className="p-1.5 rounded-lg bg-[#111113] hover:bg-zinc-800 text-zinc-400 hover:text-white transition-all border border-zinc-800 cursor-pointer"
-              title="Suivant"
+              title={t('detail.next')}
             >
               <ChevronRight size={15} />
             </button>
@@ -929,7 +929,7 @@ export default function DiscoverView({
       {/* ========================================================= */}
       {requests && requests.length > 0 && (
         <section className="space-y-2">
-          {renderSectionHeader("Demandes récentes", carouselRefs.requests)}
+          {renderSectionHeader(t('discover.recentRequests'), carouselRefs.requests)}
           <div 
             ref={carouselRefs.requests}
             className="flex gap-4 overflow-x-auto pb-4 pt-1 px-1 scroll-smooth no-scrollbar"
@@ -966,7 +966,7 @@ export default function DiscoverView({
                   />
                   <div className="absolute top-2.5 left-2.5 z-20">
                     <span className="text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded shadow-md bg-black/80 backdrop-blur-md text-zinc-100 border border-zinc-700">
-                      {req.type === 'movie' ? 'FILM' : 'SÉRIE'}
+                      {req.type === 'movie' ? t('common.movieUpper') : t('common.seriesUpper')}
                     </span>
                   </div>
                   {renderCardStatusIndicator(req.status)}
@@ -990,7 +990,7 @@ export default function DiscoverView({
       {/* ========================================================= */}
       {watchlist.length > 0 && (
         <section className="space-y-2">
-          {renderSectionHeader("Votre liste de suivi", carouselRefs.watchlist)}
+          {renderSectionHeader(t('discover.watchlist'), carouselRefs.watchlist)}
           <div 
             ref={carouselRefs.watchlist}
             className="flex gap-4 overflow-x-auto pb-4 pt-1 px-1 scroll-smooth no-scrollbar"
@@ -1004,7 +1004,7 @@ export default function DiscoverView({
       {/* 4. Tendances (TMDB Trending /trending/all/week)           */}
       {/* ========================================================= */}
       <section className="space-y-2">
-        {renderSectionHeader("Tendances", carouselRefs.trending)}
+        {renderSectionHeader(t('discover.trending'), carouselRefs.trending)}
         {loadingStates.trending ? (
           renderSkeletonRow()
         ) : (
@@ -1023,7 +1023,7 @@ export default function DiscoverView({
       {/* 5. Films populaires (TMDB Popular Movies)                */}
       {/* ========================================================= */}
       <section className="space-y-2">
-        {renderSectionHeader("Films populaires", carouselRefs.popularMovies)}
+        {renderSectionHeader(t('discover.popularMovies'), carouselRefs.popularMovies)}
         {loadingStates.popularMovies ? (
           renderSkeletonRow()
         ) : (
@@ -1040,23 +1040,25 @@ export default function DiscoverView({
       {/* 6. Films par genres (Card banners with image + overlay)   */}
       {/* ========================================================= */}
       <section className="space-y-3">
-        {renderSectionHeader("Films par genres", carouselRefs.movieGenres)}
+        {renderSectionHeader(t('discover.movieGenres'), carouselRefs.movieGenres)}
 
         <div 
           ref={carouselRefs.movieGenres}
           className="flex gap-3 overflow-x-auto pb-2 pt-1 px-1 scroll-smooth no-scrollbar"
         >
-          {MOVIE_GENRES.map((g) => (
+          {MOVIE_GENRES.map((g) => {
+            const label = t(`genre.${g.name}`, { defaultValue: g.name });
+            return (
             <motion.button
               key={g.id}
               whileHover={{ scale: 1.02 }}
               whileTap={{ scale: 0.98 }}
-              onClick={() => handleSelectGenrePill(g.id, g.name, 'movie')}
+              onClick={() => handleSelectGenrePill(g.id, label, 'movie')}
               className="relative flex-shrink-0 w-[200px] h-[95px] sm:w-[230px] sm:h-[105px] rounded-2xl overflow-hidden bg-[#111113] shadow-lg border border-zinc-800 hover:border-zinc-500 group cursor-pointer transition-colors"
             >
               <img 
                 src={g.backdrop} 
-                alt={g.name} 
+                alt={label} 
                 loading="lazy"
                 decoding="async"
                 className="absolute inset-0 w-full h-full object-cover opacity-25 grayscale group-hover:opacity-45 group-hover:grayscale-0 group-hover:scale-105 transition-all duration-300" 
@@ -1064,11 +1066,12 @@ export default function DiscoverView({
               <div className="absolute inset-0 bg-gradient-to-t from-[#09090b]/90 via-[#09090b]/55 to-[#09090b]/35" />
               <div className="relative z-10 w-full h-full flex items-center justify-center p-4">
                 <span className="text-lg sm:text-xl font-bold text-zinc-100 group-hover:text-white tracking-wide text-center font-sans transition-colors">
-                  {g.name}
+                  {label}
                 </span>
               </div>
             </motion.button>
-          ))}
+            );
+          })}
         </div>
       </section>
 
@@ -1076,7 +1079,7 @@ export default function DiscoverView({
       {/* 7. Films à venir (TMDB Upcoming Movies)                 */}
       {/* ========================================================= */}
       <section className="space-y-2">
-        {renderSectionHeader("Films à venir", carouselRefs.upcomingMovies)}
+        {renderSectionHeader(t('discover.upcomingMovies'), carouselRefs.upcomingMovies)}
         {loadingStates.upcomingMovies ? (
           renderSkeletonRow()
         ) : (
@@ -1093,7 +1096,7 @@ export default function DiscoverView({
       {/* 8. Studios (Studio cards with white vector logos)         */}
       {/* ========================================================= */}
       <section className="space-y-3">
-        {renderSectionHeader("Studios", carouselRefs.studios, false)}
+        {renderSectionHeader(t('discover.studios'), carouselRefs.studios, false)}
 
         <div 
           ref={carouselRefs.studios}
@@ -1119,7 +1122,7 @@ export default function DiscoverView({
       {/* 9. Séries populaires (TMDB Popular Series)               */}
       {/* ========================================================= */}
       <section className="space-y-2">
-        {renderSectionHeader("Séries populaires", carouselRefs.popularSeries)}
+        {renderSectionHeader(t('discover.popularSeries'), carouselRefs.popularSeries)}
         {loadingStates.popularSeries ? (
           renderSkeletonRow()
         ) : (
@@ -1136,23 +1139,25 @@ export default function DiscoverView({
       {/* 10. Séries par genres (Card banners with image + overlay) */}
       {/* ========================================================= */}
       <section className="space-y-3">
-        {renderSectionHeader("Séries par genres", carouselRefs.tvGenres)}
+        {renderSectionHeader(t('discover.tvGenres'), carouselRefs.tvGenres)}
 
         <div 
           ref={carouselRefs.tvGenres}
           className="flex gap-3 overflow-x-auto pb-2 pt-1 px-1 scroll-smooth no-scrollbar"
         >
-          {TV_GENRES.map((g) => (
+          {TV_GENRES.map((g) => {
+            const label = t(`genre.${g.name}`, { defaultValue: g.name });
+            return (
             <motion.button
               key={g.id}
               whileHover={{ scale: 1.02 }}
               whileTap={{ scale: 0.98 }}
-              onClick={() => handleSelectGenrePill(g.id, g.name, 'tv')}
+              onClick={() => handleSelectGenrePill(g.id, label, 'tv')}
               className="relative flex-shrink-0 w-[200px] h-[95px] sm:w-[230px] sm:h-[105px] rounded-2xl overflow-hidden bg-[#111113] shadow-lg border border-zinc-800 hover:border-zinc-500 group cursor-pointer transition-colors"
             >
               <img 
                 src={g.backdrop} 
-                alt={g.name} 
+                alt={label} 
                 loading="lazy"
                 decoding="async"
                 className="absolute inset-0 w-full h-full object-cover opacity-25 grayscale group-hover:opacity-45 group-hover:grayscale-0 group-hover:scale-105 transition-all duration-300" 
@@ -1160,11 +1165,12 @@ export default function DiscoverView({
               <div className="absolute inset-0 bg-gradient-to-t from-[#09090b]/90 via-[#09090b]/55 to-[#09090b]/35" />
               <div className="relative z-10 w-full h-full flex items-center justify-center p-4">
                 <span className="text-lg sm:text-xl font-bold text-zinc-100 group-hover:text-white tracking-wide text-center font-sans transition-colors">
-                  {g.name}
+                  {label}
                 </span>
               </div>
             </motion.button>
-          ))}
+            );
+          })}
         </div>
       </section>
 
@@ -1172,7 +1178,7 @@ export default function DiscoverView({
       {/* 11. Séries à venir (TMDB On The Air Series)               */}
       {/* ========================================================= */}
       <section className="space-y-2">
-        {renderSectionHeader("Séries à venir", carouselRefs.upcomingSeries)}
+        {renderSectionHeader(t('discover.upcomingSeries'), carouselRefs.upcomingSeries)}
         {loadingStates.upcomingSeries ? (
           renderSkeletonRow()
         ) : (
@@ -1189,7 +1195,7 @@ export default function DiscoverView({
       {/* 12. Diffuseurs / Networks (Network cards with white logos)*/}
       {/* ========================================================= */}
       <section className="space-y-3">
-        {renderSectionHeader("Diffuseurs", carouselRefs.networks, false)}
+        {renderSectionHeader(t('discover.networks'), carouselRefs.networks, false)}
 
         <div 
           ref={carouselRefs.networks}

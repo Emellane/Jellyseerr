@@ -3,6 +3,7 @@ import express from "express";
 import path from "path";
 import fs from "fs";
 import { Readable } from "node:stream";
+import { AsyncLocalStorage } from "node:async_hooks";
 import crypto from "node:crypto";
 import { createServer as createViteServer } from "vite";
 import { MediaItem, MediaRequest, AppSettings, ActivityLog, User } from "./src/types";
@@ -74,20 +75,38 @@ const PORT = Number(process.env.PORT || process.env.VITE_PORT || 3000);
 app.use(compression());
 app.use(express.json());
 
-// Smart Cache-Control headers: public media catalog endpoints get fast browser revalidation, while admin/user state remains live
+// Request-scoped language context (fr | en) for dynamic TMDB localization
+const requestLangStorage = new AsyncLocalStorage<"fr" | "en">();
+function getRequestLang(): "fr" | "en" {
+  return requestLangStorage.getStore() || "fr";
+}
+function getTmdbLanguage(): string {
+  return getRequestLang() === "en" ? "en-US" : "fr-FR";
+}
+
+// Smart Cache-Control headers + language context propagation for all /api routes
 app.use("/api", (req, res, next) => {
+  const cookieHeader = req.headers.cookie || "";
+  const cookieMatch = cookieHeader.match(/(?:^|;\s*)jellyseerr_lang=(fr|en)(?:;|$)/i);
+  const queryLang = typeof req.query.lang === "string" ? req.query.lang.toLowerCase() : "";
+  const resolvedLang: "fr" | "en" =
+    queryLang.startsWith("en") || (!queryLang && cookieMatch?.[1]?.toLowerCase() === "en")
+      ? "en"
+      : "fr";
+
+  res.setHeader("Vary", "Cookie");
   if (req.method === "GET" && (
     req.path.startsWith("/media") || 
     req.path.startsWith("/collection") || 
     req.path.startsWith("/person")
   )) {
-    res.setHeader("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
+    res.setHeader("Cache-Control", "private, max-age=30, must-revalidate");
   } else {
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
     res.setHeader("Pragma", "no-cache");
     res.setHeader("Expires", "0");
   }
-  next();
+  requestLangStorage.run(resolvedLang, () => next());
 });
 
 // Used by the Docker health check
@@ -476,7 +495,7 @@ async function fetchJellyfinItems(settings: AppSettings, type?: "movie" | "tv"):
 
 // --- TMDB Helper Functions ---
 
-const TMDB_GENRES_MAP: Record<number, string> = {
+const TMDB_GENRES_MAP_FR: Record<number, string> = {
   28: "Action",
   12: "Aventure",
   16: "Animation",
@@ -505,6 +524,43 @@ const TMDB_GENRES_MAP: Record<number, string> = {
   10767: "Talk",
   10768: "War & Politics"
 };
+
+const TMDB_GENRES_MAP_EN: Record<number, string> = {
+  28: "Action",
+  12: "Adventure",
+  16: "Animation",
+  35: "Comedy",
+  80: "Crime",
+  99: "Documentary",
+  18: "Drama",
+  10751: "Family",
+  14: "Fantasy",
+  36: "History",
+  27: "Horror",
+  10402: "Music",
+  9648: "Mystery",
+  10749: "Romance",
+  878: "Sci-Fi",
+  10770: "TV Movie",
+  53: "Thriller",
+  10752: "War",
+  37: "Western",
+  10759: "Action & Adventure",
+  10762: "Kids",
+  10763: "News",
+  10764: "Reality",
+  10765: "Sci-Fi & Fantasy",
+  10766: "Soap",
+  10767: "Talk",
+  10768: "War & Politics"
+};
+
+const TMDB_GENRES_MAP: Record<number, string> = new Proxy(TMDB_GENRES_MAP_FR, {
+  get(_target, prop) {
+    const map = getRequestLang() === "en" ? TMDB_GENRES_MAP_EN : TMDB_GENRES_MAP_FR;
+    return (map as any)[prop];
+  }
+});
 
 const FALLBACK_TMDB_KEYS = [
   "a5064d3737359dd93eb556d29a4162df",
@@ -899,13 +955,13 @@ const MOCK_TMDB_DATABASE: (MediaItem & { seasons?: any[] })[] = [
   }
 ];
 
-// TMDB In-Memory Cache for performance & rate limiting
+// TMDB In-Memory Cache for performance & rate limiting (namespaced by active language)
 function getCachedTMDB(key: string): any | null {
-  return tmdbCacheStore.get(key);
+  return tmdbCacheStore.get(`${getRequestLang()}:${key}`);
 }
 
 function setCachedTMDB(key: string, data: any, ttlMs: number = 3600000) {
-  tmdbCacheStore.set(key, data, ttlMs);
+  tmdbCacheStore.set(`${getRequestLang()}:${key}`, data, ttlMs);
 }
 
 function getTMDBApiKey(settings: AppSettings): string {
@@ -919,7 +975,11 @@ function getTMDBApiKey(settings: AppSettings): string {
 }
 
 async function fetchFromTMDB(endpoint: string, queryParams: string = "", settings?: AppSettings): Promise<any> {
-  const cacheKey = `${endpoint}?${queryParams}`;
+  const tmdbLang = getTmdbLanguage();
+  const localizedParams = queryParams.includes("language=")
+    ? queryParams.replace(/language=[a-z]{2}(?:-[A-Z]{2})?/gi, `language=${tmdbLang}`)
+    : queryParams;
+  const cacheKey = `${endpoint}?${localizedParams}`;
   const cachedData = getCachedTMDB(cacheKey);
   if (cachedData) {
     return cachedData;
@@ -939,7 +999,7 @@ async function fetchFromTMDB(endpoint: string, queryParams: string = "", setting
 
   for (const apiKey of uniqueKeys) {
     const separator = endpoint.includes("?") ? "&" : "?";
-    const url = `https://api.themoviedb.org/3${endpoint}${separator}api_key=${apiKey}${queryParams}`;
+    const url = `https://api.themoviedb.org/3${endpoint}${separator}api_key=${apiKey}${localizedParams}`;
     try {
       const response = await fetch(url, { signal: AbortSignal.timeout(12000) });
       if (response.ok) {

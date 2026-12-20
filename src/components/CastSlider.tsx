@@ -1,6 +1,7 @@
 ﻿import React, { useEffect, useState, useRef } from 'react';
 import { ChevronLeft, ChevronRight, User, Loader2, Award } from 'lucide-react';
 import { CastMember, CrewMember } from '../types';
+import { useI18n } from '../i18n';
 
 interface CastSliderProps {
   mediaId: string;
@@ -9,6 +10,7 @@ interface CastSliderProps {
 }
 
 export const CastSlider: React.FC<CastSliderProps> = ({ mediaId, mediaType, onSelectPerson }) => {
+  const { t, lang } = useI18n();
   const [cast, setCast] = useState<CastMember[]>([]);
   const [crew, setCrew] = useState<CrewMember[]>([]);
   const [loading, setLoading] = useState(true);
@@ -21,7 +23,7 @@ export const CastSlider: React.FC<CastSliderProps> = ({ mediaId, mediaType, onSe
       setLoading(true);
       try {
         const cleanId = String(mediaId).replace("movie_", "").replace("tv_", "").replace("jellyfin_", "");
-        const res = await fetch(`/api/media/credits?type=${mediaType}&id=${cleanId}`);
+        const res = await fetch(`/api/media/credits?type=${mediaType}&id=${cleanId}&lang=${lang}`);
         if (!res.ok) throw new Error("Failed to fetch credits");
         const data = await res.json();
         if (isMounted) {
@@ -37,7 +39,7 @@ export const CastSlider: React.FC<CastSliderProps> = ({ mediaId, mediaType, onSe
 
     fetchCredits();
     return () => { isMounted = false; };
-  }, [mediaId, mediaType]);
+  }, [mediaId, mediaType, lang]);
 
   const scroll = (direction: 'left' | 'right') => {
     if (scrollRef.current) {
@@ -73,10 +75,10 @@ export const CastSlider: React.FC<CastSliderProps> = ({ mediaId, mediaType, onSe
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
           <h3 className="text-sm font-extrabold text-white tracking-wide uppercase font-mono flex items-center gap-2">
-            <User size={15} className="text-zinc-300" /> Casting
+            <User size={15} className="text-zinc-300" /> {t('detail.cast')}
           </h3>
           <span className="text-xs font-mono text-gray-400 bg-[#111113]/80 px-2.5 py-0.5 rounded-full border border-zinc-800">
-            {cast.length} acteurs
+            {cast.length} {t('detail.actors')}
           </span>
         </div>
 
@@ -87,21 +89,21 @@ export const CastSlider: React.FC<CastSliderProps> = ({ mediaId, mediaType, onSe
               className="text-xs font-semibold text-zinc-300 hover:text-white transition-colors mr-2 cursor-pointer flex items-center gap-1"
             >
               <Award size={13} />
-              <span>{showCrew ? 'Masquer l\'équipe' : 'Voir l\'équipe complète'}</span>
+              <span>{showCrew ? t('detail.hideCrew') : t('detail.viewFullCast')}</span>
             </button>
           )}
 
           <button
             onClick={() => scroll('left')}
             className="p-1.5 rounded-lg bg-[#111113] hover:bg-zinc-800 border border-zinc-800 text-zinc-400 hover:text-white transition-all cursor-pointer"
-            aria-label="Défiler à gauche"
+            aria-label={t('detail.previous')}
           >
             <ChevronLeft size={15} />
           </button>
           <button
             onClick={() => scroll('right')}
             className="p-1.5 rounded-lg bg-[#111113] hover:bg-zinc-800 border border-zinc-800 text-zinc-400 hover:text-white transition-all cursor-pointer"
-            aria-label="Défiler à droite"
+            aria-label={t('detail.next')}
           >
             <ChevronRight size={15} />
           </button>
@@ -132,7 +134,7 @@ export const CastSlider: React.FC<CastSliderProps> = ({ mediaId, mediaType, onSe
               ) : (
                 <div className="w-full h-full flex flex-col items-center justify-center bg-[#111113] text-gray-600">
                   <User size={36} strokeWidth={1.5} />
-                  <span className="text-[9px] text-gray-500 mt-1 font-mono">Sans photo</span>
+                  <span className="text-[9px] text-gray-500 mt-1 font-mono">{t('detail.noPhoto')}</span>
                 </div>
               )}
             </div>
@@ -142,7 +144,7 @@ export const CastSlider: React.FC<CastSliderProps> = ({ mediaId, mediaType, onSe
                 {actor.name}
               </h4>
               <p className="text-[11px] text-gray-400 truncate leading-tight">
-                {actor.character || "Rôle inconnu"}
+                {actor.character || t('detail.unknownRole')}
               </p>
             </div>
           </div>
@@ -153,7 +155,7 @@ export const CastSlider: React.FC<CastSliderProps> = ({ mediaId, mediaType, onSe
       {showCrew && crew.length > 0 && (
         <div className="mt-4 p-4 rounded-xl bg-[#111113] border border-zinc-800 space-y-3">
           <h4 className="text-xs font-extrabold text-zinc-300 uppercase tracking-wider font-mono">
-            Équipe technique principale (Crew)
+            {t('detail.crewHeading')}
           </h4>
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
             {crew.map((member, idx) => (

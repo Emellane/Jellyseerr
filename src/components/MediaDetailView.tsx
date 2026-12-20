@@ -292,7 +292,7 @@ export default function MediaDetailView({
   const [trailerVideos, setTrailerVideos] = useState<Array<{ key: string; name: string; type: string; language: 'fr' | 'en'; official: boolean; size?: number }>>([]);
   const [activeTrailerKey, setActiveTrailerKey] = useState<string | null>(null);
   const [loadingTrailer, setLoadingTrailer] = useState(false);
-  const { t, formatDate } = useI18n();
+  const { t, lang, formatDate } = useI18n();
   const [showManageModal, setShowManageModal] = useState(false);
   const isAdmin = Boolean(currentUser && (currentUser.role === 'admin' || currentUser.permissions?.canManageSettings));
   const [showWebPlayer, setShowWebPlayer] = useState(false);
@@ -490,7 +490,7 @@ export default function MediaDetailView({
     }
     
     fetchSimilar(1, true);
-  }, [media?.id]);
+  }, [media?.id, lang]);
 
   // Fetch official TMDB YouTube trailers when trailer modal opens
   useEffect(() => {
@@ -561,7 +561,8 @@ export default function MediaDetailView({
   };
 
   const translateProductionStatus = (status?: string) => {
-    if (!status) return 'Disponible';
+    if (!status) return t('status.available');
+    if (lang === 'en') return status;
     switch (status) {
       case 'Released': return 'Sorti';
       case 'Ended': return 'Terminée';
@@ -576,7 +577,7 @@ export default function MediaDetailView({
 
   const formatLanguage = (code?: string) => {
     const c = (code || 'fr').toLowerCase();
-    const map: Record<string, string> = {
+    const mapFr: Record<string, string> = {
       en: 'Anglais (EN)',
       fr: 'Français (FR)',
       ja: 'Japonais (JA)',
@@ -588,10 +589,24 @@ export default function MediaDetailView({
       zh: 'Chinois (ZH)',
       ru: 'Russe (RU)',
     };
+    const mapEn: Record<string, string> = {
+      en: 'English (EN)',
+      fr: 'French (FR)',
+      ja: 'Japanese (JA)',
+      ko: 'Korean (KO)',
+      es: 'Spanish (ES)',
+      de: 'German (DE)',
+      it: 'Italian (IT)',
+      pt: 'Portuguese (PT)',
+      zh: 'Chinese (ZH)',
+      ru: 'Russian (RU)',
+    };
+    const map = lang === 'en' ? mapEn : mapFr;
     return map[c] || c.toUpperCase();
   };
 
   const formatCountry = (country: string) => {
+    if (lang === 'en') return country;
     const map: Record<string, string> = {
       'United States of America': 'États-Unis',
       'United Kingdom': 'Royaume-Uni',
@@ -739,11 +754,11 @@ export default function MediaDetailView({
                 className="py-10 flex flex-col items-center justify-center gap-2"
               >
                 <Loader2 className="animate-spin text-zinc-400" size={22} />
-                <span className="text-xs text-zinc-500 font-mono">Chargement des titres suivants...</span>
+                <span className="text-xs text-zinc-500 font-mono">{t('detail.loadingNextTitles')}</span>
               </div>
             ) : (
               <div className="py-6 text-center text-xs text-zinc-500 font-mono">
-                Tous les titres similaires ont été chargés.
+                {t('detail.allSimilarLoaded')}
               </div>
             )}
           </div>
@@ -832,13 +847,13 @@ export default function MediaDetailView({
           className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#111113] hover:bg-zinc-900 border border-zinc-800 hover:border-zinc-600 text-zinc-300 hover:text-white text-xs font-semibold transition-colors cursor-pointer group"
         >
           <ArrowLeft size={14} className="text-zinc-400 group-hover:text-white group-hover:-translate-x-0.5 transition-all" />
-          <span>Retour</span>
+          <span>{t('common.back')}</span>
         </button>
 
         <div className="hidden sm:flex items-center gap-2 text-xs text-zinc-500 font-mono">
-          <span>Catalogue</span>
+          <span>{t('detail.catalog')}</span>
           <ChevronRight size={13} className="text-zinc-700" />
-          <span className="text-zinc-300 font-semibold">{isMovie ? 'Films' : 'Séries'}</span>
+          <span className="text-zinc-300 font-semibold">{isMovie ? t('common.movies') : t('common.seriesPlural')}</span>
           <ChevronRight size={13} className="text-zinc-700" />
           <span className="text-zinc-200 truncate max-w-[240px]">{media.title}</span>
         </div>
@@ -868,7 +883,7 @@ export default function MediaDetailView({
                 className="w-full h-full object-cover"
               />
               <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md text-[10px] uppercase font-mono tracking-wider font-bold bg-black/80 text-zinc-100 border border-white/15 backdrop-blur-md">
-                {isMovie ? 'Film' : 'Série'}
+                {isMovie ? t('common.movieUpper') : t('common.seriesUpper')}
               </span>
             </div>
 
@@ -906,8 +921,8 @@ export default function MediaDetailView({
 
                 <span className="px-2.5 py-1 rounded-lg bg-[#111113]/90 border border-zinc-800 font-mono font-semibold text-zinc-200">
                   {isMovie
-                    ? formatRuntime(media.runtime) || 'Film'
-                    : `${seasonCount} saison${seasonCount > 1 ? 's' : ''}`}
+                    ? formatRuntime(media.runtime) || t('common.movie')
+                    : `${seasonCount} ${seasonCount > 1 ? t('detail.seasonPlural') : t('detail.seasonSingular')}`}
                 </span>
 
                 {media.genres && media.genres.length > 0 && (
@@ -1089,7 +1104,9 @@ export default function MediaDetailView({
                         const isObj = typeof tagObj === 'object' && tagObj !== null && 'id' in tagObj;
                         const tagId = isObj ? (tagObj as any).id : null;
                         const rawTagName = isObj ? (tagObj as any).name : String(tagObj);
-                        const displayTagName = translateKeywordToFr(rawTagName);
+                        const displayTagName = lang === 'fr'
+                          ? translateKeywordToFr(rawTagName)
+                          : (rawTagName.charAt(0).toUpperCase() + rawTagName.slice(1));
 
                         return (
                           <button
@@ -1129,10 +1146,10 @@ export default function MediaDetailView({
               {/* Synopsis Section */}
               <div className="space-y-2.5">
                 <h3 className="text-[11px] font-extrabold text-zinc-400 uppercase tracking-wider font-mono flex items-center gap-2">
-                  <Sparkles size={13} className="text-zinc-400" /> Résumé
+                  <Sparkles size={13} className="text-zinc-400" /> {t('detail.overview')}
                 </h3>
                 <p className="text-sm text-zinc-200 leading-relaxed font-sans font-normal bg-[#111113] p-5 rounded-2xl border border-zinc-800">
-                  {media.overview || "Aucun résumé n'est disponible pour ce titre."}
+                  {media.overview || t('detail.noOverview')}
                 </p>
               </div>
 
@@ -1563,7 +1580,7 @@ export default function MediaDetailView({
                   <div className="flex items-end justify-between">
                     <div>
                       <span className="text-[10px] font-mono font-bold text-zinc-500 uppercase tracking-wider block">
-                        Note TMDB
+                        {t('detail.tmdbRating')}
                       </span>
                       <div className="flex items-baseline gap-1.5 mt-0.5">
                         <span className="text-2xl font-black text-white font-mono">
@@ -1589,7 +1606,7 @@ export default function MediaDetailView({
                   {media.creator && (
                     <div className="py-2.5 first:pt-0">
                       <span className="text-[10px] font-bold text-zinc-500 uppercase tracking-wider font-mono block">
-                        {isMovie ? 'Réalisateur' : 'Créateur / Réseau'}
+                        {isMovie ? t('detail.director') : t('detail.creatorNetwork')}
                       </span>
                       <span className="text-white font-semibold block mt-0.5">
                         {media.creator}
@@ -1599,7 +1616,7 @@ export default function MediaDetailView({
 
                   <div className="py-2.5 first:pt-0">
                     <span className="text-[10px] font-bold text-zinc-500 uppercase tracking-wider font-mono block">
-                      Titre original
+                      {t('detail.originalTitle')}
                     </span>
                     <span className="text-zinc-200 font-semibold block truncate mt-0.5" title={media.originalTitle || media.title}>
                       {media.originalTitle || media.title}
@@ -1608,7 +1625,7 @@ export default function MediaDetailView({
 
                   <div className="py-2.5">
                     <span className="text-[10px] font-bold text-zinc-500 uppercase tracking-wider font-mono block">
-                      Statut
+                      {t('detail.statusLabel')}
                     </span>
                     <span className="text-zinc-200 font-semibold block mt-0.5">
                       {translateProductionStatus(media.productionStatus)}
@@ -1617,7 +1634,7 @@ export default function MediaDetailView({
 
                   <div className="py-2.5">
                     <span className="text-[10px] font-bold text-zinc-500 uppercase tracking-wider font-mono block">
-                      {isMovie ? 'Date de sortie' : 'Première diffusion'}
+                      {isMovie ? t('detail.releaseDate') : t('detail.firstAirDate')}
                     </span>
                     <span className="text-zinc-200 font-semibold block mt-0.5">
                       {formattedDate}
@@ -1627,7 +1644,7 @@ export default function MediaDetailView({
                   {(isMovie ? Boolean(media.runtime) : true) && (
                     <div className="py-2.5">
                       <span className="text-[10px] font-bold text-zinc-500 uppercase tracking-wider font-mono block">
-                        {isMovie ? 'Durée' : "Durée d'un épisode"}
+                        {isMovie ? t('detail.runtime') : t('detail.episodeRuntime')}
                       </span>
                       <span className="text-zinc-200 font-semibold font-mono block mt-0.5">
                         {isMovie ? formatRuntime(media.runtime) : `${media.runtime || 50} min`}
@@ -1637,7 +1654,7 @@ export default function MediaDetailView({
 
                   <div className="py-2.5">
                     <span className="text-[10px] font-bold text-zinc-500 uppercase tracking-wider font-mono block">
-                      Langue d'origine
+                      {t('detail.originalLanguage')}
                     </span>
                     <span className="text-zinc-200 font-semibold block mt-0.5">
                       {formatLanguage(media.originalLanguage)}
@@ -1647,7 +1664,7 @@ export default function MediaDetailView({
                   {media.productionCountries && media.productionCountries.length > 0 && (
                     <div className="py-2.5">
                       <span className="text-[10px] font-bold text-zinc-500 uppercase tracking-wider font-mono block">
-                        Pays de production
+                        {t('detail.productionCountries')}
                       </span>
                       <span className="text-zinc-200 font-semibold block mt-0.5">
                         {media.productionCountries.map(formatCountry).join(', ')}
@@ -1658,7 +1675,7 @@ export default function MediaDetailView({
                   {media.studios && media.studios.length > 0 && (
                     <div className="py-2.5">
                       <span className="text-[10px] font-bold text-zinc-500 uppercase tracking-wider font-mono block">
-                        Studios
+                        {t('detail.studios')}
                       </span>
                       <div className="flex flex-wrap gap-1.5 mt-1.5">
                         {Array.from(new Set(media.studios)).map((studioName, idx) => (
@@ -1692,7 +1709,7 @@ export default function MediaDetailView({
                   {media.networks && (
                     <div className="py-2.5 last:pb-0">
                       <span className="text-[10px] font-bold text-zinc-500 uppercase tracking-wider font-mono block">
-                        Diffuseur original
+                        {t('detail.originalNetwork')}
                       </span>
                       <span className="text-zinc-200 font-semibold block mt-0.5">
                         {media.networks}
@@ -1711,14 +1728,14 @@ export default function MediaDetailView({
               <div 
                 onClick={() => setShowFullRecommendations(true)}
                 className="space-y-1 text-left cursor-pointer group"
-                title="Cliquer pour voir toutes les recommandations sur une page dédiée"
+                title={t('detail.recommendationsSubtitle')}
               >
                 <h3 className="text-base sm:text-lg font-bold text-white group-hover:text-white flex items-center gap-2 transition-colors">
                   <Sparkles size={18} className="text-zinc-300 group-hover:scale-110 transition-transform" /> 
-                  <span>Recommandations & Titres Similaires</span>
+                  <span>{t('detail.recommendationsTitle')}</span>
                   <ChevronRight size={16} className="text-zinc-300 opacity-60 group-hover:opacity-100 group-hover:translate-x-1 transition-all" />
                 </h3>
-                <p className="text-xs text-gray-400">Découvrez des médias similaires appréciés par la communauté (Cliquer pour tout voir)</p>
+                <p className="text-xs text-gray-400">{t('detail.recommendationsSubtitle')}</p>
               </div>
 
               <div className="flex items-center gap-2">
@@ -1726,19 +1743,19 @@ export default function MediaDetailView({
                   onClick={() => setShowFullRecommendations(true)}
                   className="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-800 border border-zinc-700 text-xs font-semibold text-zinc-200 hover:text-white transition-all cursor-pointer flex items-center gap-1.5 mr-1 shadow-sm"
                 >
-                  Voir tout ({similarMedia.length})
+                  {t('detail.viewAll')} ({similarMedia.length})
                 </button>
                 <button
                   onClick={() => scrollCarousel('left')}
                   className="p-1.5 rounded-lg bg-[#111113] hover:bg-zinc-800 text-zinc-400 hover:text-white transition-all border border-zinc-800 cursor-pointer"
-                  title="Précédent"
+                  title={t('detail.previous')}
                 >
                   <ChevronLeft size={15} />
                 </button>
                 <button
                   onClick={() => scrollCarousel('right')}
                   className="p-1.5 rounded-lg bg-[#111113] hover:bg-zinc-800 text-zinc-400 hover:text-white transition-all border border-zinc-800 cursor-pointer"
-                  title="Suivant"
+                  title={t('detail.next')}
                 >
                   <ChevronRight size={15} />
                 </button>
@@ -1749,7 +1766,7 @@ export default function MediaDetailView({
               <CarouselSkeleton count={6} titleWidth="w-0" />
             ) : similarMedia.length === 0 ? (
               <div className="py-8 bg-[#09090b]/20 border border-zinc-800/80 rounded-xl text-center text-xs text-gray-500">
-                Aucun titre similaire disponible actuellement.
+                {t('detail.noSimilar')}
               </div>
             ) : (
               <div
@@ -1775,7 +1792,7 @@ export default function MediaDetailView({
                           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                         />
                         <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded text-[9px] uppercase font-mono font-bold bg-black/80 backdrop-blur-md text-zinc-100 border border-white/10">
-                          {simItem.type === 'movie' ? 'Film' : 'Série'}
+                          {simItem.type === 'movie' ? t('common.movieUpper') : t('common.seriesUpper')}
                         </span>
 
                         {itemStatusInfo.status === 'available' || itemStatusInfo.status === 'partially_available' ? (
@@ -1832,7 +1849,7 @@ export default function MediaDetailView({
               <div className="flex items-center gap-2.5 min-w-0">
                 <Play size={15} className="text-zinc-300 shrink-0" />
                 <h3 className="text-sm font-bold text-white truncate">
-                  Bande-annonce : {media.title}
+                  {t('detail.trailerPrefix')} {media.title}
                 </h3>
               </div>
 
@@ -1880,30 +1897,30 @@ export default function MediaDetailView({
               {loadingTrailer ? (
                 <div className="flex flex-col items-center gap-3 text-zinc-400 text-xs font-mono">
                   <Loader2 size={24} className="animate-spin text-white" />
-                  <span>Recherche de la bande-annonce officielle...</span>
+                  <span>{t('detail.searchingTrailer')}</span>
                 </div>
               ) : activeTrailerKey ? (
                 <iframe
                   key={activeTrailerKey}
-                  title={`Bande-annonce - ${media.title}`}
+                  title={`${t('detail.trailerPrefix')} ${media.title}`}
                   className="w-full h-full"
-                  src={`https://www.youtube-nocookie.com/embed/${activeTrailerKey}?autoplay=1&rel=0&vq=hd1080&hl=fr`}
+                  src={`https://www.youtube-nocookie.com/embed/${activeTrailerKey}?autoplay=1&rel=0&vq=hd1080&hl=${lang}`}
                   allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                   allowFullScreen
                 />
               ) : (
                 <div className="p-8 text-center space-y-3">
                   <p className="text-sm font-semibold text-zinc-300">
-                    Aucune bande-annonce intégrable trouvée sur TMDB pour ce titre.
+                    {t('detail.noTrailerFound')}
                   </p>
                   <a
-                    href={`https://www.youtube.com/results?search_query=${encodeURIComponent(media.title + ' bande annonce officiel')}`}
+                    href={`https://www.youtube.com/results?search_query=${encodeURIComponent(media.title + (lang === 'en' ? ' official trailer' : ' bande annonce officiel'))}`}
                     target="_blank"
                     rel="noreferrer"
                     className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-white hover:bg-zinc-200 text-zinc-950 font-bold text-xs transition-colors no-underline"
                   >
                     <Play size={13} fill="currentColor" />
-                    <span>Rechercher sur YouTube</span>
+                    <span>{t('detail.searchOnYoutube')}</span>
                   </a>
                 </div>
               )}

@@ -95,6 +95,7 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     syncSeoAndUrl(activeLang);
     try {
       localStorage.setItem(STORAGE_KEY, activeLang);
+      document.cookie = `${STORAGE_KEY}=${activeLang}; path=/; max-age=31536000; SameSite=Lax`;
     } catch {
       // ignore storage errors
     }
