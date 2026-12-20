@@ -1491,11 +1491,10 @@ export default function MediaDetailView({
                           const code = String(media.originalLanguage || 'fr').trim().toLowerCase().slice(0, 3);
                           onOpenGenreView('language', code, formatLanguage(media.originalLanguage), isMovie ? 'movie' : 'tv');
                         }}
-                        className="mt-1.5 px-2.5 py-1 rounded-lg bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-800 hover:border-zinc-500 text-[11px] font-semibold text-zinc-200 hover:text-white transition-colors cursor-pointer inline-flex items-center gap-1.5"
+                        className="mt-1.5 px-2.5 py-1 rounded-lg bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-800 hover:border-zinc-500 text-[11px] font-semibold text-zinc-200 hover:text-white transition-colors cursor-pointer"
                         title={lang === 'en' ? `Browse movies & series in ${formatLanguage(media.originalLanguage)}` : `Voir tous les films et séries en ${formatLanguage(media.originalLanguage)}`}
                       >
-                        <span>{formatLanguage(media.originalLanguage)}</span>
-                        <ChevronRight size={11} className="text-zinc-500" />
+                        {formatLanguage(media.originalLanguage)}
                       </button>
                     ) : (
                       <span className="text-zinc-200 font-semibold block mt-0.5">
