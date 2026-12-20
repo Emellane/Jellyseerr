@@ -32,6 +32,7 @@ import {
   Zap
 } from 'lucide-react';
 import { MediaItem, MediaRequest } from '../types';
+import { useI18n } from '../i18n';
 
 interface SearchResultsViewProps {
   searchQuery: string;
@@ -54,6 +55,7 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
   requests,
   handleSearch
 }) => {
+  const { t } = useI18n();
   const [selectedGenre, setSelectedGenre] = useState<string | null>(null);
 
   // Helper to cross-reference item status with live user requests
@@ -111,15 +113,15 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
             className="px-3 py-2 rounded-xl bg-[#111113] border border-zinc-800 hover:border-zinc-600 hover:bg-zinc-900 text-zinc-300 hover:text-white transition-all flex items-center gap-2 text-xs font-semibold cursor-pointer shrink-0"
           >
             <ArrowLeft size={14} />
-            <span>Retour</span>
+            <span>{t('common.back')}</span>
           </button>
           <div className="min-w-0">
             <h1 className="text-lg sm:text-xl font-bold text-white tracking-tight flex items-center flex-wrap gap-2">
-              <span>Résultats pour</span>
+              <span>{t('search.resultsFor')}</span>
               <span className="text-zinc-300">« {searchQuery} »</span>
               {!isSearching && (
                 <span className="text-[11px] font-mono font-semibold bg-[#111113] border border-zinc-800 text-zinc-400 px-2.5 py-0.5 rounded-full">
-                  {filteredResults.length} {filteredResults.length > 1 ? 'résultats' : 'résultat'}
+                  {filteredResults.length} {filteredResults.length > 1 ? t('search.resultPlural') : t('search.resultSingular')}
                 </span>
               )}
             </h1>
@@ -130,21 +132,21 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
         {!isSearching && searchResults.length > 0 && (
           <div className="flex items-center flex-wrap gap-1.5">
             {[
-              { label: 'Tous', value: null, icon: Layers },
-              { label: 'Action', value: 'Action', icon: Flame },
-              { label: 'Aventure', value: 'Aventure', icon: Compass },
-              { label: 'Animation', value: 'Animation', icon: Sparkles },
-              { label: 'Comédie', value: 'Comédie', icon: Smile },
-              { label: 'Crime', value: 'Crime', icon: ShieldAlert },
-              { label: 'Documentaire', value: 'Documentaire', icon: BookOpen },
-              { label: 'Drame', value: 'Drame', icon: Clapperboard },
-              { label: 'Famille', value: 'Famille', icon: Users },
-              { label: 'Fantastique', value: 'Fantastique', icon: Wand2 },
-              { label: 'Horreur', value: 'Horreur', icon: Ghost },
-              { label: 'Mystère', value: 'Mystère', icon: Search },
-              { label: 'Romance', value: 'Romance', icon: Heart },
-              { label: 'Sci-Fi', value: 'Sci-Fi', icon: Orbit },
-              { label: 'Thriller', value: 'Thriller', icon: Zap }
+              { label: t('common.all'), value: null, icon: Layers },
+              { label: t('genre.Action'), value: 'Action', icon: Flame },
+              { label: t('genre.Aventure'), value: 'Aventure', icon: Compass },
+              { label: t('genre.Animation'), value: 'Animation', icon: Sparkles },
+              { label: t('genre.Comédie'), value: 'Comédie', icon: Smile },
+              { label: t('genre.Crime'), value: 'Crime', icon: ShieldAlert },
+              { label: t('genre.Documentaire'), value: 'Documentaire', icon: BookOpen },
+              { label: t('genre.Drame'), value: 'Drame', icon: Clapperboard },
+              { label: t('genre.Famille'), value: 'Famille', icon: Users },
+              { label: t('genre.Fantastique'), value: 'Fantastique', icon: Wand2 },
+              { label: t('genre.Horreur'), value: 'Horreur', icon: Ghost },
+              { label: t('genre.Mystère'), value: 'Mystère', icon: Search },
+              { label: t('genre.Romance'), value: 'Romance', icon: Heart },
+              { label: t('genre.Sci-Fi'), value: 'Sci-Fi', icon: Orbit },
+              { label: t('genre.Thriller'), value: 'Thriller', icon: Zap }
             ].map((genre) => {
               const Icon = genre.icon;
               const isActive = selectedGenre === genre.value;

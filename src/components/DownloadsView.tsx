@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { InteractiveReleaseSearch } from './InteractiveReleaseSearch';
 import { MediaItem } from '../types';
+import { useI18n } from '../i18n';
 
 export interface DownloadItem {
   id: string;
@@ -95,6 +96,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
   requestsCount = 0,
   onNavigateToRequests
 }) => {
+  const { t } = useI18n();
   const [expandedSearchIds, setExpandedSearchIds] = useState<Record<string, boolean>>({});
   const [statusFilter, setStatusFilter] = useState<'all' | 'downloading' | 'blocked_queued' | 'completed_importing' | 'error'>('all');
   const [typeFilter, setTypeFilter] = useState<'all' | 'movie' | 'tv'>('all');
@@ -231,7 +233,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
           <div className="space-y-1">
             <div className="flex items-center gap-2.5 flex-wrap">
               <h2 className="text-lg sm:text-xl font-extrabold text-white tracking-tight">
-                Téléchargements
+                {t('downloads.title')}
               </h2>
               <span className="text-[10px] font-mono uppercase tracking-widest px-2 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-zinc-400">
                 Radarr & Sonarr
@@ -251,7 +253,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
               )}
             </div>
             <p className="text-xs text-zinc-400">
-              Suivi en temps réel de la file d'attente de vos clients de téléchargement et recherche interactive de releases.
+              {t('downloads.subtitle')}
             </p>
           </div>
 
@@ -262,7 +264,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                 className="px-3 py-1.5 rounded-lg bg-[#09090b] hover:bg-zinc-900 border border-zinc-800 text-zinc-200 text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer"
               >
                 <ListRestart size={13} />
-                <span>Demandes</span>
+                <span>{t('nav.requests')}</span>
                 {requestsCount > 0 && (
                   <span className="px-1.5 py-0.2 rounded bg-zinc-800 text-zinc-200 font-mono text-[10px] font-bold">
                     {requestsCount}
@@ -283,7 +285,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
               className="px-3.5 py-1.5 rounded-lg bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
             >
               <RefreshCw size={13} className={isLoading ? 'animate-spin' : ''} />
-              <span>Rafraîchir</span>
+              <span>{t('common.refresh')}</span>
             </button>
           </div>
         </div>
@@ -292,7 +294,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
           <div className="bg-[#09090b] border border-zinc-800/90 p-3.5 rounded-xl flex items-center justify-between">
             <div>
-              <p className="text-[10px] text-zinc-500 font-mono font-bold uppercase tracking-wider">Total en file</p>
+              <p className="text-[10px] text-zinc-500 font-mono font-bold uppercase tracking-wider">{t('downloads.totalQueue')}</p>
               <p className="text-xl font-bold text-white font-mono mt-0.5">{totalActive}</p>
             </div>
             <div className="h-8 w-8 rounded-lg bg-[#111113] border border-zinc-800 text-zinc-300 flex items-center justify-center">
@@ -302,7 +304,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
 
           <div className="bg-[#09090b] border border-zinc-800/90 p-3.5 rounded-xl flex items-center justify-between">
             <div>
-              <p className="text-[10px] text-zinc-500 font-mono font-bold uppercase tracking-wider">Actifs / Bloqués</p>
+              <p className="text-[10px] text-zinc-500 font-mono font-bold uppercase tracking-wider">{t('downloads.activeBlocked')}</p>
               <div className="flex items-center gap-2 font-mono text-base mt-0.5">
                 <span className="text-white font-bold flex items-center gap-1.5">
                   <span className="h-1.5 w-1.5 rounded-full bg-white" />
@@ -322,7 +324,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
 
           <div className="bg-[#09090b] border border-zinc-800/90 p-3.5 rounded-xl flex items-center justify-between">
             <div>
-              <p className="text-[10px] text-zinc-500 font-mono font-bold uppercase tracking-wider">Erreurs</p>
+              <p className="text-[10px] text-zinc-500 font-mono font-bold uppercase tracking-wider">{t('downloads.errors')}</p>
               <p className={`text-xl font-bold font-mono mt-0.5 ${errorCount > 0 ? 'text-rose-400' : 'text-emerald-400'}`}>
                 {errorCount}
               </p>
@@ -334,7 +336,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
 
           <div className="bg-[#09090b] border border-zinc-800/90 p-3.5 rounded-xl flex items-center justify-between">
             <div>
-              <p className="text-[10px] text-zinc-500 font-mono font-bold uppercase tracking-wider">Progression moy.</p>
+              <p className="text-[10px] text-zinc-500 font-mono font-bold uppercase tracking-wider">{t('downloads.avgProgress')}</p>
               <p className="text-xl font-bold text-white font-mono mt-0.5">{avgProgress}%</p>
             </div>
             <div className="h-8 w-8 rounded-lg bg-[#111113] border border-zinc-800 text-zinc-300 flex items-center justify-center">
@@ -347,11 +349,11 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pt-2 border-t border-zinc-800/80">
           <div className="flex flex-wrap items-center gap-1.5">
             {[
-              { key: 'all', label: 'Tous', count: totalActive },
-              { key: 'downloading', label: 'En cours', count: inProgressCount },
-              { key: 'blocked_queued', label: 'Bloqués / Attente', count: blockedCount },
-              ...(completedCount > 0 ? [{ key: 'completed_importing', label: 'Import / 100%', count: completedCount }] : []),
-              ...(errorCount > 0 ? [{ key: 'error', label: 'Erreurs', count: errorCount }] : []),
+              { key: 'all', label: t('downloads.filterAll'), count: totalActive },
+              { key: 'downloading', label: t('downloads.filterDownloading'), count: inProgressCount },
+              { key: 'blocked_queued', label: t('downloads.filterBlocked'), count: blockedCount },
+              ...(completedCount > 0 ? [{ key: 'completed_importing', label: t('downloads.filterImporting'), count: completedCount }] : []),
+              ...(errorCount > 0 ? [{ key: 'error', label: t('downloads.filterErrors'), count: errorCount }] : []),
             ].map((tab) => (
               <button
                 key={tab.key}
@@ -402,7 +404,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Filtrer un téléchargement..."
+              placeholder={t('downloads.searchPlaceholder')}
               className="w-full bg-[#09090b] border border-zinc-800 focus:border-zinc-500 rounded-lg pl-8 pr-7 py-1.5 text-xs text-zinc-100 focus:outline-none"
             />
             {searchQuery && (
@@ -425,12 +427,12 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
           </div>
           <div className="space-y-1 max-w-md">
             <p className="text-sm font-bold text-white">
-              {downloads.length === 0 ? 'Aucun téléchargement actif dans la file' : 'Aucun téléchargement ne correspond aux filtres'}
+              {downloads.length === 0 ? t('downloads.emptyTitle') : t('search.noResults')}
             </p>
             <p className="text-xs text-zinc-500 leading-relaxed">
               {downloads.length === 0
-                ? "Les téléchargements terminés et importés sont automatiquement retirés. Les nouveaux téléchargements apparaîtront ici."
-                : "Modifiez le filtre de statut ou la recherche pour afficher les autres éléments de la file."}
+                ? t('downloads.emptyDesc')
+                : t('downloads.emptyDesc')}
             </p>
           </div>
         </div>

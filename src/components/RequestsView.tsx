@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { MediaItem, MediaRequest, DashboardStats, User as UserType } from '../types';
 import { DiskSpaceStatsCard } from './DiskSpaceStatsCard';
+import { useI18n } from '../i18n';
 
 interface RequestsViewProps {
   requests: MediaRequest[];
@@ -51,6 +52,7 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
   onSelectMedia,
   onNavigateToDownloads
 }) => {
+  const { t } = useI18n();
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'approved' | 'downloading' | 'error' | 'available' | 'declined'>('all');
   const [typeFilter, setTypeFilter] = useState<'all' | 'movie' | 'tv'>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -259,13 +261,13 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pt-2 border-t border-zinc-800/80">
           <div className="flex flex-wrap items-center gap-1.5">
             {[
-              { key: 'all', label: 'Toutes', count: counts.all },
-              { key: 'pending', label: 'En attente', count: counts.pending },
-              { key: 'approved', label: 'Approuvées', count: counts.approved },
-              ...(counts.downloading > 0 ? [{ key: 'downloading', label: 'Téléchargement', count: counts.downloading }] : []),
-              ...(counts.error > 0 ? [{ key: 'error', label: 'Erreurs', count: counts.error }] : []),
-              { key: 'available', label: 'Disponibles', count: counts.available },
-              ...(counts.declined > 0 ? [{ key: 'declined', label: 'Refusées', count: counts.declined }] : []),
+              { key: 'all', label: t('requests.filterAll'), count: counts.all },
+              { key: 'pending', label: t('requests.filterPending'), count: counts.pending },
+              { key: 'approved', label: t('requests.filterApproved'), count: counts.approved },
+              ...(counts.downloading > 0 ? [{ key: 'downloading', label: t('requests.filterDownloading'), count: counts.downloading }] : []),
+              ...(counts.error > 0 ? [{ key: 'error', label: t('requests.filterError'), count: counts.error }] : []),
+              { key: 'available', label: t('requests.filterAvailable'), count: counts.available },
+              ...(counts.declined > 0 ? [{ key: 'declined', label: t('requests.filterDeclined'), count: counts.declined }] : []),
             ].map((tab) => (
               <button
                 key={tab.key}

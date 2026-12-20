@@ -54,6 +54,7 @@ import {
   Zap
 } from 'lucide-react';
 import { MediaItem, MediaRequest, AppSettings, ActivityLog, DashboardStats, MediaType, User as UserType, UserRole, UserPermissions } from './types';
+import { useI18n } from './i18n';
 import DiscoverView from './components/DiscoverView';
 import { DiskSpaceStatsCard } from './components/DiskSpaceStatsCard';
 import { PageSuspenseSkeleton, PosterGridSkeleton } from './components/Skeleton';
@@ -74,6 +75,7 @@ const SearchResultsView = lazy(() => import('./components/SearchResultsView').th
 const CacheSettingsView = lazy(() => import('./components/CacheSettingsView').then(m => ({ default: m.CacheSettingsView })));
 
 export default function App() {
+  const { lang, toggleLang, t } = useI18n();
   const [activeTab, setActiveTab] = useState<'discover' | 'movies' | 'series' | 'requests' | 'downloads' | 'settings' | 'logs' | 'users' | 'jobs'>('discover');
   const [settingsSubTab, setSettingsSubTab] = useState<'general' | 'cache'>('general');
   const [selectedCollectionId, setSelectedCollectionId] = useState<number | null>(null);
@@ -1268,6 +1270,14 @@ export default function App() {
   if (!currentUser) {
     return (
       <div className="min-h-screen w-full bg-[#09090b] text-zinc-100 font-sans selection:bg-white/20 selection:text-white flex flex-col items-center justify-center px-4 relative overflow-hidden">
+        <button
+          type="button"
+          onClick={toggleLang}
+          className="absolute top-5 right-5 z-20 px-2.5 py-1 rounded-lg bg-[#111113] hover:bg-zinc-900 border border-zinc-800 hover:border-zinc-600 text-[11px] font-mono font-bold text-zinc-200 transition-colors cursor-pointer"
+          title={lang === 'fr' ? 'Switch to English' : 'Passer en français'}
+        >
+          {lang === 'fr' ? 'FR / EN' : 'EN / FR'}
+        </button>
         <div className="w-full max-w-md flex flex-col items-center space-y-6 z-10">
           {/* Brand Header (PreDB FR monochrome style) */}
           <div className="flex flex-col items-center text-center space-y-2">
@@ -1276,7 +1286,7 @@ export default function App() {
               <h1 className="text-3xl font-extrabold tracking-tight text-white">Jellyseerr</h1>
             </div>
             <p className="text-[11px] font-mono uppercase tracking-[0.2em] text-zinc-400">
-              Gestionnaire Média · Jellyfin / Radarr / Sonarr
+              {t('login.subtitle')}
             </p>
           </div>
 
@@ -1289,7 +1299,7 @@ export default function App() {
 
             <form onSubmit={handleLoginSubmit} className="space-y-4 text-left">
               <div className="space-y-1.5">
-                <label className="text-[10px] uppercase font-bold text-zinc-400 tracking-wider font-mono">Adresse du serveur Jellyfin</label>
+                <label className="text-[10px] uppercase font-bold text-zinc-400 tracking-wider font-mono">{t('login.serverLabel')}</label>
                 <input
                   type="url"
                   placeholder="ex: http://192.168.1.10:8096"
@@ -1297,15 +1307,15 @@ export default function App() {
                   onChange={(e) => setLoginUrl(e.target.value)}
                   className="w-full bg-[#09090b] border border-zinc-800 focus:border-zinc-500 rounded-lg px-3 py-2.5 text-xs text-zinc-100 focus:outline-none transition-all placeholder:text-zinc-600"
                 />
-                <p className="text-[10px] text-zinc-500">Laissez vide pour utiliser le serveur déjà configuré.</p>
+                <p className="text-[10px] text-zinc-500">{t('login.serverHint')}</p>
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-[10px] uppercase font-bold text-zinc-400 tracking-wider font-mono">Nom d'utilisateur</label>
+                <label className="text-[10px] uppercase font-bold text-zinc-400 tracking-wider font-mono">{t('login.usernameLabel')}</label>
                 <input
                   type="text"
                   required
-                  placeholder="Nom d'utilisateur Jellyfin"
+                  placeholder={t('login.usernamePlaceholder')}
                   value={loginUser}
                   onChange={(e) => setLoginUser(e.target.value)}
                   className="w-full bg-[#09090b] border border-zinc-800 focus:border-zinc-500 rounded-lg px-3 py-2.5 text-xs text-zinc-100 focus:outline-none transition-all placeholder:text-zinc-600"
@@ -1313,10 +1323,10 @@ export default function App() {
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-[10px] uppercase font-bold text-zinc-400 tracking-wider font-mono">Mot de passe</label>
+                <label className="text-[10px] uppercase font-bold text-zinc-400 tracking-wider font-mono">{t('login.passwordLabel')}</label>
                 <input
                   type="password"
-                  placeholder="Laisser vide si aucun mot de passe"
+                  placeholder={t('login.passwordPlaceholder')}
                   value={loginPass}
                   onChange={(e) => setLoginPass(e.target.value)}
                   className="w-full bg-[#09090b] border border-zinc-800 focus:border-zinc-500 rounded-lg px-3 py-2.5 text-xs text-zinc-100 focus:outline-none transition-all placeholder:text-zinc-600"
@@ -1333,7 +1343,7 @@ export default function App() {
                 ) : (
                   <Lock size={14} />
                 )}
-                <span>{isLoggingIn ? 'Connexion en cours...' : 'Se connecter'}</span>
+                <span>{isLoggingIn ? t('login.connecting') : t('login.submit')}</span>
               </button>
             </form>
 
@@ -1569,12 +1579,12 @@ export default function App() {
             {/* Center: Desktop horizontal navigation */}
             <nav className="hidden lg:flex items-center gap-0.5 xl:gap-1 min-w-0 overflow-x-auto no-scrollbar">
               {[
-                { id: 'discover', label: 'Découvrir', icon: Sparkles },
-                { id: 'movies', label: 'Films', icon: Film },
-                { id: 'series', label: 'Séries', icon: Tv },
+                { id: 'discover', label: t('nav.discover'), icon: Sparkles },
+                { id: 'movies', label: t('nav.movies'), icon: Film },
+                { id: 'series', label: t('nav.series'), icon: Tv },
                 {
                   id: 'requests',
-                  label: 'Demandes',
+                  label: t('nav.requests'),
                   icon: ListRestart,
                   badge: stats.pendingRequests > 0 ? stats.pendingRequests : (requests.length > 0 ? requests.length : 0),
                   badgeHighlight: stats.pendingRequests > 0,
@@ -1583,15 +1593,15 @@ export default function App() {
                   ? [
                       {
                         id: 'downloads',
-                        label: 'Téléchargements',
+                        label: t('nav.downloads'),
                         icon: Download,
                         badge: downloads.length,
                         badgeHighlight: downloads.length > 0,
                       },
-                      { id: 'jobs', label: 'Tâches', icon: Clock },
-                      { id: 'logs', label: 'Journal', icon: Activity },
-                      { id: 'users', label: 'Utilisateurs', icon: Users },
-                      { id: 'settings', label: 'Paramètres', icon: Settings },
+                      { id: 'jobs', label: t('nav.jobs'), icon: Clock },
+                      { id: 'logs', label: t('nav.logs'), icon: Activity },
+                      { id: 'users', label: t('nav.users'), icon: Users },
+                      { id: 'settings', label: t('nav.settings'), icon: Settings },
                     ]
                   : []),
               ].map((navItem: any) => {
@@ -1638,7 +1648,7 @@ export default function App() {
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Rechercher..."
+                  placeholder={t('nav.searchPlaceholder')}
                   className="w-full bg-[#111113] border border-zinc-800 hover:border-zinc-700 focus:border-zinc-500 rounded-lg pl-8 pr-7 py-1.5 text-xs text-zinc-100 focus:outline-none transition-all placeholder:text-zinc-500"
                 />
                 {searchQuery && (
@@ -1646,12 +1656,21 @@ export default function App() {
                     type="button"
                     onClick={clearSearch}
                     className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-white cursor-pointer"
-                    title="Effacer la recherche"
+                    title={t('nav.clearSearch')}
                   >
                     <X size={12} />
                   </button>
                 )}
               </form>
+
+              <button
+                type="button"
+                onClick={toggleLang}
+                className="px-2 py-1 rounded-lg bg-[#111113] hover:bg-zinc-800 border border-zinc-800 hover:border-zinc-600 text-[10px] font-mono font-bold text-zinc-300 hover:text-white transition-colors cursor-pointer shrink-0 uppercase"
+                title={lang === 'fr' ? 'Switch to English' : 'Passer en français'}
+              >
+                {lang.toUpperCase()}
+              </button>
 
               <div className="hidden sm:flex items-center gap-2 pl-2 border-l border-zinc-800">
                 <div
@@ -1665,7 +1684,7 @@ export default function App() {
                 </span>
                 <button
                   onClick={logout}
-                  title="Se déconnecter"
+                  title={t('nav.logout')}
                   className="p-1.5 rounded-lg bg-[#111113] hover:bg-zinc-800 border border-zinc-800 text-zinc-400 hover:text-rose-400 transition-all cursor-pointer"
                 >
                   <Unlock size={13} />
@@ -1810,10 +1829,10 @@ export default function App() {
             {/* Search Frame Section */}
             <div className="bg-[#111113] border border-zinc-800 p-6 rounded-2xl shadow-xl flex flex-col md:flex-row items-center justify-between gap-6">
               <div className="space-y-1.5 text-left w-full md:max-w-md">
-                <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest font-mono">Recherche catalogue TMDB & médiathèque</span>
-                <h2 className="text-xl font-bold text-white tracking-tight">Que souhaitez-vous regarder aujourd'hui ?</h2>
+                <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest font-mono">{t('catalog.badge')}</span>
+                <h2 className="text-xl font-bold text-white tracking-tight">{t('catalog.headline')}</h2>
                 <p className="text-xs text-zinc-400 leading-relaxed">
-                  Saisissez le titre d'un film, d'une série ou d'une saga pour le rechercher instantanément sur TMDB et dans votre médiathèque.
+                  {t('catalog.description')}
                 </p>
               </div>
 
@@ -1847,25 +1866,25 @@ export default function App() {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#111113]/60 border border-zinc-800 p-3.5 rounded-xl backdrop-blur-sm text-left">
               <div className="flex items-center gap-2">
                 <Filter size={14} className="text-zinc-300" />
-                <span className="text-xs font-semibold text-gray-300">Filtrer par genre :</span>
+                <span className="text-xs font-semibold text-gray-300">{t('catalog.filterByGenre')}</span>
               </div>
               <div className="flex flex-wrap gap-2">
                 {[
-                  { label: 'Tous', value: null, icon: Layers },
-                  { label: 'Action', value: 'Action', icon: Flame },
-                  { label: 'Aventure', value: 'Aventure', icon: Compass },
-                  { label: 'Animation', value: 'Animation', icon: Sparkles },
-                  { label: 'Comédie', value: 'Comédie', icon: Smile },
-                  { label: 'Crime', value: 'Crime', icon: ShieldAlert },
-                  { label: 'Documentaire', value: 'Documentaire', icon: BookOpen },
-                  { label: 'Drame', value: 'Drame', icon: Clapperboard },
-                  { label: 'Famille', value: 'Famille', icon: Users },
-                  { label: 'Fantastique', value: 'Fantastique', icon: Wand2 },
-                  { label: 'Horreur', value: 'Horreur', icon: Ghost },
-                  { label: 'Mystère', value: 'Mystère', icon: Search },
-                  { label: 'Romance', value: 'Romance', icon: Heart },
-                  { label: 'Sci-Fi', value: 'Sci-Fi', icon: Orbit },
-                  { label: 'Thriller', value: 'Thriller', icon: Zap }
+                  { label: t('common.all'), value: null, icon: Layers },
+                  { label: t('genre.Action'), value: 'Action', icon: Flame },
+                  { label: t('genre.Aventure'), value: 'Aventure', icon: Compass },
+                  { label: t('genre.Animation'), value: 'Animation', icon: Sparkles },
+                  { label: t('genre.Comédie'), value: 'Comédie', icon: Smile },
+                  { label: t('genre.Crime'), value: 'Crime', icon: ShieldAlert },
+                  { label: t('genre.Documentaire'), value: 'Documentaire', icon: BookOpen },
+                  { label: t('genre.Drame'), value: 'Drame', icon: Clapperboard },
+                  { label: t('genre.Famille'), value: 'Famille', icon: Users },
+                  { label: t('genre.Fantastique'), value: 'Fantastique', icon: Wand2 },
+                  { label: t('genre.Horreur'), value: 'Horreur', icon: Ghost },
+                  { label: t('genre.Mystère'), value: 'Mystère', icon: Search },
+                  { label: t('genre.Romance'), value: 'Romance', icon: Heart },
+                  { label: t('genre.Sci-Fi'), value: 'Sci-Fi', icon: Orbit },
+                  { label: t('genre.Thriller'), value: 'Thriller', icon: Zap }
                 ].map((genre) => {
                   const Icon = genre.icon;
                   const isActive = selectedGenre === genre.value;
@@ -1890,7 +1909,7 @@ export default function App() {
             {/* Seerr Header Bar for Movies & Series pages */}
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pt-1 pb-3 text-left">
               <h2 className="text-3xl font-extrabold text-white font-sans tracking-tight">
-                {activeTab === 'movies' ? 'Films' : 'Séries'}
+                {activeTab === 'movies' ? t('nav.movies') : t('nav.series')}
               </h2>
 
               <div className="flex items-center gap-3 self-end sm:self-auto">
@@ -1901,10 +1920,10 @@ export default function App() {
                     onChange={(e) => setCatalogSort(e.target.value as 'popular' | 'release_desc' | 'rating_desc' | 'title_asc')}
                     className="appearance-none [-webkit-appearance:none] [-moz-appearance:none] bg-[#111113] border border-zinc-800 text-gray-300 hover:text-white px-3.5 py-2 pr-8 rounded-xl text-xs font-semibold cursor-pointer focus:outline-none focus:border-zinc-400 transition-all shadow-sm"
                   >
-                    <option value="popular">Popularité décroissante</option>
-                    <option value="release_desc">Date de sortie récente</option>
-                    <option value="rating_desc">Meilleure note TMDB</option>
-                    <option value="title_asc">Titre (A-Z)</option>
+                    <option value="popular">{t('catalog.sortPopular')}</option>
+                    <option value="release_desc">{t('catalog.sortRelease')}</option>
+                    <option value="rating_desc">{t('catalog.sortRating')}</option>
+                    <option value="title_asc">{t('catalog.sortTitle')}</option>
                   </select>
                   <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2 text-gray-400">
                     <ChevronRight size={14} className="rotate-90" />
@@ -1920,10 +1939,10 @@ export default function App() {
                       ? 'bg-emerald-500 text-zinc-950 border-emerald-400 shadow-sm font-bold'
                       : 'bg-[#111113] border-zinc-800 text-gray-300 hover:text-white hover:border-gray-700'
                   }`}
-                  title="Afficher uniquement les titres disponibles dans votre médiathèque Jellyfin"
+                  title={t('catalog.availableOnlyTitle')}
                 >
                   <CheckCircle size={14} />
-                  <span>Disponibles uniquement</span>
+                  <span>{t('catalog.availableOnly')}</span>
                 </button>
               </div>
             </div>

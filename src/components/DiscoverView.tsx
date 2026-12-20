@@ -19,6 +19,7 @@ import {
   AlertTriangle
 } from 'lucide-react';
 import { MediaItem, MediaRequest } from '../types';
+import { useI18n } from '../i18n';
 
 interface DiscoverViewProps {
   trendingMedia: MediaItem[];
@@ -196,6 +197,7 @@ export default function DiscoverView({
   onOpenCategoryOverview,
   onNavigateToRequests
 }: DiscoverViewProps) {
+  const { t, lang } = useI18n();
   const [heroIndex, setHeroIndex] = useState(0);
   const [heroPaused, setHeroPaused] = useState(false);
   const [recentFilter, setRecentFilter] = useState<'all' | 'movie' | 'tv'>('all');
@@ -519,6 +521,21 @@ export default function DiscoverView({
       }
     };
 
+    const sectionTitleMap: Record<string, string> = {
+      'Demandes récentes': t('discover.recentRequests'),
+      'Votre liste de suivi': lang === 'en' ? 'Your Watchlist' : 'Votre liste de suivi',
+      'Tendances': t('discover.trending'),
+      'Films populaires': t('discover.popularMovies'),
+      'Films par genres': t('discover.movieGenres'),
+      'Films à venir': t('discover.upcomingMovies'),
+      'Studios': t('discover.studios'),
+      'Séries populaires': t('discover.popularSeries'),
+      'Séries par genres': t('discover.tvGenres'),
+      'Séries à venir': t('discover.upcomingSeries'),
+      'Diffuseurs': t('discover.networks'),
+    };
+    const displayTitle = sectionTitleMap[title] || title;
+
     return (
       <div className="flex items-center justify-between mb-3.5 px-1">
         <div 
@@ -526,7 +543,7 @@ export default function DiscoverView({
           onClick={handleHeaderClick}
         >
           <h2 className="text-lg sm:text-xl font-bold text-white tracking-tight font-sans group-hover:text-white transition-colors flex items-center gap-2">
-            <span>{title}</span>
+            <span>{displayTitle}</span>
             {showArrowCircle && (
               <div className="w-5 h-5 rounded-full border border-gray-400/60 group-hover:border-zinc-500 flex items-center justify-center text-gray-400 group-hover:text-white transition-colors">
                 <ChevronRight size={12} strokeWidth={2.5} />

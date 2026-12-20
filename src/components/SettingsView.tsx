@@ -24,6 +24,7 @@ import {
 import { AppSettings } from '../types';
 import { DiskSpaceStatsCard } from './DiskSpaceStatsCard';
 import { PageSuspenseSkeleton } from './Skeleton';
+import { useI18n } from '../i18n';
 
 const CacheSettingsView = lazy(() =>
   import('./CacheSettingsView').then((m) => ({ default: m.CacheSettingsView }))
@@ -75,6 +76,7 @@ export function SettingsView({
   isStartingScan,
   handleStartScan,
 }: SettingsViewProps) {
+  const { t } = useI18n();
   const [subTab, setSubTab] = useState<SettingsTab>('services');
   const [libSearch, setLibSearch] = useState('');
   const [libFilter, setLibFilter] = useState<LibraryFilter>('all');
@@ -249,15 +251,15 @@ export function SettingsView({
         <div className="flex items-center gap-1.5 flex-wrap pt-3 border-t border-zinc-800/80">
           {(
             [
-              { id: 'services', label: 'Services & API', icon: Server },
+              { id: 'services', label: t('settings.tabServices'), icon: Server },
               {
                 id: 'libraries',
-                label: 'Bibliothèques & Scan',
+                label: t('settings.tabLibraries'),
                 icon: Layers,
                 badge: jellyfinLibraries.length > 0 ? jellyfinLibraries.length : undefined,
               },
-              { id: 'storage', label: 'Stockage', icon: HardDrive },
-              { id: 'cache', label: 'Cache', icon: Database },
+              { id: 'storage', label: t('settings.tabStorage'), icon: HardDrive },
+              { id: 'cache', label: t('settings.tabCache'), icon: Database },
             ] as const
           ).map((tab) => {
             const Icon = tab.icon;
@@ -690,7 +692,7 @@ export function SettingsView({
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 font-bold text-xs transition-colors cursor-pointer"
             >
               <Save size={14} />
-              <span>Enregistrer les paramètres</span>
+              <span>{t('settings.saveButton')}</span>
             </button>
           </div>
         </form>
