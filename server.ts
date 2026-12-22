@@ -42,7 +42,12 @@ import {
   dbGetUsers,
   dbUpsertMovie,
   dbUpsertSeries,
-  dbGetJobs
+  dbGetJobs,
+  dbGetUserWatchlist,
+  dbUpsertUserWatchlistItem,
+  dbBulkImportUserWatchlist,
+  dbDeleteUserWatchlistItem,
+  dbClearUserWatchlist
 } from "./server/db.js";
 import {
   setJobSettingsGetter,
@@ -1823,6 +1828,68 @@ app.post("/api/media/localize", async (req, res) => {
   } catch (err) {
     console.warn("Error in /api/media/localize:", err);
     return res.json({ items: Array.isArray(req.body?.items) ? req.body.items : [] });
+  }
+});
+
+// Per-user SQLite Watchlist endpoints
+app.get("/api/watchlist", requireAuth, async (req, res) => {
+  try {
+    const sessionUser = (req as any).sessionUser;
+    const sqliteDB = await getSQLiteDB();
+    const rawItems = dbGetUserWatchlist(sqliteDB, sessionUser.id);
+    if (rawItems.length === 0) return res.json({ items: [] });
+    const db = getDB();
+    const localized = await localizeMediaListFromTMDB(rawItems, db.settings, true);
+    return res.json({ items: localized });
+  } catch (err) {
+    console.error("Error in GET /api/watchlist:", err);
+    return res.status(500).json({ error: "Erreur lors de la lecture de la liste de suivi" });
+  }
+});
+
+app.post("/api/watchlist", requireAuth, async (req, res) => {
+  try {
+    const sessionUser = (req as any).sessionUser;
+    const sqliteDB = await getSQLiteDB();
+    if (Array.isArray(req.body?.items)) {
+      dbBulkImportUserWatchlist(sqliteDB, sessionUser.id, req.body.items.slice(0, 100));
+    } else if (req.body?.item && req.body.item.id) {
+      dbUpsertUserWatchlistItem(sqliteDB, sessionUser.id, req.body.item);
+    } else {
+      return res.status(400).json({ error: "Média invalide" });
+    }
+    const rawItems = dbGetUserWatchlist(sqliteDB, sessionUser.id);
+    const db = getDB();
+    const localized = rawItems.length > 0 ? await localizeMediaListFromTMDB(rawItems, db.settings, true) : [];
+    return res.json({ items: localized });
+  } catch (err) {
+    console.error("Error in POST /api/watchlist:", err);
+    return res.status(500).json({ error: "Erreur lors de l'enregistrement dans la liste de suivi" });
+  }
+});
+
+app.delete("/api/watchlist/:mediaId", requireAuth, async (req, res) => {
+  try {
+    const sessionUser = (req as any).sessionUser;
+    const sqliteDB = await getSQLiteDB();
+    const mediaType = req.query.type ? String(req.query.type) : undefined;
+    dbDeleteUserWatchlistItem(sqliteDB, sessionUser.id, req.params.mediaId, mediaType);
+    return res.json({ success: true });
+  } catch (err) {
+    console.error("Error in DELETE /api/watchlist/:mediaId:", err);
+    return res.status(500).json({ error: "Erreur lors de la suppression" });
+  }
+});
+
+app.delete("/api/watchlist", requireAuth, async (req, res) => {
+  try {
+    const sessionUser = (req as any).sessionUser;
+    const sqliteDB = await getSQLiteDB();
+    dbClearUserWatchlist(sqliteDB, sessionUser.id);
+    return res.json({ success: true });
+  } catch (err) {
+    console.error("Error in DELETE /api/watchlist:", err);
+    return res.status(500).json({ error: "Erreur lors du vidage de la liste de suivi" });
   }
 });
 

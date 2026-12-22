@@ -22,6 +22,13 @@ import {
 import { MediaItem, MediaRequest, User as UserType } from '../types';
 import { useI18n } from '../i18n';
 import { getTmdbPosterSrc, getTmdbPosterSrcSet, POSTER_SIZES } from '../utils/imagePerf';
+import {
+  WATCHLIST_UPDATED_EVENT,
+  readCachedWatchlist,
+  fetchUserWatchlist,
+  removeFromUserWatchlist,
+  clearUserWatchlist,
+} from '../utils/watchlist';
 
 interface ProfileViewProps {
   currentUser: UserType;
@@ -57,36 +64,26 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [watchlist, setWatchlist] = useState<MediaItem[]>([]);
   const [savedNotice, setSavedNotice] = useState(false);
 
-  // Load and localize user Watchlist from localStorage
+  // Load and localize user Watchlist from SQLite backend (with offline cache)
   useEffect(() => {
-    let baseList: MediaItem[] = [];
-    try {
-      const raw = localStorage.getItem('jellyseerr_watchlist');
-      if (raw) baseList = JSON.parse(raw);
-    } catch {
-      baseList = [];
-    }
-    setWatchlist(Array.isArray(baseList) ? baseList : []);
-    if (!Array.isArray(baseList) || baseList.length === 0) return;
-
     let cancelled = false;
-    fetch(`/api/media/localize?lang=${lang}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ items: baseList }),
-    })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (!cancelled && data && Array.isArray(data.items) && data.items.length > 0) {
-          setWatchlist(data.items);
-        }
-      })
-      .catch(() => {});
+    const userId = currentUser.id;
+    setWatchlist(readCachedWatchlist(userId));
+
+    fetchUserWatchlist(lang, userId).then((items) => {
+      if (!cancelled) setWatchlist(items);
+    });
+
+    const onLocalUpdate = () => {
+      if (!cancelled) setWatchlist(readCachedWatchlist(userId));
+    };
+    window.addEventListener(WATCHLIST_UPDATED_EVENT, onLocalUpdate);
 
     return () => {
       cancelled = true;
+      window.removeEventListener(WATCHLIST_UPDATED_EVENT, onLocalUpdate);
     };
-  }, [lang]);
+  }, [currentUser.id, lang]);
 
   const myRequests = useMemo(() => {
     const me = [currentUser.id, currentUser.username, currentUser.email]
@@ -125,24 +122,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     };
   }, [myRequests, watchlist]);
 
-  const handleRemoveWatchlistItem = (e: React.MouseEvent, id: string) => {
+  const handleRemoveWatchlistItem = (e: React.MouseEvent, item: MediaItem) => {
     e.stopPropagation();
-    const next = watchlist.filter((item) => item.id !== id);
-    setWatchlist(next);
-    try {
-      localStorage.setItem('jellyseerr_watchlist', JSON.stringify(next));
-    } catch {
-      // ignore storage errors
-    }
+    removeFromUserWatchlist(item, currentUser.id).then(setWatchlist);
   };
 
   const handleClearWatchlist = () => {
     setWatchlist([]);
-    try {
-      localStorage.removeItem('jellyseerr_watchlist');
-    } catch {
-      // ignore
-    }
+    clearUserWatchlist(currentUser.id);
   };
 
   const handleQualityChange = (q: string) => {
@@ -501,7 +488,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
                   <button
                     type="button"
-                    onClick={(e) => handleRemoveWatchlistItem(e, item.id)}
+                    onClick={(e) => handleRemoveWatchlistItem(e, item)}
                     title={t('profile.removeFromWatchlist')}
                     className="absolute top-2 right-2 z-30 p-1.5 rounded-lg bg-black/80 hover:bg-rose-500/80 border border-zinc-700 text-zinc-200 hover:text-white opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
                   >

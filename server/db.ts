@@ -247,6 +247,16 @@ function initTables(db: any) {
       updated_at TEXT
     );
 
+    CREATE TABLE IF NOT EXISTS user_watchlist (
+      user_id TEXT NOT NULL,
+      media_key TEXT NOT NULL,
+      media_type TEXT NOT NULL,
+      tmdb_id TEXT,
+      item_json TEXT NOT NULL,
+      added_at TEXT NOT NULL,
+      PRIMARY KEY (user_id, media_key)
+    );
+
     CREATE INDEX IF NOT EXISTS idx_movies_tmdb ON movies(tmdb_id);
     CREATE INDEX IF NOT EXISTS idx_movies_release ON movies(release_date DESC);
     CREATE INDEX IF NOT EXISTS idx_movies_status ON movies(status);
@@ -254,6 +264,7 @@ function initTables(db: any) {
     CREATE INDEX IF NOT EXISTS idx_series_release ON series(release_date DESC);
     CREATE INDEX IF NOT EXISTS idx_series_status ON series(status);
     CREATE INDEX IF NOT EXISTS idx_requests_date ON requests(requested_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_watchlist_user ON user_watchlist(user_id, added_at DESC);
   `);
 
   // Ensure initial scan_state row exists
@@ -978,5 +989,91 @@ export function dbUpdateJobLastRun(db: any, id: string): ScheduledJob | null {
   db.run(`UPDATE jobs SET last_run = ?, updated_at = ? WHERE id = ?`, [now, now, id]);
   saveSQLiteDB(db);
   return dbGetJobById(db, id);
+}
+
+// 8. Per-User Watchlist (SQLite Persistence)
+function buildWatchlistKey(item: Partial<MediaItem>): string {
+  const type = item.type === 'tv' ? 'tv' : 'movie';
+  const rawTmdb = String(item.tmdbId || String(item.id || '').replace(/^(movie_|tv_|jellyfin_)/, '')).trim();
+  if (/^\d+$/.test(rawTmdb)) {
+    return `${type}_${rawTmdb}`;
+  }
+  return String(item.id || `${type}_unknown`).trim();
+}
+
+export function dbGetUserWatchlist(db: any, userId: string): MediaItem[] {
+  const rows = queryAll(
+    db,
+    "SELECT item_json FROM user_watchlist WHERE user_id = ? ORDER BY added_at DESC",
+    [userId]
+  );
+  const items: MediaItem[] = [];
+  for (const row of rows) {
+    const parsed = safeJsonParse<MediaItem | null>(row.item_json, null);
+    if (parsed && parsed.id) {
+      items.push(parsed);
+    }
+  }
+  return items;
+}
+
+export function dbUpsertUserWatchlistItem(db: any, userId: string, item: MediaItem) {
+  const key = buildWatchlistKey(item);
+  const type = item.type === 'tv' ? 'tv' : 'movie';
+  const rawTmdb = String(item.tmdbId || String(item.id || '').replace(/^(movie_|tv_|jellyfin_)/, '')).trim();
+  const tmdbId = /^\d+$/.test(rawTmdb) ? rawTmdb : null;
+  const now = new Date().toISOString();
+  db.run(
+    `INSERT INTO user_watchlist (user_id, media_key, media_type, tmdb_id, item_json, added_at)
+     VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT(user_id, media_key) DO UPDATE SET
+       item_json = excluded.item_json,
+       tmdb_id = COALESCE(excluded.tmdb_id, user_watchlist.tmdb_id)`,
+    [userId, key, type, tmdbId, JSON.stringify(item), now]
+  );
+  saveSQLiteDB(db);
+}
+
+export function dbBulkImportUserWatchlist(db: any, userId: string, items: MediaItem[]) {
+  if (!Array.isArray(items) || items.length === 0) return;
+  const baseTime = Date.now();
+  items.forEach((item, idx) => {
+    if (!item || !item.id) return;
+    const key = buildWatchlistKey(item);
+    const type = item.type === 'tv' ? 'tv' : 'movie';
+    const rawTmdb = String(item.tmdbId || String(item.id || '').replace(/^(movie_|tv_|jellyfin_)/, '')).trim();
+    const tmdbId = /^\d+$/.test(rawTmdb) ? rawTmdb : null;
+    // Preserve array order (index 0 = newest)
+    const addedAt = new Date(baseTime - idx * 1000).toISOString();
+    db.run(
+      `INSERT OR IGNORE INTO user_watchlist (user_id, media_key, media_type, tmdb_id, item_json, added_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [userId, key, type, tmdbId, JSON.stringify(item), addedAt]
+    );
+  });
+  saveSQLiteDB(db);
+}
+
+export function dbDeleteUserWatchlistItem(db: any, userId: string, mediaIdOrTmdb: string, mediaType?: string) {
+  const raw = String(mediaIdOrTmdb || '').trim();
+  const clean = raw.replace(/^(movie_|tv_|jellyfin_)/, '');
+  if (mediaType) {
+    const type = mediaType === 'tv' ? 'tv' : 'movie';
+    db.run(
+      `DELETE FROM user_watchlist WHERE user_id = ? AND (media_key = ? OR media_key = ? OR (tmdb_id = ? AND media_type = ?))`,
+      [userId, raw, `${type}_${clean}`, clean, type]
+    );
+  } else {
+    db.run(
+      `DELETE FROM user_watchlist WHERE user_id = ? AND (media_key = ? OR media_key = ? OR media_key = ? OR tmdb_id = ?)`,
+      [userId, raw, `movie_${clean}`, `tv_${clean}`, clean]
+    );
+  }
+  saveSQLiteDB(db);
+}
+
+export function dbClearUserWatchlist(db: any, userId: string) {
+  db.run(`DELETE FROM user_watchlist WHERE user_id = ?`, [userId]);
+  saveSQLiteDB(db);
 }
 

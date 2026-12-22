@@ -35,6 +35,13 @@ import { InteractiveSearchModal } from './InteractiveSearchModal';
 import { useI18n } from '../i18n';
 import { cachedFetchJson } from '../utils/clientCache';
 import { getTmdbPosterSrc, getTmdbPosterSrcSet, getTmdbBackdropSrc, getTmdbBackdropSrcSet, POSTER_SIZES, BACKDROP_SIZES } from '../utils/imagePerf';
+import {
+  readCachedWatchlist,
+  fetchUserWatchlist,
+  addToUserWatchlist,
+  removeFromUserWatchlist,
+  isItemInWatchlist,
+} from '../utils/watchlist';
 
 const WebVideoPlayer = lazy(() =>
   import('./WebVideoPlayer').then((m) => ({ default: m.WebVideoPlayer }))
@@ -482,16 +489,13 @@ export default function MediaDetailView({
     if (!media) return;
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
     setShowFullRecommendations(false);
-    // Sync watchlisted state from localStorage
-    try {
-      const saved = JSON.parse(localStorage.getItem('jellyseerr_watchlist') || '[]');
-      const mediaTmdb = String(media.tmdbId || media.id.replace(/^(movie_|tv_|jellyfin_)/, ''));
-      const exists = Array.isArray(saved) && saved.some((w: MediaItem) =>
-        w.id === media.id || (w.tmdbId && String(w.tmdbId) === mediaTmdb && w.type === media.type)
-      );
-      setIsWatchlisted(exists);
-    } catch {
-      setIsWatchlisted(false);
+    // Sync watchlisted state from per-user cache & SQLite backend
+    const userId = currentUser?.id;
+    setIsWatchlisted(isItemInWatchlist(readCachedWatchlist(userId), media));
+    if (userId) {
+      fetchUserWatchlist(lang, userId).then((items) => {
+        setIsWatchlisted(isItemInWatchlist(items, media));
+      });
     }
     setIsBlacklisted(false);
     setExpandedSeasons({});
@@ -1072,19 +1076,10 @@ export default function MediaDetailView({
                   onClick={() => {
                     const nextState = !isWatchlisted;
                     setIsWatchlisted(nextState);
-                    try {
-                      const raw = localStorage.getItem('jellyseerr_watchlist');
-                      const list: MediaItem[] = raw ? JSON.parse(raw) : [];
-                      const mediaTmdb = String(media.tmdbId || media.id.replace(/^(movie_|tv_|jellyfin_)/, ''));
-                      const matchesItem = (w: MediaItem) =>
-                        w.id === media.id || (w.tmdbId && String(w.tmdbId) === mediaTmdb && w.type === media.type);
-                      const updated = nextState
-                        ? [media, ...list.filter((w) => !matchesItem(w))]
-                        : list.filter((w) => !matchesItem(w));
-                      localStorage.setItem('jellyseerr_watchlist', JSON.stringify(updated));
-                      window.dispatchEvent(new Event('jellyseerr_watchlist_updated'));
-                    } catch {
-                      // ignore storage errors
+                    if (nextState) {
+                      addToUserWatchlist(media, lang, currentUser?.id);
+                    } else {
+                      removeFromUserWatchlist(media, currentUser?.id);
                     }
                   }}
                   className={`p-2.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${

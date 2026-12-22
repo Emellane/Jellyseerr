@@ -1,0 +1,127 @@
+import { MediaItem } from '../types';
+
+export const WATCHLIST_UPDATED_EVENT = 'jellyseerr_watchlist_updated';
+const LEGACY_KEY = 'jellyseerr_watchlist';
+
+function getUserCacheKey(userId?: string): string {
+  return userId ? `jellyseerr_watchlist_${userId}` : LEGACY_KEY;
+}
+
+export function isItemInWatchlist(list: MediaItem[], media: MediaItem): boolean {
+  const mediaTmdb = String(media.tmdbId || String(media.id).replace(/^(movie_|tv_|jellyfin_)/, ''));
+  return list.some(
+    (w) =>
+      w.id === media.id ||
+      (w.tmdbId && /^\d+$/.test(mediaTmdb) && String(w.tmdbId) === mediaTmdb && w.type === media.type)
+  );
+}
+
+export function readCachedWatchlist(userId?: string): MediaItem[] {
+  try {
+    const raw = localStorage.getItem(getUserCacheKey(userId)) || localStorage.getItem(LEGACY_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeCachedWatchlist(items: MediaItem[], userId?: string): void {
+  try {
+    localStorage.setItem(getUserCacheKey(userId), JSON.stringify(items));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+/**
+ * Fetches the authenticated user's SQLite watchlist (localized to `lang`).
+ * Automatically imports any legacy localStorage items on first load so nothing is lost.
+ */
+export async function fetchUserWatchlist(lang: string, userId?: string): Promise<MediaItem[]> {
+  // One-time migration from legacy browser-only localStorage to per-user SQLite
+  if (userId) {
+    try {
+      const legacyRaw = localStorage.getItem(LEGACY_KEY);
+      if (legacyRaw) {
+        const legacyItems = JSON.parse(legacyRaw);
+        if (Array.isArray(legacyItems) && legacyItems.length > 0) {
+          await fetch(`/api/watchlist?lang=${lang}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ items: legacyItems }),
+          });
+        }
+        localStorage.removeItem(LEGACY_KEY);
+      }
+    } catch {
+      // ignore migration error and proceed to GET
+    }
+  }
+
+  try {
+    const res = await fetch(`/api/watchlist?lang=${lang}`, { cache: 'no-store' });
+    if (res.ok) {
+      const data = await res.json();
+      const items: MediaItem[] = Array.isArray(data.items) ? data.items : [];
+      writeCachedWatchlist(items, userId);
+      return items;
+    }
+  } catch {
+    // fallback to offline cache
+  }
+  return readCachedWatchlist(userId);
+}
+
+export async function addToUserWatchlist(item: MediaItem, lang: string, userId?: string): Promise<MediaItem[]> {
+  const current = readCachedWatchlist(userId);
+  const optimistic = [item, ...current.filter((w) => !isItemInWatchlist([w], item))];
+  writeCachedWatchlist(optimistic, userId);
+  window.dispatchEvent(new Event(WATCHLIST_UPDATED_EVENT));
+
+  try {
+    const res = await fetch(`/api/watchlist?lang=${lang}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ item }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data.items)) {
+        writeCachedWatchlist(data.items, userId);
+        window.dispatchEvent(new Event(WATCHLIST_UPDATED_EVENT));
+        return data.items;
+      }
+    }
+  } catch {
+    // keep optimistic cache
+  }
+  return optimistic;
+}
+
+export async function removeFromUserWatchlist(item: MediaItem, userId?: string): Promise<MediaItem[]> {
+  const current = readCachedWatchlist(userId);
+  const optimistic = current.filter((w) => !isItemInWatchlist([w], item));
+  writeCachedWatchlist(optimistic, userId);
+  window.dispatchEvent(new Event(WATCHLIST_UPDATED_EVENT));
+
+  const targetId = item.tmdbId ? String(item.tmdbId) : item.id;
+  try {
+    await fetch(`/api/watchlist/${encodeURIComponent(targetId)}?type=${item.type}`, {
+      method: 'DELETE',
+    });
+  } catch {
+    // ignore
+  }
+  return optimistic;
+}
+
+export async function clearUserWatchlist(userId?: string): Promise<void> {
+  writeCachedWatchlist([], userId);
+  window.dispatchEvent(new Event(WATCHLIST_UPDATED_EVENT));
+  try {
+    await fetch('/api/watchlist', { method: 'DELETE' });
+  } catch {
+    // ignore
+  }
+}

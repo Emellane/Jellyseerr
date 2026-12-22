@@ -20,6 +20,14 @@ import {
 import { MediaItem, MediaRequest } from '../types';
 import { useI18n } from '../i18n';
 import { getTmdbPosterSrc, getTmdbPosterSrcSet, getTmdbBackdropSrc, getTmdbBackdropSrcSet, POSTER_SIZES, BACKDROP_SIZES } from '../utils/imagePerf';
+import {
+  WATCHLIST_UPDATED_EVENT,
+  fetchUserWatchlist,
+  readCachedWatchlist,
+  addToUserWatchlist,
+  removeFromUserWatchlist,
+  isItemInWatchlist,
+} from '../utils/watchlist';
 
 interface DiscoverViewProps {
   trendingMedia: MediaItem[];
@@ -343,47 +351,32 @@ export default function DiscoverView({
     return () => { isMounted = false; };
   }, [lang]);
 
-  // Sync Watchlist from user data or localStorage and localize titles/posters to active FR/EN language
+  // Sync Watchlist from per-user SQLite backend (with offline cache & legacy localStorage migration)
   useEffect(() => {
     let cancelled = false;
-    const syncWatchlist = () => {
-      let baseList: MediaItem[] = [];
-      const savedWatchlistStr = localStorage.getItem('jellyseerr_watchlist');
-      if (savedWatchlistStr) {
-        try {
-          baseList = JSON.parse(savedWatchlistStr);
-        } catch {
-          baseList = [];
-        }
-      } else if (currentUser && Array.isArray(currentUser.watchlist)) {
-        baseList = currentUser.watchlist;
-      }
+    const userId = currentUser?.id;
 
-      setWatchlist(baseList);
-      if (!Array.isArray(baseList) || baseList.length === 0) return;
+    setWatchlist(readCachedWatchlist(userId));
 
-      fetch(`/api/media/localize?lang=${lang}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ items: baseList }),
-      })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data) => {
-          if (!cancelled && data && Array.isArray(data.items) && data.items.length > 0) {
-            setWatchlist(data.items);
-          }
-        })
-        .catch(() => {});
+    const refreshFromServer = () => {
+      if (!userId) return;
+      fetchUserWatchlist(lang, userId).then((items) => {
+        if (!cancelled) setWatchlist(items);
+      });
     };
 
-    syncWatchlist();
-    window.addEventListener('jellyseerr_watchlist_updated', syncWatchlist);
+    const syncFromLocalCache = () => {
+      if (!cancelled) setWatchlist(readCachedWatchlist(userId));
+    };
+
+    refreshFromServer();
+    window.addEventListener(WATCHLIST_UPDATED_EVENT, syncFromLocalCache);
 
     return () => {
       cancelled = true;
-      window.removeEventListener('jellyseerr_watchlist_updated', syncWatchlist);
+      window.removeEventListener(WATCHLIST_UPDATED_EVENT, syncFromLocalCache);
     };
-  }, [currentUser, lang]);
+  }, [currentUser?.id, lang]);
 
   // Handlers for Studio, Network & Genre pill clicks
   const handleSelectGenrePill = async (genreId: number, genreName: string, type: 'movie' | 'tv') => {
@@ -843,19 +836,21 @@ export default function DiscoverView({
                     </button>
                     <button
                       onClick={() => {
-                        const exists = watchlist.some(w => w.id === heroItem.id);
-                        const next = exists ? watchlist.filter(w => w.id !== heroItem.id) : [heroItem, ...watchlist];
-                        setWatchlist(next);
-                        localStorage.setItem('jellyseerr_watchlist', JSON.stringify(next));
+                        const exists = isItemInWatchlist(watchlist, heroItem);
+                        if (exists) {
+                          removeFromUserWatchlist(heroItem, currentUser?.id).then(setWatchlist);
+                        } else {
+                          addToUserWatchlist(heroItem, lang, currentUser?.id).then(setWatchlist);
+                        }
                       }}
                       className={`px-4 py-2.5 rounded-xl text-xs font-semibold border backdrop-blur-md flex items-center gap-1.5 transition-all cursor-pointer ${
-                        watchlist.some(w => w.id === heroItem.id)
+                        isItemInWatchlist(watchlist, heroItem)
                           ? 'bg-zinc-800/90 text-white border-zinc-600'
                           : 'bg-black/55 hover:bg-zinc-900/90 text-zinc-200 border-white/15'
                       }`}
                     >
-                      {watchlist.some(w => w.id === heroItem.id) ? <Check size={13} /> : <Plus size={13} />}
-                      <span>{watchlist.some(w => w.id === heroItem.id) ? t('discover.inMyList') : t('discover.addToList')}</span>
+                      {isItemInWatchlist(watchlist, heroItem) ? <Check size={13} /> : <Plus size={13} />}
+                      <span>{isItemInWatchlist(watchlist, heroItem) ? t('discover.inMyList') : t('discover.addToList')}</span>
                     </button>
                   </div>
                 </div>
