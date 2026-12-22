@@ -28,6 +28,7 @@ interface RequestModalProps {
   users: any[];
   currentUser: any;
   isSubmitting: boolean;
+  defaultQuality?: string;
 }
 
 export default function RequestModal({
@@ -40,6 +41,7 @@ export default function RequestModal({
   users,
   currentUser,
   isSubmitting,
+  defaultQuality = 'HD-1080p',
 }: RequestModalProps) {
   const isMovie = media?.type !== 'tv';
 
@@ -60,11 +62,42 @@ export default function RequestModal({
     });
   }, [isMovie, movieFolders, tvFolders]);
 
-  const [qualityProfile, setQualityProfile] = useState('HD-1080p');
+  const [qualityProfile, setQualityProfile] = useState(defaultQuality);
+  const [detectedServiceProfiles, setDetectedServiceProfiles] = useState<{ radarr: Array<{ id: number; name: string }>; sonarr: Array<{ id: number; name: string }> }>({ radarr: [], sonarr: [] });
   const [rootFolder, setRootFolder] = useState<string>(folderList[0]?.path || '');
   const [requestAsUserId, setRequestAsUserId] = useState(currentUser?.id || '');
   const [selectedSeasons, setSelectedSeasons] = useState<number[]>([]);
   const [autoRequestNewSeasons, setAutoRequestNewSeasons] = useState(false);
+
+  const availableQualityProfiles = useMemo(() => {
+    const list = isMovie ? detectedServiceProfiles.radarr : detectedServiceProfiles.sonarr;
+    if (list.length > 0) return list.map((p) => p.name);
+    return ['HD-1080p', 'UltraHD-4K', 'SD-720p'];
+  }, [isMovie, detectedServiceProfiles]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    fetch('/api/media/qualityprofiles')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data) {
+          setDetectedServiceProfiles({
+            radarr: Array.isArray(data.radarr) ? data.radarr : [],
+            sonarr: Array.isArray(data.sonarr) ? data.sonarr : [],
+          });
+        }
+      })
+      .catch(() => {});
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (availableQualityProfiles.includes(defaultQuality)) {
+      setQualityProfile(defaultQuality);
+    } else if (!availableQualityProfiles.includes(qualityProfile) && availableQualityProfiles.length > 0) {
+      setQualityProfile(availableQualityProfiles[0]);
+    }
+  }, [isOpen, defaultQuality, availableQualityProfiles]);
 
   // Initialize season list on modal open
   useEffect(() => {
@@ -346,9 +379,9 @@ export default function RequestModal({
                     onChange={(e) => setQualityProfile(e.target.value)}
                     className="w-full bg-[#09090b] border border-zinc-800 focus:border-zinc-500 rounded-xl px-3 py-2 text-xs text-zinc-200 outline-none cursor-pointer"
                   >
-                    <option value="HD-1080p">FRENCH-1080p (Recommandé)</option>
-                    <option value="UltraHD-4K">Ultra HD - 4K</option>
-                    <option value="SD-720p">720p - Éco</option>
+                    {availableQualityProfiles.map((name) => (
+                      <option key={name} value={name}>{name}</option>
+                    ))}
                   </select>
                 </div>
               </div>

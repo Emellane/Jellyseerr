@@ -22,6 +22,7 @@ import {
 import { MediaItem, MediaRequest, User as UserType } from '../types';
 import { useI18n } from '../i18n';
 import { getTmdbPosterSrc, getTmdbPosterSrcSet, POSTER_SIZES } from '../utils/imagePerf';
+import { cachedFetchJson } from '../utils/clientCache';
 import {
   WATCHLIST_UPDATED_EVENT,
   readCachedWatchlist,
@@ -63,6 +64,26 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   }, [initialSubTab]);
   const [watchlist, setWatchlist] = useState<MediaItem[]>([]);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [detectedProfiles, setDetectedProfiles] = useState<Array<{ name: string; services: Array<'Radarr' | 'Sonarr'> }>>([]);
+  const [loadingProfiles, setLoadingProfiles] = useState(false);
+
+  // Fetch real Radarr & Sonarr quality profiles
+  useEffect(() => {
+    let cancelled = false;
+    setLoadingProfiles(true);
+    cachedFetchJson<{ combined?: Array<{ name: string; services: Array<'Radarr' | 'Sonarr'> }> }>('/api/media/qualityprofiles', 300_000)
+      .then((data) => {
+        if (!cancelled && data && Array.isArray(data.combined)) {
+          setDetectedProfiles(data.combined);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingProfiles(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Load and localize user Watchlist from SQLite backend (with offline cache)
   useEffect(() => {
@@ -562,20 +583,36 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               </div>
               <p className="text-xs text-zinc-400">{t('profile.defaultQualityDesc')}</p>
               <div className="flex flex-wrap gap-2 pt-1">
-                {QUALITY_PRESETS.map((q) => (
-                  <button
-                    key={q}
-                    type="button"
-                    onClick={() => handleQualityChange(q)}
-                    className={`px-3 py-1.5 rounded-lg border text-xs font-mono font-semibold transition-colors cursor-pointer ${
-                      defaultQuality === q
-                        ? 'bg-white text-zinc-950 border-white'
-                        : 'bg-[#09090b] text-zinc-300 border-zinc-800 hover:border-zinc-600'
-                    }`}
-                  >
-                    {q}
-                  </button>
-                ))}
+                {loadingProfiles && detectedProfiles.length === 0 ? (
+                  <span className="text-xs font-mono text-zinc-500">Radarr / Sonarr…</span>
+                ) : (
+                  (detectedProfiles.length > 0
+                    ? detectedProfiles
+                    : QUALITY_PRESETS.map((name) => ({ name, services: [] as Array<'Radarr' | 'Sonarr'> }))
+                  ).map((profile) => (
+                    <button
+                      key={profile.name}
+                      type="button"
+                      onClick={() => handleQualityChange(profile.name)}
+                      className={`px-3 py-1.5 rounded-lg border text-xs font-mono font-semibold transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
+                        defaultQuality === profile.name
+                          ? 'bg-white text-zinc-950 border-white'
+                          : 'bg-[#09090b] text-zinc-300 border-zinc-800 hover:border-zinc-600'
+                      }`}
+                    >
+                      <span>{profile.name}</span>
+                      {profile.services.length > 0 && (
+                        <span className={`text-[9px] px-1 py-0.2 rounded ${
+                          defaultQuality === profile.name
+                            ? 'bg-zinc-900/15 text-zinc-700'
+                            : 'bg-zinc-800 text-zinc-400'
+                        }`}>
+                          {profile.services.join(' · ')}
+                        </span>
+                      )}
+                    </button>
+                  ))
+                )}
               </div>
             </div>
           </div>

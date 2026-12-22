@@ -2660,6 +2660,7 @@ export default function App() {
           users={users}
           currentUser={currentUser}
           isSubmitting={isSubmitingRequest}
+          defaultQuality={requestQuality}
         />
 
         <ManageMediaModal

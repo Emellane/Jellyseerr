@@ -4843,6 +4843,49 @@ app.get("/api/media/rootfolders", async (req, res) => {
   });
 });
 
+// List real Quality Profiles configured in Radarr and Sonarr
+app.get("/api/media/qualityprofiles", requireAuth, async (_req, res) => {
+  const db = getDB();
+  const settings = db.settings;
+
+  const fetchProfiles = async (service: "Radarr" | "Sonarr") => {
+    try {
+      const client = service === "Radarr" ? createRadarrClient(settings) : createSonarrClient(settings);
+      if (!client) return [];
+      const r = await client.getQualityProfiles();
+      if (r.ok && Array.isArray(r.data)) {
+        return r.data.map((p: any) => ({ id: Number(p.id), name: String(p.name || "").trim() })).filter((p: any) => p.name);
+      }
+    } catch {
+      // ignore unreachable service
+    }
+    return [];
+  };
+
+  const [radarr, sonarr] = await Promise.all([
+    fetchProfiles("Radarr"),
+    fetchProfiles("Sonarr"),
+  ]);
+
+  const combinedMap = new Map<string, { name: string; services: Array<"Radarr" | "Sonarr"> }>();
+  for (const p of radarr) {
+    const existing = combinedMap.get(p.name) || { name: p.name, services: [] };
+    if (!existing.services.includes("Radarr")) existing.services.push("Radarr");
+    combinedMap.set(p.name, existing);
+  }
+  for (const p of sonarr) {
+    const existing = combinedMap.get(p.name) || { name: p.name, services: [] };
+    if (!existing.services.includes("Sonarr")) existing.services.push("Sonarr");
+    combinedMap.set(p.name, existing);
+  }
+
+  return res.json({
+    radarr,
+    sonarr,
+    combined: Array.from(combinedMap.values()),
+  });
+});
+
 // Helper to dynamically resolve quality profile ID from Radarr/Sonarr
 async function resolveQualityProfile(settings: AppSettings, requestedQuality: string, service: "Radarr" | "Sonarr"): Promise<number> {
   try {
