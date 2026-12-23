@@ -2,38 +2,38 @@
 
 ## 1. Introduction & Authentication
 
-- **API Version**: `v1` (Compatible avec Jellyfin 10.8.x & 10.9.x)
-- **Base URL**: `http://<YOUR_JELLYFIN_SERVER>:<PORT>` (par défaut `http://localhost:8096`)
-- **Documentation officielle OpenAPI / Swagger**: `http://<YOUR_JELLYFIN_SERVER>:8096/api-docs/swagger` / [api.jellyfin.org](https://api.jellyfin.org/)
+- **API Version**: `v1` (Compatible with Jellyfin 10.8.x & 10.9.x)
+- **Base URL**: `http://<YOUR_JELLYFIN_SERVER>:<PORT>` (default `http://localhost:8096`)
+- **Official OpenAPI / Swagger documentation**: `http://<YOUR_JELLYFIN_SERVER>:8096/api-docs/swagger` / [api.jellyfin.org](https://api.jellyfin.org/)
 
-### Méthodes d'authentification
+### Authentication Methods
 
-#### A. Header Authorization Custom (Recommandé pour les applications & clients)
-Jellyfin utilise un en-tête HTTP spécifique `X-Emby-Authorization` (ou `Authorization: MediaBrowser ...`) contenant les métadonnées de l'application et le token de session.
+#### A. Custom Authorization Header (Recommended for applications & clients)
+Jellyfin uses a specific HTTP header `X-Emby-Authorization` (or `Authorization: MediaBrowser ...`) containing the application metadata and the session token.
 
 ```http
 X-Emby-Authorization: MediaBrowser Client="MyClientApp", Device="Web", DeviceId="UNIQUE_DEVICE_ID", Version="1.0.0", Token="YOUR_ACCESS_TOKEN"
 ```
 
-#### B. Clé d'API Administrateur (API Key)
-Pour les scripts backend et automatisations serveurs sans session utilisateur interactive, vous pouvez générer une clé d'API dans **Paramètres Administrateur > Clés d'API**.
+#### B. Administrator API Key
+For backend scripts and server automation without an interactive user session, you can generate an API key in **Dashboard > API Keys**.
 
-- **Header HTTP**: `X-Emby-Token: YOUR_API_KEY` ou `Authorization: MediaBrowser Token="YOUR_API_KEY"`
-- **Paramètre Query**: `?api_key=YOUR_API_KEY`
+- **HTTP Header**: `X-Emby-Token: YOUR_API_KEY` or `Authorization: MediaBrowser Token="YOUR_API_KEY"`
+- **Query Parameter**: `?api_key=YOUR_API_KEY`
 
 ---
 
-## 2. Endpoints Principaux par Catégorie
+## 2. Main Endpoints by Category
 
-### A. Système & Information Serveur
+### A. System & Server Information
 
-#### 1. Informations publiques du système
-- **Méthode**: `GET`
-- **Chemin**: `/System/Info/Public`
-- **Authentification**: Aucune (Public)
-- **Description**: Récupère le nom du serveur, la version de Jellyfin et l'ID du serveur.
+#### 1. Public system information
+- **Method**: `GET`
+- **Path**: `/System/Info/Public`
+- **Authentication**: None (Public)
+- **Description**: Retrieves the server name, Jellyfin version, and server ID.
 
-**Exemple de Réponse (200 OK)**:
+**Response Example (200 OK)**:
 ```json
 {
   "LocalAddress": "http://192.168.1.50:8096",
@@ -46,12 +46,12 @@ Pour les scripts backend et automatisations serveurs sans session utilisateur in
 }
 ```
 
-#### 2. Statut complet du système
-- **Méthode**: `GET`
-- **Chemin**: `/System/Info`
-- **Authentification**: Recommandée (Admin)
+#### 2. Full system status
+- **Method**: `GET`
+- **Path**: `/System/Info`
+- **Authentication**: Recommended (Admin)
 
-**Exemple de Réponse (200 OK)**:
+**Response Example (200 OK)**:
 ```json
 {
   "SystemUpdateLevel": "Unavailable",
@@ -68,14 +68,14 @@ Pour les scripts backend et automatisations serveurs sans session utilisateur in
 
 ---
 
-### B. Authentification & Utilisateurs
+### B. Authentication & Users
 
-#### 1. Authentification d'un utilisateur par nom & mot de passe
-- **Méthode**: `POST`
-- **Chemin**: `/Users/AuthenticateByName`
-- **Authentification**: Custom Header `X-Emby-Authorization` requis (pour envoyer Client/Device/DeviceId)
+#### 1. Authenticate a user by name & password
+- **Method**: `POST`
+- **Path**: `/Users/AuthenticateByName`
+- **Authentication**: Custom header `X-Emby-Authorization` required (to send Client/Device/DeviceId)
 
-**Corps de la Requête (JSON)**:
+**Request Body (JSON)**:
 ```json
 {
   "Username": "johndoe",
@@ -83,7 +83,7 @@ Pour les scripts backend et automatisations serveurs sans session utilisateur in
 }
 ```
 
-**Exemple de Réponse (200 OK)**:
+**Response Example (200 OK)**:
 ```json
 {
   "User": {
@@ -104,12 +104,12 @@ Pour les scripts backend et automatisations serveurs sans session utilisateur in
 }
 ```
 
-#### 2. Obtenir la liste des utilisateurs
-- **Méthode**: `GET`
-- **Chemin**: `/Users`
-- **Authentification**: Token Utilisateur / API Key
+#### 2. Get the list of users
+- **Method**: `GET`
+- **Path**: `/Users`
+- **Authentication**: User Token / API Key
 
-**Exemple de Réponse (200 OK)**:
+**Response Example (200 OK)**:
 ```json
 [
   {
@@ -124,12 +124,12 @@ Pour les scripts backend et automatisations serveurs sans session utilisateur in
 
 ---
 
-### C. Bibliothèque & Médias (Items)
+### C. Library & Media (Items)
 
-#### 1. Lister les médias / Éléments de la bibliothèque
-- **Méthode**: `GET`
-- **Chemin**: `/Users/{userId}/Items`
-- **Paramètres Query (Optionnels)**:
+#### 1. List media / library items
+- **Method**: `GET`
+- **Path**: `/Users/{userId}/Items`
+- **Query Parameters (Optional)**:
   - `IncludeItemTypes`: `Movie`, `Series`, `Episode`, `Folder`
   - `Recursive`: `true` | `false`
   - `SortBy`: `SortName`, `DateCreated`, `PremiereDate`, `CommunityRating`
@@ -138,10 +138,10 @@ Pour les scripts backend et automatisations serveurs sans session utilisateur in
   - `StartIndex`: `integer`
   - `SearchTerm`: `string`
 
-**Exemple de Requête**:
+**Request Example**:
 `GET /Users/8f2d5e1a3b4c5d6e7f8a9b0c1d2e3f4a/Items?IncludeItemTypes=Movie&Recursive=true&Limit=2`
 
-**Exemple de Réponse (200 OK)**:
+**Response Example (200 OK)**:
 ```json
 {
   "Items": [
@@ -169,17 +169,17 @@ Pour les scripts backend et automatisations serveurs sans session utilisateur in
 }
 ```
 
-#### 2. Obtenir les détails d'un média spécifique
-- **Méthode**: `GET`
-- **Chemin**: `/Users/{userId}/Items/{itemId}`
+#### 2. Get details for a specific media item
+- **Method**: `GET`
+- **Path**: `/Users/{userId}/Items/{itemId}`
 
-**Exemple de Réponse (200 OK)**:
+**Response Example (200 OK)**:
 ```json
 {
   "Name": "Interstellar",
   "Id": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
-  "Overview": "Dans un futur proche, la Terre devient de moins en moins accueillante...",
-  "Genres": ["Science-Fiction", "Drame", "Aventure"],
+  "Overview": "In a near future where Earth is becoming less and less hospitable...",
+  "Genres": ["Science Fiction", "Drama", "Adventure"],
   "CommunityRating": 8.6,
   "OfficialRating": "PG-13",
   "ProductionYear": 2014,
@@ -198,14 +198,14 @@ Pour les scripts backend et automatisations serveurs sans session utilisateur in
 
 ---
 
-### D. Playback & Sessions Active
+### D. Playback & Active Sessions
 
-#### 1. Obtenir les sessions en cours de lecture
-- **Méthode**: `GET`
-- **Chemin**: `/Sessions`
-- **Authentification**: Recommandée (Admin ou Token)
+#### 1. Get active playback sessions
+- **Method**: `GET`
+- **Path**: `/Sessions`
+- **Authentication**: Recommended (Admin or Token)
 
-**Exemple de Réponse (200 OK)**:
+**Response Example (200 OK)**:
 ```json
 [
   {
@@ -229,11 +229,11 @@ Pour les scripts backend et automatisations serveurs sans session utilisateur in
 
 ---
 
-## 3. Emplacement dans le Projet & Mise à Jour
+## 3. Project Location & Updates
 
-- **Dossier local recommandé**: `/docs/api-reference/jellyfin-api.md`
-- **Changelog officiel**: [Jellyfin Releases GitHub](https://github.com/jellyfin/jellyfin/releases)
-- **Mise à jour OpenAPI**: Pour extraire le schéma JSON OpenAPI à jour de votre serveur Jellyfin local :
+- **Recommended local folder**: `/docs/api-reference/jellyfin-api.md`
+- **Official changelog**: [Jellyfin Releases GitHub](https://github.com/jellyfin/jellyfin/releases)
+- **OpenAPI update**: To extract the up-to-date OpenAPI JSON schema from your local Jellyfin server:
   ```bash
   curl -s http://localhost:8096/api-docs/openapi.json > /docs/api-reference/jellyfin-openapi.json
   ```

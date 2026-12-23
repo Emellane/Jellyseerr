@@ -1,37 +1,37 @@
 # Documentation Reference - Sonarr REST API (v3)
 
-## 1. Introduction & Authentification
+## 1. Introduction & Authentication
 
 - **API Version**: `v3`
-- **Base URL**: `http://<YOUR_SONARR_SERVER>:<PORT>/api/v3` (par défaut `http://localhost:8989/api/v3`)
-- **Documentation officielle Swagger / OpenAPI**: `http://<YOUR_SONARR_SERVER>:8989/swagger` / [Sonarr API Docs](https://sonarr.tv/docs/api/#v3)
+- **Base URL**: `http://<YOUR_SONARR_SERVER>:<PORT>/api/v3` (default `http://localhost:8989/api/v3`)
+- **Official Swagger / OpenAPI documentation**: `http://<YOUR_SONARR_SERVER>:8989/swagger` / [Sonarr API Docs](https://sonarr.tv/docs/api/#v3)
 
-### Méthodes d'authentification
+### Authentication Methods
 
-Chaque requête envoyée à l'API Sonarr requiert une clé d'API (disponible dans **Settings > General > Security > API Key**).
+Every request sent to the Sonarr API requires an API key (available in **Settings > General > Security > API Key**).
 
-#### A. Header HTTP (Recommandé)
+#### A. HTTP Header (Recommended)
 ```http
 X-Api-Key: YOUR_SONARR_API_KEY
 ```
 
-#### B. Paramètre Query String
+#### B. Query String Parameter
 ```http
 GET /api/v3/series?apiKey=YOUR_SONARR_API_KEY
 ```
 
 ---
 
-## 2. Endpoints Principaux par Catégorie
+## 2. Main Endpoints by Category
 
-### A. Gestion des Séries (`/series`)
+### A. Series Management (`/series`)
 
-#### 1. Lister toutes les séries de Sonarr
-- **Méthode**: `GET`
-- **Chemin**: `/api/v3/series`
-- **Authentification**: Requis (`X-Api-Key`)
+#### 1. List all series in Sonarr
+- **Method**: `GET`
+- **Path**: `/api/v3/series`
+- **Authentication**: Required (`X-Api-Key`)
 
-**Exemple de Réponse (200 OK)**:
+**Response Example (200 OK)**:
 ```json
 [
   {
@@ -40,7 +40,7 @@ GET /api/v3/series?apiKey=YOUR_SONARR_API_KEY
     "sortTitle": "breaking bad",
     "status": "ended",
     "ended": true,
-    "overview": "Un professeur de chimie atteint d'un cancer du poumon se lance dans la fabrication de méthamphétamine...",
+    "overview": "A high school chemistry teacher diagnosed with lung cancer starts producing methamphetamine...",
     "network": "AMC",
     "airTime": "21:00",
     "images": [
@@ -80,11 +80,11 @@ GET /api/v3/series?apiKey=YOUR_SONARR_API_KEY
 ]
 ```
 
-#### 2. Obtenir une série par son ID
-- **Méthode**: `GET`
-- **Chemin**: `/api/v3/series/{id}`
+#### 2. Get a series by ID
+- **Method**: `GET`
+- **Path**: `/api/v3/series/{id}`
 
-**Exemple de Réponse (200 OK)**:
+**Response Example (200 OK)**:
 ```json
 {
   "id": 1,
@@ -95,11 +95,11 @@ GET /api/v3/series?apiKey=YOUR_SONARR_API_KEY
 }
 ```
 
-#### 3. Ajouter une nouvelle série
-- **Méthode**: `POST`
-- **Chemin**: `/api/v3/series`
+#### 3. Add a new series
+- **Method**: `POST`
+- **Path**: `/api/v3/series`
 
-**Corps de la Requête (JSON)**:
+**Request Body (JSON)**:
 ```json
 {
   "title": "Stranger Things",
@@ -118,7 +118,7 @@ GET /api/v3/series?apiKey=YOUR_SONARR_API_KEY
 }
 ```
 
-**Exemple de Réponse (201 Created)**:
+**Response Example (201 Created)**:
 ```json
 {
   "id": 15,
@@ -130,19 +130,19 @@ GET /api/v3/series?apiKey=YOUR_SONARR_API_KEY
 }
 ```
 
-#### 4. Recherche de séries via TVDB/TMDB (`/series/lookup`)
-- **Méthode**: `GET`
-- **Chemin**: `/api/v3/series/lookup`
-- **Paramètres Query**: `term=Stranger Things` ou `term=tvdb:305288`
+#### 4. Search for series via TVDB/TMDB (`/series/lookup`)
+- **Method**: `GET`
+- **Path**: `/api/v3/series/lookup`
+- **Query Parameters**: `term=Stranger Things` or `term=tvdb:305288`
 
-**Exemple de Réponse (200 OK)**:
+**Response Example (200 OK)**:
 ```json
 [
   {
     "title": "Stranger Things",
     "year": 2016,
     "tvdbId": 305288,
-    "overview": "Quand un jeune garçon disparaît, une petite ville découvre un mystère lié à des expériences secrètes...",
+    "overview": "When a young boy disappears, a small town uncovers a mystery involving secret experiments...",
     "remotePoster": "https://artworks.thetvdb.com/banners/posters/305288-1.jpg"
   }
 ]
@@ -150,14 +150,14 @@ GET /api/v3/series?apiKey=YOUR_SONARR_API_KEY
 
 ---
 
-### B. Gestion des Épisodes (`/episode`)
+### B. Episode Management (`/episode`)
 
-#### 1. Obtenir les épisodes d'une série
-- **Méthode**: `GET`
-- **Chemin**: `/api/v3/episode`
-- **Paramètres Query**: `seriesId=1` ou `seriesId=1&seasonNumber=1`
+#### 1. Get episodes of a series
+- **Method**: `GET`
+- **Path**: `/api/v3/episode`
+- **Query Parameters**: `seriesId=1` or `seriesId=1&seasonNumber=1`
 
-**Exemple de Réponse (200 OK)**:
+**Response Example (200 OK)**:
 ```json
 [
   {
@@ -170,7 +170,7 @@ GET /api/v3/series?apiKey=YOUR_SONARR_API_KEY
     "title": "Pilot",
     "airDate": "2008-01-20",
     "airDateUtc": "2008-01-21T02:00:00Z",
-    "overview": "Walter White, un professeur de chimie, apprend qu'il est atteint d'un cancer en phase terminale...",
+    "overview": "Walter White, a chemistry teacher, learns he has terminal lung cancer...",
     "hasFile": true,
     "monitored": true,
     "unverifiedSceneNumbering": false
@@ -180,13 +180,13 @@ GET /api/v3/series?apiKey=YOUR_SONARR_API_KEY
 
 ---
 
-### C. Profils de Qualité & Dossiers Racines
+### C. Quality Profiles & Root Folders
 
-#### 1. Obtenir les profils de qualité (`QualityProfile`)
-- **Méthode**: `GET`
-- **Chemin**: `/api/v3/qualityprofile`
+#### 1. Get quality profiles (`QualityProfile`)
+- **Method**: `GET`
+- **Path**: `/api/v3/qualityprofile`
 
-**Exemple de Réponse (200 OK)**:
+**Response Example (200 OK)**:
 ```json
 [
   {
@@ -198,11 +198,11 @@ GET /api/v3/series?apiKey=YOUR_SONARR_API_KEY
 ]
 ```
 
-#### 2. Obtenir les dossiers racines (`RootFolder`)
-- **Méthode**: `GET`
-- **Chemin**: `/api/v3/rootfolder`
+#### 2. Get root folders (`RootFolder`)
+- **Method**: `GET`
+- **Path**: `/api/v3/rootfolder`
 
-**Exemple de Réponse (200 OK)**:
+**Response Example (200 OK)**:
 ```json
 [
   {
@@ -217,22 +217,22 @@ GET /api/v3/series?apiKey=YOUR_SONARR_API_KEY
 
 ---
 
-### D. Commandes & Automatisations (`/command`)
+### D. Commands & Automation (`/command`)
 
-#### 1. Lancer une recherche ou un balayage d'épisodes
-- **Méthode**: `POST`
-- **Chemin**: `/api/v3/command`
+#### 1. Run an episode search or scan
+- **Method**: `POST`
+- **Path**: `/api/v3/command`
 
-**Corps de la Requête (JSON)**:
+**Request Body (JSON)**:
 ```json
 {
   "name": "SeriesSearch",
   "seriesId": 15
 }
 ```
-*Autre exemple de commande*: `{"name": "SeasonSearch", "seriesId": 15, "seasonNumber": 1}` ou `{"name": "RescanSeries", "seriesId": 15}`
+*Another command example*: `{"name": "SeasonSearch", "seriesId": 15, "seasonNumber": 1}` or `{"name": "RescanSeries", "seriesId": 15}`
 
-**Exemple de Réponse (201 Created)**:
+**Response Example (201 Created)**:
 ```json
 {
   "id": 256,
@@ -246,13 +246,13 @@ GET /api/v3/series?apiKey=YOUR_SONARR_API_KEY
 
 ---
 
-### E. Statut du Système (`/system/status`)
+### E. System Status (`/system/status`)
 
-#### 1. Obtenir le statut et la version de Sonarr
-- **Méthode**: `GET`
-- **Chemin**: `/api/v3/system/status`
+#### 1. Get Sonarr status and version
+- **Method**: `GET`
+- **Path**: `/api/v3/system/status`
 
-**Exemple de Réponse (200 OK)**:
+**Response Example (200 OK)**:
 ```json
 {
   "version": "4.0.2.1182",
@@ -270,11 +270,11 @@ GET /api/v3/series?apiKey=YOUR_SONARR_API_KEY
 
 ---
 
-## 3. Emplacement dans le Projet & Synchronization
+## 3. Project Location & Synchronization
 
-- **Dossier local recommandé**: `/docs/api-reference/sonarr-api.md`
-- **Changelog officiel**: [Servarr Sonarr Releases](https://github.com/Sonarr/Sonarr/releases)
-- **Mise à jour OpenAPI**: Exporter les spécifications OpenAPI directes depuis votre instance Sonarr :
+- **Recommended local folder**: `/docs/api-reference/sonarr-api.md`
+- **Official changelog**: [Servarr Sonarr Releases](https://github.com/Sonarr/Sonarr/releases)
+- **OpenAPI update**: Export the direct OpenAPI specifications from your Sonarr instance:
   ```bash
   curl -s http://localhost:8989/api/v3/openapi.json > /docs/api-reference/sonarr-openapi.json
   ```

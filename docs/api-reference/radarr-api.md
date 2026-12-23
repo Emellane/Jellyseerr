@@ -1,37 +1,37 @@
 # Documentation Reference - Radarr REST API (v3)
 
-## 1. Introduction & Authentification
+## 1. Introduction & Authentication
 
 - **API Version**: `v3`
-- **Base URL**: `http://<YOUR_RADARR_SERVER>:<PORT>/api/v3` (par défaut `http://localhost:7878/api/v3`)
-- **Documentation officielle Swagger / OpenAPI**: `http://<YOUR_RADARR_SERVER>:7878/swagger` / [Radarr API Docs](https://radarr.video/docs/api/)
+- **Base URL**: `http://<YOUR_RADARR_SERVER>:<PORT>/api/v3` (default `http://localhost:7878/api/v3`)
+- **Official Swagger / OpenAPI documentation**: `http://<YOUR_RADARR_SERVER>:7878/swagger` / [Radarr API Docs](https://radarr.video/docs/api/)
 
-### Méthodes d'authentification
+### Authentication Methods
 
-Chaque requête adressée à l'API de Radarr nécessite une clé d'API valide (disponible dans **Paramètres > Général > Sécurité > Clé d'API**).
+Every request to the Radarr API requires a valid API key (available in **Settings > General > Security > API Key**).
 
-#### A. Header HTTP (Recommandé)
+#### A. HTTP Header (Recommended)
 ```http
 X-Api-Key: YOUR_RADARR_API_KEY
 ```
 
-#### B. Paramètre Query String
+#### B. Query String Parameter
 ```http
 GET /api/v3/movie?apiKey=YOUR_RADARR_API_KEY
 ```
 
 ---
 
-## 2. Endpoints Principaux par Catégorie
+## 2. Main Endpoints by Category
 
-### A. Gestion des Films (`/movie`)
+### A. Movie Management (`/movie`)
 
-#### 1. Lister tous les films enregistrés dans Radarr
-- **Méthode**: `GET`
-- **Chemin**: `/api/v3/movie`
-- **Authentification**: Requis (`X-Api-Key`)
+#### 1. List all movies in Radarr
+- **Method**: `GET`
+- **Path**: `/api/v3/movie`
+- **Authentication**: Required (`X-Api-Key`)
 
-**Exemple de Réponse (200 OK)**:
+**Response Example (200 OK)**:
 ```json
 [
   {
@@ -41,7 +41,7 @@ GET /api/v3/movie?apiKey=YOUR_RADARR_API_KEY
     "sortTitle": "inception",
     "sizeOnDisk": 12458900000,
     "status": "released",
-    "overview": "Cobb, un voleur expérimenté, est le meilleur dans l'art dangereux de l'extraction...",
+    "overview": "Cobb, a skilled thief, is the best in the dangerous art of extraction...",
     "inCinemas": "2010-07-16T00:00:00Z",
     "physicalRelease": "2010-12-07T00:00:00Z",
     "digitalRelease": "2010-12-07T00:00:00Z",
@@ -71,11 +71,11 @@ GET /api/v3/movie?apiKey=YOUR_RADARR_API_KEY
 ]
 ```
 
-#### 2. Obtenir un film par son ID
-- **Méthode**: `GET`
-- **Chemin**: `/api/v3/movie/{id}`
+#### 2. Get a movie by ID
+- **Method**: `GET`
+- **Path**: `/api/v3/movie/{id}`
 
-**Exemple de Réponse (200 OK)**:
+**Response Example (200 OK)**:
 ```json
 {
   "id": 1,
@@ -87,11 +87,11 @@ GET /api/v3/movie?apiKey=YOUR_RADARR_API_KEY
 }
 ```
 
-#### 3. Ajouter un nouveau film à Radarr
-- **Méthode**: `POST`
-- **Chemin**: `/api/v3/movie`
+#### 3. Add a new movie to Radarr
+- **Method**: `POST`
+- **Path**: `/api/v3/movie`
 
-**Corps de la Requête (JSON)**:
+**Request Body (JSON)**:
 ```json
 {
   "title": "Dune: Part Two",
@@ -114,7 +114,7 @@ GET /api/v3/movie?apiKey=YOUR_RADARR_API_KEY
 }
 ```
 
-**Exemple de Réponse (201 Created)**:
+**Response Example (201 Created)**:
 ```json
 {
   "id": 42,
@@ -126,19 +126,19 @@ GET /api/v3/movie?apiKey=YOUR_RADARR_API_KEY
 }
 ```
 
-#### 4. Recherche de films sur TMDB via Radarr
-- **Méthode**: `GET`
-- **Chemin**: `/api/v3/movie/lookup`
-- **Paramètres Query**: `term=Dune` ou `term=tmdb:693134`
+#### 4. Search for movies on TMDB through Radarr
+- **Method**: `GET`
+- **Path**: `/api/v3/movie/lookup`
+- **Query Parameters**: `term=Dune` or `term=tmdb:693134`
 
-**Exemple de Réponse (200 OK)**:
+**Response Example (200 OK)**:
 ```json
 [
   {
     "title": "Dune: Part Two",
     "year": 2024,
     "tmdbId": 693134,
-    "overview": "Paul Atreides s'unit à Chani et aux Fremen...",
+    "overview": "Paul Atreides unites with Chani and the Fremen...",
     "remotePoster": "https://image.tmdb.org/t/p/original/8b8R8W88Qje9dn9OE8PY05Nxl1X.jpg"
   }
 ]
@@ -146,13 +146,13 @@ GET /api/v3/movie?apiKey=YOUR_RADARR_API_KEY
 
 ---
 
-### B. Obtenir les Profils de Qualité & Dossiers Racines
+### B. Get Quality Profiles & Root Folders
 
-#### 1. Obtenir les profils de qualité (`QualityProfile`)
-- **Méthode**: `GET`
-- **Chemin**: `/api/v3/qualityprofile`
+#### 1. Get quality profiles (`QualityProfile`)
+- **Method**: `GET`
+- **Path**: `/api/v3/qualityprofile`
 
-**Exemple de Réponse (200 OK)**:
+**Response Example (200 OK)**:
 ```json
 [
   {
@@ -170,11 +170,11 @@ GET /api/v3/movie?apiKey=YOUR_RADARR_API_KEY
 ]
 ```
 
-#### 2. Obtenir les dossiers racines (`RootFolder`)
-- **Méthode**: `GET`
-- **Chemin**: `/api/v3/rootfolder`
+#### 2. Get root folders (`RootFolder`)
+- **Method**: `GET`
+- **Path**: `/api/v3/rootfolder`
 
-**Exemple de Réponse (200 OK)**:
+**Response Example (200 OK)**:
 ```json
 [
   {
@@ -189,22 +189,22 @@ GET /api/v3/movie?apiKey=YOUR_RADARR_API_KEY
 
 ---
 
-### C. Commandes & Automatisations (`/command`)
+### C. Commands & Automation (`/command`)
 
-#### 1. Déclencher une commande (Recherche, Scan, Refresh, etc.)
-- **Méthode**: `POST`
-- **Chemin**: `/api/v3/command`
+#### 1. Trigger a command (Search, Scan, Refresh, etc.)
+- **Method**: `POST`
+- **Path**: `/api/v3/command`
 
-**Corps de la Requête (JSON)**:
+**Request Body (JSON)**:
 ```json
 {
   "name": "MoviesSearch",
   "movieIds": [42]
 }
 ```
-*Autre exemple de commande*: `{"name": "RescanMovie", "movieId": 42}` ou `{"name": "DownloadedMoviesScan"}`
+*Another command example*: `{"name": "RescanMovie", "movieId": 42}` or `{"name": "DownloadedMoviesScan"}`
 
-**Exemple de Réponse (201 Created)**:
+**Response Example (201 Created)**:
 ```json
 {
   "id": 128,
@@ -218,13 +218,13 @@ GET /api/v3/movie?apiKey=YOUR_RADARR_API_KEY
 
 ---
 
-### D. Statut du Système (`/system/status`)
+### D. System Status (`/system/status`)
 
-#### 1. Obtenir la version et le statut du serveur Radarr
-- **Méthode**: `GET`
-- **Chemin**: `/api/v3/system/status`
+#### 1. Get the Radarr server version and status
+- **Method**: `GET`
+- **Path**: `/api/v3/system/status`
 
-**Exemple de Réponse (200 OK)**:
+**Response Example (200 OK)**:
 ```json
 {
   "version": "5.3.6.8612",
@@ -243,11 +243,11 @@ GET /api/v3/movie?apiKey=YOUR_RADARR_API_KEY
 
 ---
 
-## 3. Emplacement dans le Projet & Synchronization
+## 3. Project Location & Synchronization
 
-- **Dossier local recommandé**: `/docs/api-reference/radarr-api.md`
-- **Changelog officiel**: [Servarr Radarr Releases](https://github.com/Radarr/Radarr/releases)
-- **Mise à jour OpenAPI**: Téléchargez la spec Swagger depuis votre instance Radarr :
+- **Recommended local folder**: `/docs/api-reference/radarr-api.md`
+- **Official changelog**: [Servarr Radarr Releases](https://github.com/Radarr/Radarr/releases)
+- **OpenAPI update**: Download the Swagger spec from your Radarr instance:
   ```bash
   curl -s http://localhost:7878/api/v3/openapi.json > /docs/api-reference/radarr-openapi.json
   ```
