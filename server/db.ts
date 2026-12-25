@@ -123,7 +123,8 @@ export function saveSQLiteDB(db = dbInstance, immediate = false) {
   }, 1500);
 }
 
-// Ensure debounced SQLite writes are flushed cleanly on process shutdown
+// Ensure debounced SQLite writes are flushed cleanly on normal process exit.
+// SIGINT/SIGTERM exit orchestration is centralized in server.ts so both SQLite and db.json flush before exit.
 let shutdownHooksRegistered = false;
 function registerShutdownFlush() {
   if (shutdownHooksRegistered) return;
@@ -134,8 +135,6 @@ function registerShutdownFlush() {
     }
   };
   process.once("beforeExit", onExit);
-  process.once("SIGINT", () => { onExit(); process.exit(0); });
-  process.once("SIGTERM", () => { onExit(); process.exit(0); });
 }
 registerShutdownFlush();
 

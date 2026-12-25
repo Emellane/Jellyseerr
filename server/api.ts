@@ -248,9 +248,17 @@ const requestStatusEnum = z.enum([
   "declined",
 ]);
 
+const httpUrlSchema = z
+  .string()
+  .trim()
+  .max(512)
+  .refine((val) => val === "" || /^https?:\/\/.+/i.test(val), {
+    message: "L'URL doit commencer par http:// ou https://.",
+  });
+
 const requestedSeasonSchema = z.object({
   seasonNumber: z.number().int().min(0),
-  status: z.string().optional(),
+  status: requestStatusEnum.optional(),
   episodeCount: z.number().int().min(0).optional(),
 });
 
@@ -322,16 +330,16 @@ export const updateUserSchema = z.object({
 });
 
 export const settingsPatchSchema = z.object({
-  radarrUrl: z.string().max(512).optional(),
+  radarrUrl: httpUrlSchema.optional(),
   radarrApiKey: z.string().max(512).optional(),
   radarrEnabled: z.boolean().optional(),
-  sonarrUrl: z.string().max(512).optional(),
+  sonarrUrl: httpUrlSchema.optional(),
   sonarrApiKey: z.string().max(512).optional(),
   sonarrEnabled: z.boolean().optional(),
-  jellyfinUrl: z.string().max(512).optional(),
+  jellyfinUrl: httpUrlSchema.optional(),
   jellyfinApiKey: z.string().max(512).optional(),
   jellyfinEnabled: z.boolean().optional(),
-  qbittorrentUrl: z.string().max(512).optional(),
+  qbittorrentUrl: httpUrlSchema.optional(),
   qbittorrentUsername: z.string().max(256).optional(),
   qbittorrentPassword: z.string().max(512).optional(),
   qbittorrentEnabled: z.boolean().optional(),

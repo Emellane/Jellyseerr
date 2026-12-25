@@ -1,0 +1,206 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import {
+  SECRET_MASK,
+  maskSettingsSecrets,
+  mergeSettingsSafely,
+  paginateArray,
+  apiVersionMiddleware,
+  sendApiError,
+  settingsPatchSchema,
+  updateRequestSchema,
+  createRequestSchema,
+  createUserSchema,
+} from "./api";
+import type { AppSettings } from "../src/types";
+
+function createMockRes() {
+  const headers = new Map<string, string>();
+  let statusCode = 200;
+  let jsonBody: any = null;
+  const res: any = {
+    setHeader(name: string, value: string) {
+      headers.set(name.toLowerCase(), value);
+    },
+    getHeader(name: string) {
+      return headers.get(name.toLowerCase());
+    },
+    status(code: number) {
+      statusCode = code;
+      return res;
+    },
+    json(body: any) {
+      jsonBody = body;
+      return res;
+    },
+    get _status() {
+      return statusCode;
+    },
+    get _body() {
+      return jsonBody;
+    },
+    get _headers() {
+      return headers;
+    },
+  };
+  return res;
+}
+
+const baseSettings: AppSettings = {
+  radarrUrl: "http://localhost:7878",
+  radarrApiKey: "radarr-secret-123",
+  radarrEnabled: true,
+  sonarrUrl: "http://localhost:8989",
+  sonarrApiKey: "sonarr-secret-456",
+  sonarrEnabled: true,
+  jellyfinUrl: "http://localhost:8096",
+  jellyfinApiKey: "",
+  jellyfinEnabled: true,
+  qbittorrentUrl: "http://localhost:8080",
+  qbittorrentUsername: "",
+  qbittorrentPassword: "qbt_supersecretapikey",
+  qbittorrentEnabled: true,
+  autoApproveMovies: false,
+  autoApproveTV: false,
+  tmdbApiKey: "tmdb-secret-789",
+};
+
+describe("maskSettingsSecrets & mergeSettingsSafely", () => {
+  it("masks non-empty secrets and preserves public qbt_ prefix", () => {
+    const masked = maskSettingsSecrets(baseSettings);
+    assert.equal(masked.radarrApiKey, SECRET_MASK);
+    assert.equal(masked.sonarrApiKey, SECRET_MASK);
+    assert.equal(masked.tmdbApiKey, SECRET_MASK);
+    assert.equal(masked.jellyfinApiKey, "");
+    assert.equal(masked.qbittorrentPassword, `qbt_${SECRET_MASK}`);
+  });
+
+  it("preserves stored secrets when masked placeholder is submitted", () => {
+    const merged = mergeSettingsSafely(baseSettings, {
+      radarrApiKey: SECRET_MASK,
+      qbittorrentPassword: `qbt_${SECRET_MASK}`,
+      sonarrApiKey: "new-sonarr-secret",
+      autoApproveMovies: true,
+    });
+    assert.equal(merged.radarrApiKey, "radarr-secret-123");
+    assert.equal(merged.qbittorrentPassword, "qbt_supersecretapikey");
+    assert.equal(merged.sonarrApiKey, "new-sonarr-secret");
+    assert.equal(merged.autoApproveMovies, true);
+  });
+});
+
+describe("Zod schemas validation", () => {
+  it("rejects non-HTTP(S) service URLs and accepts http/https/empty", () => {
+    assert.equal(settingsPatchSchema.safeParse({ radarrUrl: "http://192.168.1.10:7878" }).success, true);
+    assert.equal(settingsPatchSchema.safeParse({ jellyfinUrl: "https://media.example.com" }).success, true);
+    assert.equal(settingsPatchSchema.safeParse({ sonarrUrl: "" }).success, true);
+    assert.equal(settingsPatchSchema.safeParse({ radarrUrl: "file:///etc/passwd" }).success, false);
+    assert.equal(settingsPatchSchema.safeParse({ qbittorrentUrl: "javascript:alert(1)" }).success, false);
+  });
+
+  it("strips unknown keys in settingsPatchSchema", () => {
+    const parsed = settingsPatchSchema.safeParse({ autoApproveMovies: true, evilField: "hack" });
+    assert.equal(parsed.success, true);
+    if (parsed.success) {
+      assert.equal("evilField" in parsed.data, false);
+    }
+  });
+
+  it("enforces valid season status enum in updateRequestSchema", () => {
+    assert.equal(
+      updateRequestSchema.safeParse({
+        status: "approved",
+        seasons: [{ seasonNumber: 1, status: "approved", episodeCount: 10 }],
+      }).success,
+      true
+    );
+    assert.equal(
+      updateRequestSchema.safeParse({
+        seasons: [{ seasonNumber: 1, status: "not_a_real_status" }],
+      }).success,
+      false
+    );
+  });
+
+  it("requires mediaId or tmdbId in createRequestSchema", () => {
+    assert.equal(createRequestSchema.safeParse({ type: "movie" }).success, false);
+    assert.equal(createRequestSchema.safeParse({ type: "movie", tmdbId: 603, title: "Matrix" }).success, true);
+  });
+
+  it("validates email and role in createUserSchema", () => {
+    assert.equal(
+      createUserSchema.safeParse({ username: "Alice", email: "alice@example.com", role: "user" }).success,
+      true
+    );
+    assert.equal(
+      createUserSchema.safeParse({ username: "Bob", email: "not-an-email", role: "user" }).success,
+      false
+    );
+    assert.equal(
+      createUserSchema.safeParse({ username: "Eve", email: "eve@example.com", role: "superadmin" }).success,
+      false
+    );
+  });
+});
+
+describe("paginateArray", () => {
+  const sample = Array.from({ length: 25 }, (_, i) => i + 1);
+
+  it("paginates slices and computes metadata accurately", () => {
+    const p1 = paginateArray(sample, { page: "1", pageSize: "10" });
+    assert.equal(p1.items.length, 10);
+    assert.equal(p1.total, 25);
+    assert.equal(p1.totalPages, 3);
+    assert.equal(p1.hasMore, true);
+
+    const p3 = paginateArray(sample, { page: "3", pageSize: "10" });
+    assert.deepEqual(p3.items, [21, 22, 23, 24, 25]);
+    assert.equal(p3.hasMore, false);
+  });
+
+  it("clamps invalid page and oversized pageSize", () => {
+    const res = paginateArray(sample, { page: "-5", pageSize: "999" }, 10, 20);
+    assert.equal(res.page, 1);
+    assert.equal(res.pageSize, 20);
+    assert.equal(res.items.length, 20);
+  });
+});
+
+describe("apiVersionMiddleware & sendApiError", () => {
+  it("rewrites /api/v1/* to /api/* without deprecation warning", () => {
+    const req: any = { url: "/api/v1/requests?status=pending" };
+    const res = createMockRes();
+    let called = false;
+    apiVersionMiddleware(req, res, () => {
+      called = true;
+    });
+    assert.equal(called, true);
+    assert.equal(req.url, "/api/requests?status=pending");
+    assert.equal(res.getHeader("X-API-Version"), "1");
+    assert.equal(res.getHeader("X-API-Deprecation-Warning"), undefined);
+  });
+
+  it("adds deprecation warning header on unversioned /api/* alias", () => {
+    const req: any = { url: "/api/health" };
+    const res = createMockRes();
+    apiVersionMiddleware(req, res, () => {});
+    assert.equal(req.url, "/api/health");
+    assert.equal(res.getHeader("X-API-Version"), "1");
+    assert.ok(res.getHeader("X-API-Deprecation-Warning"));
+  });
+
+  it("returns uniform error payload including requestId", () => {
+    const res = createMockRes();
+    res.setHeader("X-Request-Id", "req-test-123");
+    sendApiError(res, 409, "REQUEST_CONFLICT", "Doublon détecté.", [{ field: "mediaId", message: "Existe déjà" }]);
+    assert.equal(res._status, 409);
+    assert.deepEqual(res._body, {
+      error: {
+        code: "REQUEST_CONFLICT",
+        message: "Doublon détecté.",
+        details: [{ field: "mediaId", message: "Existe déjà" }],
+        requestId: "req-test-123",
+      },
+    });
+  });
+});

@@ -1127,6 +1127,8 @@ export default function App() {
         fetchLogs();
         fetchDiscover();
       } else {
+        const errData = await res.json().catch(() => null);
+        triggerNotification('error', getApiErrorMessage(errData, "Impossible d'approuver cette demande."));
         fetchRequests();
       }
     } catch (err) {
@@ -1210,6 +1212,8 @@ export default function App() {
         fetchLogs();
         fetchDiscover();
       } else {
+        const errData = await res.json().catch(() => null);
+        triggerNotification('error', getApiErrorMessage(errData, "Impossible de supprimer cette demande."));
         fetchRequests();
       }
     } catch (err) {

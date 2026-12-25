@@ -38,7 +38,8 @@ import {
   dbUpsertUserWatchlistItem,
   dbBulkImportUserWatchlist,
   dbDeleteUserWatchlistItem,
-  dbClearUserWatchlist
+  dbClearUserWatchlist,
+  flushSQLiteDB
 } from "./server/db.js";
 import {
   setJobSettingsGetter,
@@ -405,9 +406,40 @@ function getSearchMediaCacheList(): MediaItem[] {
   return Array.from(searchMediaCache.values());
 }
 
-// Short-lived discover response cache (60s TTL, keyed by lang:page)
+// Short-lived bounded discover response cache (60s TTL, max 100 entries, keyed by lang:page)
 const DISCOVER_CACHE_TTL_MS = 60_000;
+const MAX_DISCOVER_CACHE_ENTRIES = 100;
+const MAX_DISCOVER_PAGE = 500;
 const discoverResponseCache = new Map<string, { ts: number; payload: any }>();
+
+function getDiscoverCacheEntry(key: string): any | null {
+  const cached = discoverResponseCache.get(key);
+  if (!cached) return null;
+  if (Date.now() - cached.ts >= DISCOVER_CACHE_TTL_MS) {
+    discoverResponseCache.delete(key);
+    return null;
+  }
+  return cached.payload;
+}
+
+function setDiscoverCacheEntry(key: string, payload: any) {
+  const now = Date.now();
+  // Prune expired entries first
+  for (const [k, v] of discoverResponseCache) {
+    if (now - v.ts >= DISCOVER_CACHE_TTL_MS) {
+      discoverResponseCache.delete(k);
+    }
+  }
+  if (discoverResponseCache.has(key)) {
+    discoverResponseCache.delete(key);
+  }
+  while (discoverResponseCache.size >= MAX_DISCOVER_CACHE_ENTRIES) {
+    const oldestKey = discoverResponseCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    discoverResponseCache.delete(oldestKey);
+  }
+  discoverResponseCache.set(key, { ts: now, payload });
+}
 
 function invalidateDiscoverCache() {
   discoverResponseCache.clear();
@@ -474,15 +506,19 @@ function saveDB(data: any) {
   }, 250);
 }
 
-// Ensure debounced db.json writes are flushed cleanly on shutdown
-process.once("SIGINT", () => {
+// Centralized graceful shutdown: flush BOTH SQLite and db.json before exiting
+function handleGracefulShutdown(signal: string) {
+  try {
+    flushSQLiteDB();
+  } catch (err) {
+    console.error(`Error flushing SQLite on ${signal}:`, err);
+  }
   flushDBSync();
   process.exit(0);
-});
-process.once("SIGTERM", () => {
-  flushDBSync();
-  process.exit(0);
-});
+}
+
+process.once("SIGINT", () => handleGracefulShutdown("SIGINT"));
+process.once("SIGTERM", () => handleGracefulShutdown("SIGTERM"));
 process.once("beforeExit", () => {
   flushDBSync();
 });
@@ -1434,15 +1470,15 @@ async function crossReferenceWithJellyfinAndRequests(items: MediaItem[], setting
   });
 }
 
-// Get Discover / Trending Media list (60s response cache, local SQLite DB primary, TMDB fallback)
+// Get Discover / Trending Media list (60s bounded response cache, local SQLite DB primary, TMDB fallback)
 app.get("/api/media/discover", async (req, res) => {
-  const page = Math.max(1, parseInt(req.query.page as string) || 1);
+  const page = Math.min(MAX_DISCOVER_PAGE, Math.max(1, parseInt(req.query.page as string) || 1));
   const limit = 30;
   const offset = (page - 1) * limit;
   const cacheKey = `${getRequestLang()}:${page}`;
-  const cached = discoverResponseCache.get(cacheKey);
-  if (cached && Date.now() - cached.ts < DISCOVER_CACHE_TTL_MS) {
-    return res.json(cached.payload);
+  const cachedPayload = getDiscoverCacheEntry(cacheKey);
+  if (cachedPayload) {
+    return res.json(cachedPayload);
   }
 
   try {
@@ -1471,7 +1507,7 @@ app.get("/api/media/discover", async (req, res) => {
 
     const results = normalizeMediaImages(deduplicateMediaItems(combined));
     const payload = { results, items: results, page, pageSize: limit, totalPages: combined.length > 0 ? 50 : 0, hasMore: combined.length > 0 && page < 50 };
-    discoverResponseCache.set(cacheKey, { ts: Date.now(), payload });
+    setDiscoverCacheEntry(cacheKey, payload);
     return res.json(payload);
   } catch (err) {
     console.error("Error in /api/media/discover:", err);
@@ -5536,6 +5572,7 @@ app.post("/api/media/manage/delete-agent", requireAdmin, async (req, res) => {
   });
 
   saveDB(db);
+  invalidateDiscoverCache();
   return res.json({ 
     success: true, 
     agentDeleted,
@@ -5564,6 +5601,7 @@ app.post("/api/media/manage/reset-request", requireAdmin, (req, res) => {
   });
 
   saveDB(db);
+  invalidateDiscoverCache();
   return res.json({ 
     success: true, 
     message: "Toutes les données associées à ce contenu ont été réinitialisées avec succès." 
@@ -6323,6 +6361,7 @@ app.post("/api/requests/:id/sync", requireAdmin, async (req, res) => {
         message: `Synchronisation manuelle de "${request.title}" vers ${request.type === "movie" ? "Radarr" : "Sonarr"} réussie : ${result.message}`
       });
       saveDB(liveDb);
+      invalidateDiscoverCache();
       return res.json({ success: true, message: result.message, request: liveReq });
     } else {
       liveDb.logs.unshift({
@@ -7002,7 +7041,10 @@ async function startServer() {
     syncRequestsAvailability: async () => {
       const db = getDB();
       const modified = await syncRequestsWithAgents(db);
-      if (modified) saveDB(db);
+      if (modified) {
+        saveDB(db);
+        invalidateDiscoverCache();
+      }
       return db.requests.filter((r: MediaRequest) => r.status === "available").length;
     },
     cleanImageCache: () => {
