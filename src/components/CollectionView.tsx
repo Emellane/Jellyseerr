@@ -185,6 +185,8 @@ export const CollectionView: React.FC<CollectionViewProps> = ({
             <img
               src={collection.backdropUrl}
               alt={collection.name}
+              decoding="async"
+              fetchPriority="high"
               referrerPolicy="no-referrer"
               className="w-full h-full object-cover object-[center_20%] opacity-75 contrast-[1.05]"
             />
@@ -199,6 +201,7 @@ export const CollectionView: React.FC<CollectionViewProps> = ({
             <img
               src={collection.posterUrl}
               alt={collection.name}
+              decoding="async"
               referrerPolicy="no-referrer"
               className="w-36 sm:w-44 md:w-48 aspect-[2/3] shrink-0 rounded-2xl border border-white/15 shadow-[0_20px_50px_rgba(0,0,0,0.85)] object-cover bg-zinc-900"
             />
@@ -368,6 +371,7 @@ export const CollectionView: React.FC<CollectionViewProps> = ({
                     src={part.posterUrl}
                     alt={part.title}
                     loading="lazy"
+                    decoding="async"
                     referrerPolicy="no-referrer"
                     className="w-full h-full object-cover"
                   />

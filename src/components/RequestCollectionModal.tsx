@@ -271,6 +271,8 @@ export const RequestCollectionModal: React.FC<RequestCollectionModalProps> = ({
                       <img
                         src={part.posterUrl}
                         alt={part.title}
+                        loading="lazy"
+                        decoding="async"
                         referrerPolicy="no-referrer"
                         className="w-9 h-13 object-cover rounded-md border border-zinc-800 shrink-0"
                       />

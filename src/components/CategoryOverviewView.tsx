@@ -285,6 +285,8 @@ export const CategoryOverviewView: React.FC<CategoryOverviewViewProps> = ({
               <img
                 src={g.backdrop}
                 alt={g.name}
+                loading="lazy"
+                decoding="async"
                 className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
               />
               <div className={`absolute inset-0 ${g.overlay} opacity-85 group-hover:opacity-95 transition-opacity`} />
@@ -311,6 +313,8 @@ export const CategoryOverviewView: React.FC<CategoryOverviewViewProps> = ({
               <img
                 src={g.backdrop}
                 alt={g.name}
+                loading="lazy"
+                decoding="async"
                 className="absolute inset-0 w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
               />
               <div className={`absolute inset-0 ${g.overlay} opacity-85 group-hover:opacity-95 transition-opacity`} />

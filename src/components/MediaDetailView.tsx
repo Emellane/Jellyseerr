@@ -906,6 +906,7 @@ export default function MediaDetailView({
             srcSet={getTmdbBackdropSrcSet(media.backdropUrl || media.posterUrl)}
             sizes={BACKDROP_SIZES}
             alt={media.title}
+            decoding="async"
             fetchPriority="high"
             className="absolute inset-0 w-full h-full object-cover object-[center_18%] opacity-80 contrast-[1.06] saturate-[1.06]"
           />
@@ -920,6 +921,7 @@ export default function MediaDetailView({
               <img
                 src={media.posterUrl}
                 alt={media.title}
+                decoding="async"
                 className="w-full h-full object-cover"
               />
               <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md text-[10px] uppercase font-mono tracking-wider font-bold bg-black/80 text-zinc-100 border border-white/15 backdrop-blur-md">

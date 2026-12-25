@@ -200,6 +200,8 @@ export const CastSlider: React.FC<CastSliderProps> = ({ mediaId, mediaType, onSe
                   <img
                     src={member.profileUrl}
                     alt={member.name}
+                    loading="lazy"
+                    decoding="async"
                     referrerPolicy="no-referrer"
                     className="w-9 h-9 rounded-full object-cover border border-zinc-700 flex-shrink-0"
                   />

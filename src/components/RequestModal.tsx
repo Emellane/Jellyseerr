@@ -195,6 +195,8 @@ export default function RequestModal({
                 <img
                   src={media.posterUrl}
                   alt={media.title}
+                  loading="lazy"
+                  decoding="async"
                   className="w-10 h-14 rounded-lg object-cover border border-zinc-800 bg-zinc-900 shrink-0"
                 />
               )}

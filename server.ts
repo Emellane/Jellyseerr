@@ -318,6 +318,12 @@ function getDB() {
           parsed.users = [defaultAdminUser];
           modified = true;
         }
+        // Migrate legacy bloated customMedia into bounded RAM cache and drop it from db.json
+        if (Array.isArray(parsed.customMedia) && parsed.customMedia.length > 0) {
+          rememberSearchMedia(parsed.customMedia.slice(-MAX_SEARCH_MEDIA_CACHE));
+          delete parsed.customMedia;
+          modified = true;
+        }
         
         // Override settings if environment variables are set in .env
         if (parsed.settings) {
@@ -378,17 +384,108 @@ function getDB() {
   return cachedJsonDB;
 }
 
-// Helper to save DB safely with atomic temp-file rename (prevents partial writes/corruption)
-function saveDB(data: any) {
-  cachedJsonDB = data;
-  try {
-    const tmpFile = `${DB_FILE}.tmp`;
-    fs.writeFileSync(tmpFile, JSON.stringify(data, null, 2), "utf-8");
-    fs.renameSync(tmpFile, DB_FILE);
-  } catch (err) {
-    console.error("Error writing to database file", err);
+// Bounded in-memory search media fallback cache (replaces bloated db.customMedia on disk)
+const MAX_SEARCH_MEDIA_CACHE = 300;
+const searchMediaCache = new Map<string, MediaItem>();
+
+function rememberSearchMedia(items: MediaItem[]) {
+  for (const item of items) {
+    if (!item || !item.id) continue;
+    if (searchMediaCache.has(item.id)) searchMediaCache.delete(item.id);
+    searchMediaCache.set(item.id, item);
+  }
+  while (searchMediaCache.size > MAX_SEARCH_MEDIA_CACHE) {
+    const oldestKey = searchMediaCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    searchMediaCache.delete(oldestKey);
   }
 }
+
+function getSearchMediaCacheList(): MediaItem[] {
+  return Array.from(searchMediaCache.values());
+}
+
+// Short-lived discover response cache (60s TTL, keyed by lang:page)
+const DISCOVER_CACHE_TTL_MS = 60_000;
+const discoverResponseCache = new Map<string, { ts: number; payload: any }>();
+
+function invalidateDiscoverCache() {
+  discoverResponseCache.clear();
+}
+
+// Helper to save DB safely with debounced async atomic temp-file rename (non-blocking event loop)
+let jsonSaveTimer: ReturnType<typeof setTimeout> | null = null;
+let jsonWriteInFlight = false;
+let jsonWriteDirty = false;
+
+function serializeDBForDisk(data: any): string {
+  // Never persist unbounded search cache (customMedia) into db.json
+  const { customMedia: _drop, ...persistable } = data || {};
+  return JSON.stringify(persistable);
+}
+
+function flushDBSync() {
+  if (jsonSaveTimer) {
+    clearTimeout(jsonSaveTimer);
+    jsonSaveTimer = null;
+  }
+  if (!cachedJsonDB) return;
+  try {
+    const tmpFile = `${DB_FILE}.tmp`;
+    fs.writeFileSync(tmpFile, serializeDBForDisk(cachedJsonDB), "utf-8");
+    fs.renameSync(tmpFile, DB_FILE);
+    jsonWriteDirty = false;
+  } catch (err) {
+    console.error("Error flushing database file:", err);
+  }
+}
+
+async function flushDBAsync() {
+  if (!cachedJsonDB) return;
+  if (jsonWriteInFlight) {
+    jsonWriteDirty = true;
+    return;
+  }
+  jsonWriteInFlight = true;
+  jsonWriteDirty = false;
+  const payload = serializeDBForDisk(cachedJsonDB);
+  const tmpFile = `${DB_FILE}.tmp`;
+  try {
+    await fs.promises.writeFile(tmpFile, payload, "utf-8");
+    await fs.promises.rename(tmpFile, DB_FILE);
+  } catch (err) {
+    console.error("Error writing to database file", err);
+  } finally {
+    jsonWriteInFlight = false;
+    if (jsonWriteDirty) {
+      jsonWriteDirty = false;
+      void flushDBAsync();
+    }
+  }
+}
+
+function saveDB(data: any) {
+  cachedJsonDB = data;
+  jsonWriteDirty = true;
+  if (jsonSaveTimer) return;
+  jsonSaveTimer = setTimeout(() => {
+    jsonSaveTimer = null;
+    void flushDBAsync();
+  }, 250);
+}
+
+// Ensure debounced db.json writes are flushed cleanly on shutdown
+process.once("SIGINT", () => {
+  flushDBSync();
+  process.exit(0);
+});
+process.once("SIGTERM", () => {
+  flushDBSync();
+  process.exit(0);
+});
+process.once("beforeExit", () => {
+  flushDBSync();
+});
 
 // Initialize database right away
 getDB();
@@ -463,7 +560,7 @@ async function fetchJellyfinItems(settings: AppSettings, type?: "movie" | "tv"):
           if (tmdbData && tmdbData.poster_path) {
             posterUrl = `https://image.tmdb.org/t/p/w500${tmdbData.poster_path}`;
             if (tmdbData.backdrop_path) {
-              backdropUrl = `https://image.tmdb.org/t/p/original${tmdbData.backdrop_path}`;
+              backdropUrl = `https://image.tmdb.org/t/p/w1280${tmdbData.backdrop_path}`;
             }
             itemId = `${mediaType}_${tmdbIdNum}`;
           }
@@ -481,7 +578,7 @@ async function fetchJellyfinItems(settings: AppSettings, type?: "movie" | "tv"):
             if (matched && matched.poster_path) {
               posterUrl = `https://image.tmdb.org/t/p/w500${matched.poster_path}`;
               if (matched.backdrop_path) {
-                backdropUrl = `https://image.tmdb.org/t/p/original${matched.backdrop_path}`;
+                backdropUrl = `https://image.tmdb.org/t/p/w1280${matched.backdrop_path}`;
               }
               itemId = `${mediaType}_${matched.id}`;
             }
@@ -681,7 +778,7 @@ async function fetchTMDBTrending(settings: AppSettings, page: number = 1): Promi
           ? `https://image.tmdb.org/t/p/w500${item.poster_path}` 
           : "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=600";
         const backdropUrl = item.backdrop_path 
-          ? `https://image.tmdb.org/t/p/original${item.backdrop_path}` 
+          ? `https://image.tmdb.org/t/p/w1280${item.backdrop_path}` 
           : "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=1200";
         const genres = (item.genre_ids || []).map((gid: number) => TMDB_GENRES_MAP[gid]).filter(Boolean);
         
@@ -717,7 +814,7 @@ async function fetchTMDBPopularMovies(settings: AppSettings, page: number = 1): 
           ? `https://image.tmdb.org/t/p/w500${item.poster_path}` 
           : "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=600";
         const backdropUrl = item.backdrop_path 
-          ? `https://image.tmdb.org/t/p/original${item.backdrop_path}` 
+          ? `https://image.tmdb.org/t/p/w1280${item.backdrop_path}` 
           : "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=1200";
         const genres = (item.genre_ids || []).map((gid: number) => TMDB_GENRES_MAP[gid]).filter(Boolean);
         
@@ -760,7 +857,7 @@ async function fetchTMDBPopularSeries(settings: AppSettings, page: number = 1): 
           ? `https://image.tmdb.org/t/p/w500${item.poster_path}` 
           : "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=600";
         const backdropUrl = item.backdrop_path 
-          ? `https://image.tmdb.org/t/p/original${item.backdrop_path}` 
+          ? `https://image.tmdb.org/t/p/w1280${item.backdrop_path}` 
           : "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=1200";
         const genres = (item.genre_ids || []).map((gid: number) => TMDB_GENRES_MAP[gid]).filter(Boolean);
         
@@ -806,7 +903,7 @@ async function fetchTMDBUpcomingMovies(settings: AppSettings, page: number = 1):
         rating: item.vote_average || 0,
         genres: (item.genre_ids || []).map((gid: number) => TMDB_GENRES_MAP[gid]).filter(Boolean),
         posterUrl: item.poster_path ? `https://image.tmdb.org/t/p/w500${item.poster_path}` : "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=600",
-        backdropUrl: item.backdrop_path ? `https://image.tmdb.org/t/p/original${item.backdrop_path}` : "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=1200",
+        backdropUrl: item.backdrop_path ? `https://image.tmdb.org/t/p/w1280${item.backdrop_path}` : "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=1200",
         cast: ["Cinéma TMDB"],
         creator: "À venir",
         status: "none" as const
@@ -823,7 +920,7 @@ async function fetchTMDBUpcomingMovies(settings: AppSettings, page: number = 1):
         rating: item.vote_average || 0,
         genres: (item.genre_ids || []).map((gid: number) => TMDB_GENRES_MAP[gid]).filter(Boolean),
         posterUrl: item.poster_path ? `https://image.tmdb.org/t/p/w500${item.poster_path}` : "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=600",
-        backdropUrl: item.backdrop_path ? `https://image.tmdb.org/t/p/original${item.backdrop_path}` : "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=1200",
+        backdropUrl: item.backdrop_path ? `https://image.tmdb.org/t/p/w1280${item.backdrop_path}` : "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=1200",
         cast: ["Cinéma TMDB"],
         creator: "À venir",
         status: "none" as const
@@ -853,7 +950,7 @@ async function fetchTMDBUpcomingSeries(settings: AppSettings, page: number = 1):
         rating: item.vote_average || 0,
         genres: (item.genre_ids || []).map((gid: number) => TMDB_GENRES_MAP[gid]).filter(Boolean),
         posterUrl: item.poster_path ? `https://image.tmdb.org/t/p/w500${item.poster_path}` : "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=600",
-        backdropUrl: item.backdrop_path ? `https://image.tmdb.org/t/p/original${item.backdrop_path}` : "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=1200",
+        backdropUrl: item.backdrop_path ? `https://image.tmdb.org/t/p/w1280${item.backdrop_path}` : "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=1200",
         cast: ["TMDB Télévision"],
         creator: "Diffuseur",
         status: "none" as const
@@ -870,7 +967,7 @@ async function fetchTMDBUpcomingSeries(settings: AppSettings, page: number = 1):
         rating: item.vote_average || 0,
         genres: (item.genre_ids || []).map((gid: number) => TMDB_GENRES_MAP[gid]).filter(Boolean),
         posterUrl: item.poster_path ? `https://image.tmdb.org/t/p/w500${item.poster_path}` : "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=600",
-        backdropUrl: item.backdrop_path ? `https://image.tmdb.org/t/p/original${item.backdrop_path}` : "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=1200",
+        backdropUrl: item.backdrop_path ? `https://image.tmdb.org/t/p/w1280${item.backdrop_path}` : "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=1200",
         cast: ["TMDB Télévision"],
         creator: "Diffuseur",
         status: "none" as const
@@ -897,7 +994,7 @@ async function fetchTMDBDiscoverGenre(settings: AppSettings, type: "movie" | "tv
           rating: item.vote_average || 0,
           genres: (item.genre_ids || []).map((gid: number) => TMDB_GENRES_MAP[gid]).filter(Boolean),
           posterUrl: item.poster_path ? `https://image.tmdb.org/t/p/w500${item.poster_path}` : "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=600",
-          backdropUrl: item.backdrop_path ? `https://image.tmdb.org/t/p/original${item.backdrop_path}` : "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=1200",
+          backdropUrl: item.backdrop_path ? `https://image.tmdb.org/t/p/w1280${item.backdrop_path}` : "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=1200",
           cast: [],
           creator: "",
           status: "none" as const
@@ -923,7 +1020,7 @@ async function fetchTMDBDiscoverStudio(settings: AppSettings, studioId: number, 
         rating: item.vote_average || 0,
         genres: (item.genre_ids || []).map((gid: number) => TMDB_GENRES_MAP[gid]).filter(Boolean),
         posterUrl: item.poster_path ? `https://image.tmdb.org/t/p/w500${item.poster_path}` : "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=600",
-        backdropUrl: item.backdrop_path ? `https://image.tmdb.org/t/p/original${item.backdrop_path}` : "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=1200",
+        backdropUrl: item.backdrop_path ? `https://image.tmdb.org/t/p/w1280${item.backdrop_path}` : "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=1200",
         cast: [],
         creator: "",
         status: "none" as const
@@ -948,7 +1045,7 @@ async function fetchTMDBDiscoverNetwork(settings: AppSettings, networkId: number
         rating: item.vote_average || 0,
         genres: (item.genre_ids || []).map((gid: number) => TMDB_GENRES_MAP[gid]).filter(Boolean),
         posterUrl: item.poster_path ? `https://image.tmdb.org/t/p/w500${item.poster_path}` : "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=600",
-        backdropUrl: item.backdrop_path ? `https://image.tmdb.org/t/p/original${item.backdrop_path}` : "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=1200",
+        backdropUrl: item.backdrop_path ? `https://image.tmdb.org/t/p/w1280${item.backdrop_path}` : "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=1200",
         cast: [],
         creator: "",
         status: "none" as const
@@ -976,7 +1073,7 @@ async function fetchTMDBDiscoverKeyword(settings: AppSettings, keywordId: number
           rating: item.vote_average || 0,
           genres: (item.genre_ids || []).map((gid: number) => TMDB_GENRES_MAP[gid]).filter(Boolean),
           posterUrl: item.poster_path ? `https://image.tmdb.org/t/p/w500${item.poster_path}` : "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=600",
-          backdropUrl: item.backdrop_path ? `https://image.tmdb.org/t/p/original${item.backdrop_path}` : "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=1200",
+          backdropUrl: item.backdrop_path ? `https://image.tmdb.org/t/p/w1280${item.backdrop_path}` : "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=1200",
           cast: [],
           creator: "",
           status: "none" as const
@@ -1002,7 +1099,7 @@ async function searchTMDB(query: string, settings: AppSettings): Promise<MediaIt
           ? `https://image.tmdb.org/t/p/w500${item.poster_path}` 
           : "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=600";
         const backdropUrl = item.backdrop_path 
-          ? `https://image.tmdb.org/t/p/original${item.backdrop_path}` 
+          ? `https://image.tmdb.org/t/p/w1280${item.backdrop_path}` 
           : "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=1200";
         const genres = (item.genre_ids || []).map((gid: number) => TMDB_GENRES_MAP[gid]).filter(Boolean);
         
@@ -1337,11 +1434,16 @@ async function crossReferenceWithJellyfinAndRequests(items: MediaItem[], setting
   });
 }
 
-// Get Discover / Trending Media list (local SQLite DB primary, TMDB fallback)
+// Get Discover / Trending Media list (60s response cache, local SQLite DB primary, TMDB fallback)
 app.get("/api/media/discover", async (req, res) => {
   const page = Math.max(1, parseInt(req.query.page as string) || 1);
   const limit = 30;
   const offset = (page - 1) * limit;
+  const cacheKey = `${getRequestLang()}:${page}`;
+  const cached = discoverResponseCache.get(cacheKey);
+  if (cached && Date.now() - cached.ts < DISCOVER_CACHE_TTL_MS) {
+    return res.json(cached.payload);
+  }
 
   try {
     const sqliteDB = await getSQLiteDB();
@@ -1368,7 +1470,9 @@ app.get("/api/media/discover", async (req, res) => {
     }
 
     const results = normalizeMediaImages(deduplicateMediaItems(combined));
-    return res.json({ results, items: results, page, pageSize: limit, totalPages: combined.length > 0 ? 50 : 0, hasMore: combined.length > 0 && page < 50 });
+    const payload = { results, items: results, page, pageSize: limit, totalPages: combined.length > 0 ? 50 : 0, hasMore: combined.length > 0 && page < 50 };
+    discoverResponseCache.set(cacheKey, { ts: Date.now(), payload });
+    return res.json(payload);
   } catch (err) {
     console.error("Error in /api/media/discover:", err);
     return sendApiError(res, 502, "UPSTREAM_ERROR", "Impossible de récupérer le catalogue de découverte.");
@@ -2754,7 +2858,7 @@ app.get("/api/media/movies", async (req, res) => {
         rating: item.vote_average || 0,
         genres: (item.genre_ids || []).map((gid: number) => TMDB_GENRES_MAP[gid]).filter(Boolean),
         posterUrl: `https://image.tmdb.org/t/p/w500${item.poster_path}`,
-        backdropUrl: item.backdrop_path ? `https://image.tmdb.org/t/p/original${item.backdrop_path}` : "",
+        backdropUrl: item.backdrop_path ? `https://image.tmdb.org/t/p/w1280${item.backdrop_path}` : "",
         cast: [],
         creator: "",
         status: "none" as const,
@@ -2830,7 +2934,7 @@ app.get("/api/media/series", async (req, res) => {
         rating: item.vote_average || 0,
         genres: (item.genre_ids || []).map((gid: number) => TMDB_GENRES_MAP[gid]).filter(Boolean),
         posterUrl: `https://image.tmdb.org/t/p/w500${item.poster_path}`,
-        backdropUrl: item.backdrop_path ? `https://image.tmdb.org/t/p/original${item.backdrop_path}` : "",
+        backdropUrl: item.backdrop_path ? `https://image.tmdb.org/t/p/w1280${item.backdrop_path}` : "",
         cast: [],
         creator: "",
         status: "none" as const,
@@ -3050,7 +3154,7 @@ app.get("/api/media/search", async (req, res) => {
 
   if (results.length === 0) {
     const queryLower = query.toLowerCase();
-    const matchedCustomMedia = (db.customMedia || []).filter((m: MediaItem) =>
+    const matchedCustomMedia = getSearchMediaCacheList().filter((m: MediaItem) =>
       (m.title || "").toLowerCase().includes(queryLower) ||
       (m.overview || "").toLowerCase().includes(queryLower)
     );
@@ -3059,11 +3163,8 @@ app.get("/api/media/search", async (req, res) => {
 
   const validatedResults = await crossReferenceWithJellyfinAndRequests(results, db.settings, db);
 
-  db.customMedia = [
-    ...(db.customMedia || []).filter((m: MediaItem) => !validatedResults.some(v => v.id === m.id)),
-    ...validatedResults
-  ];
-  saveDB(db);
+  // Store in bounded in-memory cache only (no synchronous db.json write on GET)
+  rememberSearchMedia(validatedResults);
 
   const paginated = paginateArray(validatedResults, req.query, 30, 100);
   return res.json({ results: paginated.items, ...paginated });
@@ -3138,7 +3239,7 @@ app.get("/api/media/details", async (req, res) => {
         const sqliteList = type === "movie" ? dbGetMovies(sqliteDB, 500, 0) : dbGetSeries(sqliteDB, 500, 0);
         const matchedStored =
           (db.requests || []).find((r: any) => r.mediaId === id || r.mediaId === mediaId || r.id === id) ||
-          (db.customMedia || []).find((m: any) => m.id === id || m.id === mediaId) ||
+          getSearchMediaCacheList().find((m: any) => m.id === id || m.id === mediaId) ||
           sqliteList.find((m: any) => m.id === id || m.id === mediaId || m.id === `jellyfin_${cleanId}`);
         if (matchedStored) {
           if (matchedStored.tmdbId && /^\d+$/.test(String(matchedStored.tmdbId))) {
@@ -3266,7 +3367,7 @@ app.get("/api/media/details", async (req, res) => {
             id: colObj.id,
             name: colObj.name,
             posterUrl: colObj.poster_path ? `https://image.tmdb.org/t/p/w500${colObj.poster_path}` : null,
-            backdropUrl: colObj.backdrop_path ? `https://image.tmdb.org/t/p/original${colObj.backdrop_path}` : null
+            backdropUrl: colObj.backdrop_path ? `https://image.tmdb.org/t/p/w1280${colObj.backdrop_path}` : null
           };
         }
       } else {
@@ -3274,7 +3375,7 @@ app.get("/api/media/details", async (req, res) => {
       }
     } catch (err: any) {
       console.warn(`Error or title mismatch fetching TMDB details for ${mediaId}:`, err.message || err);
-      const fallbackItem = (db.customMedia || []).find((item: MediaItem) => item.id === mediaId || item.id === id || (queryTitle && item.title.toLowerCase() === queryTitle.toLowerCase())) ||
+      const fallbackItem = getSearchMediaCacheList().find((item: MediaItem) => item.id === mediaId || item.id === id || (queryTitle && item.title.toLowerCase() === queryTitle.toLowerCase())) ||
         (db.requests || []).find((r: MediaRequest) => r.mediaId === mediaId || r.mediaId === id || (queryTitle && r.title.toLowerCase() === queryTitle.toLowerCase()));
 
       if (fallbackItem) {
@@ -3651,7 +3752,7 @@ app.get("/api/media/credits", async (req, res) => {
     const sqliteList = type === "movie" ? dbGetMovies(sqliteDB, 500, 0) : dbGetSeries(sqliteDB, 500, 0);
     const matchedStored =
       (db.requests || []).find((r: any) => r.mediaId === id || r.mediaId === rawIdStr || r.id === id) ||
-      (db.customMedia || []).find((m: any) => m.id === id || m.id === rawIdStr) ||
+      getSearchMediaCacheList().find((m: any) => m.id === id || m.id === rawIdStr) ||
       sqliteList.find((m: any) => m.id === id || m.id === rawIdStr || m.id === `jellyfin_${cleanId}`);
     if (matchedStored && matchedStored.tmdbId && /^\d+$/.test(String(matchedStored.tmdbId))) {
       cleanId = String(matchedStored.tmdbId);
@@ -3932,7 +4033,7 @@ app.get("/api/person/:personId/combined_credits", async (req, res) => {
               popularity: item.popularity || 0,
               genres: (item.genre_ids || []).map((gid: number) => TMDB_GENRES_MAP[gid]).filter(Boolean),
               posterUrl: `https://image.tmdb.org/t/p/w500${item.poster_path}`,
-              backdropUrl: item.backdrop_path ? `https://image.tmdb.org/t/p/original${item.backdrop_path}` : "",
+              backdropUrl: item.backdrop_path ? `https://image.tmdb.org/t/p/w1280${item.backdrop_path}` : "",
               cast: [],
               creator: "",
               status: "none" as const
@@ -4026,7 +4127,7 @@ app.get("/api/collection/:id", async (req, res) => {
       rating: m.vote_average || 7.0,
       genres: ["Film"],
       posterUrl: m.poster_path ? `https://image.tmdb.org/t/p/w500${m.poster_path}` : "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=600",
-      backdropUrl: m.backdrop_path ? `https://image.tmdb.org/t/p/original${m.backdrop_path}` : "",
+      backdropUrl: m.backdrop_path ? `https://image.tmdb.org/t/p/w1280${m.backdrop_path}` : "",
       cast: [],
       creator: "",
       status: "none"
@@ -4045,7 +4146,7 @@ app.get("/api/collection/:id", async (req, res) => {
         rating: item.vote_average || 7.0,
         genres: [mType === 'movie' ? 'Film' : 'Série'],
         posterUrl: item.poster_path ? `https://image.tmdb.org/t/p/w500${item.poster_path}` : "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=600",
-        backdropUrl: item.backdrop_path ? `https://image.tmdb.org/t/p/original${item.backdrop_path}` : "",
+        backdropUrl: item.backdrop_path ? `https://image.tmdb.org/t/p/w1280${item.backdrop_path}` : "",
         cast: [],
         creator: "",
         status: "none"
@@ -4076,7 +4177,7 @@ app.get("/api/collection/:id", async (req, res) => {
       name: tmdbData.name || "Collection",
       overview: tmdbData.overview || "Aucun synopsis disponible.",
       posterUrl: tmdbData.poster_path ? `https://image.tmdb.org/t/p/w500${tmdbData.poster_path}` : null,
-      backdropUrl: tmdbData.backdrop_path ? `https://image.tmdb.org/t/p/original${tmdbData.backdrop_path}` : null,
+      backdropUrl: tmdbData.backdrop_path ? `https://image.tmdb.org/t/p/w1280${tmdbData.backdrop_path}` : null,
       status: collectionStatus,
       parts,
       recommendations
@@ -4142,7 +4243,7 @@ app.get("/api/media/tv/:id/season/:seasonNumber", async (req, res) => {
 
     // 2. Fallback to customMedia / DB requests / fallback generator if no TMDB episodes
     if (episodesList.length === 0) {
-      const fallbackItem = (db.customMedia || []).find((m: any) => m.id === `tv_${cleanId}` || m.id === id || (title && m.title.toLowerCase() === title.toLowerCase())) ||
+      const fallbackItem = getSearchMediaCacheList().find((m: any) => m.id === `tv_${cleanId}` || m.id === id || (title && m.title.toLowerCase() === title.toLowerCase())) ||
         (db.requests || []).find((r: any) => r.mediaId === `tv_${cleanId}` || r.mediaId === id || (title && r.title.toLowerCase() === title.toLowerCase()));
 
       const epCount = fallbackItem?.seasons?.find((s: any) => (s.seasonNumber || s.season_number) === sNum)?.episodeCount || 10;
@@ -4298,7 +4399,7 @@ app.get("/api/media/similar", async (req, res) => {
           rating: m.vote_average || 7.0,
           genres: m.genre_ids ? [mediaType === "movie" ? "Film" : "Série"] : ["Média"],
           posterUrl: m.poster_path ? `https://image.tmdb.org/t/p/w500${m.poster_path}` : "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=600",
-          backdropUrl: m.backdrop_path ? `https://image.tmdb.org/t/p/original${m.backdrop_path}` : "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=1200",
+          backdropUrl: m.backdrop_path ? `https://image.tmdb.org/t/p/w1280${m.backdrop_path}` : "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=1200",
           cast: [],
           creator: "",
           status: "none" as const
@@ -5103,6 +5204,7 @@ app.post("/api/requests/sync", requireAdmin, async (_req, res) => {
     const modified = await syncRequestsWithAgents(db);
     if (modified) {
       saveDB(db);
+      invalidateDiscoverCache();
     }
     let updatedCount = 0;
     for (const r of db.requests) {
@@ -5238,6 +5340,7 @@ app.post("/api/requests", requireAuth, (req, res) => {
   }
 
   saveDB(db);
+  invalidateDiscoverCache();
   res.status(201).json({ request: newRequest });
 });
 
@@ -5322,6 +5425,7 @@ app.put("/api/requests/:id", requireAdmin, (req, res) => {
   }
 
   saveDB(db);
+  invalidateDiscoverCache();
   res.json({ request });
 });
 
@@ -5359,6 +5463,7 @@ app.delete("/api/requests/:id", requireAuth, (req, res) => {
   });
 
   saveDB(db);
+  invalidateDiscoverCache();
   res.json({ success: true, message: "Demande rejetée/supprimée avec succès." });
 });
 
@@ -6927,6 +7032,25 @@ async function startServer() {
 
   app.listen(PORT, "0.0.0.0", () => {
     console.log(`Jellyseerr Manager Backend running on http://0.0.0.0:${PORT}`);
+
+    // Non-blocking startup warmup to eliminate cold-start spikes on primary catalog endpoints
+    setTimeout(() => {
+      const warmupBase = `http://127.0.0.1:${PORT}/api/v1/media`;
+      const warmupPaths = [
+        "/recently-added",
+        "/trending?page=1",
+        "/movies?page=1",
+        "/series?page=1",
+        "/discover?page=1",
+      ];
+      void Promise.allSettled(
+        warmupPaths.map((p) =>
+          fetch(`${warmupBase}${p}`, { signal: AbortSignal.timeout(15000) }).catch(() => null)
+        )
+      ).then(() => {
+        console.log("[WARMUP] Caches catalogue préchauffés (recently-added, trending, movies, series, discover).");
+      });
+    }, 800);
   });
 }
 
