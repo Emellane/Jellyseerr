@@ -1,4 +1,5 @@
 ﻿import React, { useState, useEffect, useMemo } from 'react';
+import { getApiErrorMessage } from '../lib/apiError';
 import { ListRowsSkeleton } from './Skeleton';
 import { useI18n } from '../i18n';
 import {
@@ -220,7 +221,7 @@ export function JobsView() {
               : `Disponibilités synchronisées : ${data.availableCount}/${data.totalRequests} disponibles (${data.updatedCount} mise${data.updatedCount > 1 ? 's' : ''} à jour).`,
         });
       } else {
-        setToast({ type: 'error', message: data.error || t('jobs.toastSyncError') });
+        setToast({ type: 'error', message: getApiErrorMessage(data, t('jobs.toastSyncError')) });
       }
     } catch {
       setToast({ type: 'error', message: t('jobs.toastNetworkError') });
@@ -239,7 +240,7 @@ export function JobsView() {
         setToast({ type: 'success', message: t('jobs.toastRunSuccess', { name: getJobDisplayName(job) }) });
         fetchJobs(true);
       } else {
-        setToast({ type: 'error', message: data.error || t('jobs.toastRunError') });
+        setToast({ type: 'error', message: getApiErrorMessage(data, t('jobs.toastRunError')) });
       }
     } catch (err: any) {
       setToast({ type: 'error', message: err.message || t('jobs.toastRunError') });
@@ -316,7 +317,7 @@ export function JobsView() {
         setEditingJob(null);
         fetchJobs(true);
       } else {
-        setToast({ type: 'error', message: data.error || t('jobs.toastCronInvalid') });
+        setToast({ type: 'error', message: getApiErrorMessage(data, t('jobs.toastCronInvalid')) });
       }
     } catch (err: any) {
       setToast({ type: 'error', message: err.message || t('jobs.toastSaveError') });

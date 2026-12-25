@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
+import { getApiErrorMessage } from './lib/apiError';
 import { 
   motion, 
   AnimatePresence 
@@ -244,7 +245,7 @@ export default function App() {
 
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || 'Erreur d\'authentification');
+        throw new Error(getApiErrorMessage(data, 'Erreur d\'authentification'));
       }
 
       if (data.success && data.user) {
@@ -330,7 +331,7 @@ export default function App() {
         fetchUsers();
         fetchLogs();
       } else {
-        triggerNotification('error', data.error || "Une erreur est survenue.");
+        triggerNotification('error', getApiErrorMessage(data, "Une erreur est survenue."));
       }
     } catch (err) {
       triggerNotification('error', "Erreur réseau.");
@@ -367,7 +368,7 @@ export default function App() {
         fetchUsers();
         fetchLogs();
       } else {
-        triggerNotification('error', data.error || "Une erreur est survenue.");
+        triggerNotification('error', getApiErrorMessage(data, "Une erreur est survenue."));
       }
     } catch (err) {
       triggerNotification('error', "Erreur de connexion.");
@@ -1053,7 +1054,7 @@ export default function App() {
 
       const resData = await response.json();
       if (!response.ok) {
-        throw new Error(resData.error || "Échec de l'envoi de la demande.");
+        throw new Error(getApiErrorMessage(resData, "Échec de l'envoi de la demande."));
       }
 
       const createdReq = resData.request;
@@ -1178,7 +1179,7 @@ export default function App() {
         fetchDiscover();
       } else {
         const errData = await res.json();
-        triggerNotification('error', errData.error || "Une erreur s'est produite.");
+        triggerNotification('error', getApiErrorMessage(errData, "Une erreur s'est produite."));
         fetchRequests();
       }
     } catch (err) {
@@ -1232,7 +1233,7 @@ export default function App() {
         fetchStats();
         fetchLogs();
       } else {
-        triggerNotification('error', data.error || data.message || "Échec de la transmission à Sonarr/Radarr.");
+        triggerNotification('error', getApiErrorMessage(data, "Échec de la transmission à Sonarr/Radarr."));
         fetchRequests();
         fetchLogs();
       }
@@ -1257,6 +1258,9 @@ export default function App() {
         triggerNotification('success', "Paramètres d'automatisation mis à jour.");
         fetchSettings();
         fetchLogs();
+      } else {
+        const errData = await res.json().catch(() => null);
+        triggerNotification('error', getApiErrorMessage(errData, "Une erreur est survenue lors de l'enregistrement."));
       }
     } catch (err) {
       triggerNotification('error', "Une erreur est survenue lors de l'enregistrement.");
@@ -1279,7 +1283,7 @@ export default function App() {
         fetchLogs();
       } else {
         setTestStatus(prev => ({ ...prev, [service]: 'error' }));
-        triggerNotification('error', data.error || `Échec du test de connexion vers ${service}.`);
+        triggerNotification('error', getApiErrorMessage(data, `Échec du test de connexion vers ${service}.`));
         fetchLogs();
       }
     } catch (err) {

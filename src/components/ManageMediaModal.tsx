@@ -1,4 +1,5 @@
 ﻿import React, { useState, useEffect } from 'react';
+import { getApiErrorMessage } from '../lib/apiError';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   X,
@@ -98,7 +99,7 @@ export default function ManageMediaModal({
       } else {
         setFeedback({
           type: 'error',
-          message: data.error || `Échec de la suppression dans ${serviceName}.`,
+          message: getApiErrorMessage(data, `Échec de la suppression dans ${serviceName}.`),
         });
       }
     } catch {
@@ -146,7 +147,7 @@ export default function ManageMediaModal({
       } else {
         setFeedback({
           type: 'error',
-          message: data.error || 'Échec de la réinitialisation de la demande.',
+          message: getApiErrorMessage(data, 'Échec de la réinitialisation de la demande.'),
         });
       }
     } catch {

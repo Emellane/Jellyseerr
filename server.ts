@@ -62,13 +62,41 @@ import {
   clearCacheById
 } from "./server/cache.js";
 import compression from "compression";
+import {
+  sendApiError,
+  requestIdMiddleware,
+  apiVersionMiddleware,
+  apiRateLimiter,
+  authLoginRateLimiter,
+  validateBody,
+  paginateArray,
+  maskSettingsSecrets,
+  mergeSettingsSafely,
+  loginSchema,
+  createRequestSchema,
+  updateRequestSchema,
+  createUserSchema,
+  updateUserSchema,
+  settingsPatchSchema,
+  updateJobSchema,
+  qbitActionBodySchema,
+  watchlistPostSchema,
+  deleteAgentSchema,
+  resetRequestSchema,
+  releaseValidateSchema,
+  releaseGrabSchema,
+  testConnectionSchema,
+} from "./server/api";
 
 const app = express();
 const PORT = Number(process.env.PORT || process.env.VITE_PORT || 3000);
 
 // Enable Gzip / Brotli response compression for ultra-fast response times
 app.use(compression({ level: 6, threshold: 1024 }));
-app.use(express.json());
+app.use(express.json({ limit: "1mb" }));
+app.use(requestIdMiddleware);
+app.use(apiVersionMiddleware);
+app.use("/api", apiRateLimiter);
 
 // Request-scoped language context (fr | en) for dynamic TMDB localization
 const requestLangStorage = new AsyncLocalStorage<"fr" | "en">();
@@ -195,12 +223,16 @@ function parseCookies(cookieHeader: string | undefined): Record<string, string> 
   return out;
 }
 
-function setSessionCookie(res: express.Response, user: User) {
+function setSessionCookie(res: express.Response, user: User, req?: express.Request) {
   const token = signSessionToken(user);
   const maxAgeSec = Math.floor(SESSION_TTL_MS / 1000);
+  const isHttps =
+    Boolean(req?.secure) ||
+    String(req?.headers["x-forwarded-proto"] || "").toLowerCase().includes("https");
+  const secureAttr = process.env.NODE_ENV === "production" && isHttps ? "; Secure" : "";
   res.setHeader(
     "Set-Cookie",
-    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAgeSec}`
+    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAgeSec}${secureAttr}`
   );
 }
 
@@ -219,7 +251,7 @@ function getRequestSession(req: express.Request): SessionPayload | null {
 function requireAuth(req: express.Request, res: express.Response, next: express.NextFunction) {
   const session = getRequestSession(req);
   if (!session) {
-    return res.status(401).json({ error: "Authentification requise. Veuillez vous reconnecter." });
+    return sendApiError(res, 401, "UNAUTHORIZED", "Authentification requise. Veuillez vous reconnecter.");
   }
   (req as any).sessionUser = session;
   next();
@@ -228,10 +260,10 @@ function requireAuth(req: express.Request, res: express.Response, next: express.
 function requireAdmin(req: express.Request, res: express.Response, next: express.NextFunction) {
   const session = getRequestSession(req);
   if (!session) {
-    return res.status(401).json({ error: "Authentification requise. Veuillez vous reconnecter." });
+    return sendApiError(res, 401, "UNAUTHORIZED", "Authentification requise. Veuillez vous reconnecter.");
   }
   if (session.role !== "admin") {
-    return res.status(403).json({ error: "Action réservée aux administrateurs." });
+    return sendApiError(res, 403, "FORBIDDEN", "Action réservée aux administrateurs.");
   }
   (req as any).sessionUser = session;
   next();
@@ -1335,10 +1367,11 @@ app.get("/api/media/discover", async (req, res) => {
       combined = [...crossReferencedTrending, ...combined.filter(c => !crossReferencedTrending.some(t => t.id === c.id))];
     }
 
-    return res.json({ results: normalizeMediaImages(deduplicateMediaItems(combined)), page, totalPages: combined.length > 0 ? 50 : 0 });
+    const results = normalizeMediaImages(deduplicateMediaItems(combined));
+    return res.json({ results, items: results, page, pageSize: limit, totalPages: combined.length > 0 ? 50 : 0, hasMore: combined.length > 0 && page < 50 });
   } catch (err) {
     console.error("Error in /api/media/discover:", err);
-    res.json({ results: [], page, totalPages: 0 });
+    return sendApiError(res, 502, "UPSTREAM_ERROR", "Impossible de récupérer le catalogue de découverte.");
   }
 });
 
@@ -1349,10 +1382,10 @@ app.get("/api/media/trending", async (req, res) => {
     const db = getDB();
     const tmdbTrending = await fetchTMDBTrending(db.settings, page);
     const crossReferenced = await crossReferenceWithJellyfinAndRequests(tmdbTrending, db.settings, db);
-    return res.json({ results: crossReferenced, page, totalPages: 50 });
+    return res.json({ results: crossReferenced, items: crossReferenced, page, pageSize: crossReferenced.length, totalPages: 50, hasMore: page < 50 });
   } catch (err) {
     console.error("Error in /api/media/trending:", err);
-    res.json({ results: [], page: 1, totalPages: 0 });
+    return sendApiError(res, 502, "UPSTREAM_ERROR", "Impossible de récupérer les tendances.");
   }
 });
 
@@ -1443,20 +1476,20 @@ app.get("/api/watchlist", requireAuth, async (req, res) => {
     return res.json({ items: localized });
   } catch (err) {
     console.error("Error in GET /api/watchlist:", err);
-    return res.status(500).json({ error: "Erreur lors de la lecture de la liste de suivi" });
+    return sendApiError(res, 500, "INTERNAL_ERROR", "Erreur lors de la lecture de la liste de suivi.");
   }
 });
 
 app.post("/api/watchlist", requireAuth, async (req, res) => {
+  const body = validateBody(watchlistPostSchema, req.body, res);
+  if (!body) return;
   try {
     const sessionUser = (req as any).sessionUser;
     const sqliteDB = await getSQLiteDB();
-    if (Array.isArray(req.body?.items)) {
-      dbBulkImportUserWatchlist(sqliteDB, sessionUser.id, req.body.items.slice(0, 100));
-    } else if (req.body?.item && req.body.item.id) {
-      dbUpsertUserWatchlistItem(sqliteDB, sessionUser.id, req.body.item);
+    if ("items" in body) {
+      dbBulkImportUserWatchlist(sqliteDB, sessionUser.id, body.items as any[]);
     } else {
-      return res.status(400).json({ error: "Média invalide" });
+      dbUpsertUserWatchlistItem(sqliteDB, sessionUser.id, body.item as any);
     }
     const rawItems = dbGetUserWatchlist(sqliteDB, sessionUser.id);
     const db = getDB();
@@ -1464,7 +1497,7 @@ app.post("/api/watchlist", requireAuth, async (req, res) => {
     return res.json({ items: localized });
   } catch (err) {
     console.error("Error in POST /api/watchlist:", err);
-    return res.status(500).json({ error: "Erreur lors de l'enregistrement dans la liste de suivi" });
+    return sendApiError(res, 500, "INTERNAL_ERROR", "Erreur lors de l'enregistrement dans la liste de suivi.");
   }
 });
 
@@ -1477,7 +1510,7 @@ app.delete("/api/watchlist/:mediaId", requireAuth, async (req, res) => {
     return res.json({ success: true });
   } catch (err) {
     console.error("Error in DELETE /api/watchlist/:mediaId:", err);
-    return res.status(500).json({ error: "Erreur lors de la suppression" });
+    return sendApiError(res, 500, "INTERNAL_ERROR", "Erreur lors de la suppression.");
   }
 });
 
@@ -1489,7 +1522,7 @@ app.delete("/api/watchlist", requireAuth, async (req, res) => {
     return res.json({ success: true });
   } catch (err) {
     console.error("Error in DELETE /api/watchlist:", err);
-    return res.status(500).json({ error: "Erreur lors du vidage de la liste de suivi" });
+    return sendApiError(res, 500, "INTERNAL_ERROR", "Erreur lors du vidage de la liste de suivi.");
   }
 });
 
@@ -1548,10 +1581,10 @@ app.get("/api/media/movies/popular", async (req, res) => {
     const db = getDB();
     const movies = await fetchTMDBPopularMovies(db.settings, page);
     const crossReferenced = await crossReferenceWithJellyfinAndRequests(movies, db.settings, db);
-    return res.json({ results: crossReferenced, page, totalPages: 50 });
+    return res.json({ results: crossReferenced, items: crossReferenced, page, pageSize: crossReferenced.length, totalPages: 50, hasMore: page < 50 });
   } catch (err) {
     console.error("Error in /api/media/movies/popular:", err);
-    res.json({ results: [], page: 1, totalPages: 0 });
+    return sendApiError(res, 502, "UPSTREAM_ERROR", "Impossible de récupérer les films populaires.");
   }
 });
 
@@ -1562,10 +1595,10 @@ app.get("/api/media/movies/upcoming", async (req, res) => {
     const db = getDB();
     const movies = await fetchTMDBUpcomingMovies(db.settings, page);
     const crossReferenced = await crossReferenceWithJellyfinAndRequests(movies, db.settings, db);
-    return res.json({ results: crossReferenced, page, totalPages: 50 });
+    return res.json({ results: crossReferenced, items: crossReferenced, page, pageSize: crossReferenced.length, totalPages: 50, hasMore: page < 50 });
   } catch (err) {
     console.error("Error in /api/media/movies/upcoming:", err);
-    res.json({ results: [], page: 1, totalPages: 0 });
+    return sendApiError(res, 502, "UPSTREAM_ERROR", "Impossible de récupérer les films à venir.");
   }
 });
 
@@ -1576,10 +1609,10 @@ app.get("/api/media/series/popular", async (req, res) => {
     const db = getDB();
     const series = await fetchTMDBPopularSeries(db.settings, page);
     const crossReferenced = await crossReferenceWithJellyfinAndRequests(series, db.settings, db);
-    return res.json({ results: crossReferenced, page, totalPages: 50 });
+    return res.json({ results: crossReferenced, items: crossReferenced, page, pageSize: crossReferenced.length, totalPages: 50, hasMore: page < 50 });
   } catch (err) {
     console.error("Error in /api/media/series/popular:", err);
-    res.json({ results: [], page: 1, totalPages: 0 });
+    return sendApiError(res, 502, "UPSTREAM_ERROR", "Impossible de récupérer les séries populaires.");
   }
 });
 
@@ -1590,10 +1623,10 @@ app.get("/api/media/series/upcoming", async (req, res) => {
     const db = getDB();
     const series = await fetchTMDBUpcomingSeries(db.settings, page);
     const crossReferenced = await crossReferenceWithJellyfinAndRequests(series, db.settings, db);
-    return res.json({ results: crossReferenced, page, totalPages: 50 });
+    return res.json({ results: crossReferenced, items: crossReferenced, page, pageSize: crossReferenced.length, totalPages: 50, hasMore: page < 50 });
   } catch (err) {
     console.error("Error in /api/media/series/upcoming:", err);
-    res.json({ results: [], page: 1, totalPages: 0 });
+    return sendApiError(res, 502, "UPSTREAM_ERROR", "Impossible de récupérer les séries à venir.");
   }
 });
 
@@ -1606,10 +1639,11 @@ app.get("/api/media/discover/genre", async (req, res) => {
     const db = getDB();
     const items = await fetchTMDBDiscoverGenre(db.settings, type, genreId, page);
     const crossReferenced = await crossReferenceWithJellyfinAndRequests(items, db.settings, db);
-    return res.json({ results: crossReferenced, page, totalPages: crossReferenced.length < 15 ? page : 50 });
+    const totalPages = crossReferenced.length < 15 ? page : 50;
+    return res.json({ results: crossReferenced, items: crossReferenced, page, pageSize: crossReferenced.length, totalPages, hasMore: page < totalPages });
   } catch (err) {
     console.error("Error in /api/media/discover/genre:", err);
-    res.json({ results: [], page: 1, totalPages: 0 });
+    return sendApiError(res, 502, "UPSTREAM_ERROR", "Impossible de récupérer les médias par genre.");
   }
 });
 
@@ -1621,10 +1655,11 @@ app.get("/api/media/discover/studio/:studioId", async (req, res) => {
     const db = getDB();
     const items = await fetchTMDBDiscoverStudio(db.settings, studioId, page);
     const crossReferenced = await crossReferenceWithJellyfinAndRequests(items, db.settings, db);
-    return res.json({ results: crossReferenced, page, totalPages: crossReferenced.length < 15 ? page : 50 });
+    const totalPages = crossReferenced.length < 15 ? page : 50;
+    return res.json({ results: crossReferenced, items: crossReferenced, page, pageSize: crossReferenced.length, totalPages, hasMore: page < totalPages });
   } catch (err) {
     console.error("Error in /api/media/discover/studio:", err);
-    res.json({ results: [], page: 1, totalPages: 0 });
+    return sendApiError(res, 502, "UPSTREAM_ERROR", "Impossible de récupérer les médias du studio.");
   }
 });
 
@@ -1636,10 +1671,11 @@ app.get("/api/media/discover/network/:networkId", async (req, res) => {
     const db = getDB();
     const items = await fetchTMDBDiscoverNetwork(db.settings, networkId, page);
     const crossReferenced = await crossReferenceWithJellyfinAndRequests(items, db.settings, db);
-    return res.json({ results: crossReferenced, page, totalPages: crossReferenced.length < 15 ? page : 50 });
+    const totalPages = crossReferenced.length < 15 ? page : 50;
+    return res.json({ results: crossReferenced, items: crossReferenced, page, pageSize: crossReferenced.length, totalPages, hasMore: page < totalPages });
   } catch (err) {
     console.error("Error in /api/media/discover/network:", err);
-    res.json({ results: [], page: 1, totalPages: 0 });
+    return sendApiError(res, 502, "UPSTREAM_ERROR", "Impossible de récupérer les séries de ce réseau.");
   }
 });
 
@@ -1651,16 +1687,17 @@ app.get("/api/media/discover/keyword/:keywordId", async (req, res) => {
   const db = getDB();
 
   if (isNaN(keywordId)) {
-    return res.status(400).json({ error: "ID de tag invalide" });
+    return sendApiError(res, 400, "VALIDATION_ERROR", "ID de tag invalide.");
   }
 
   try {
     const items = await fetchTMDBDiscoverKeyword(db.settings, keywordId, type, page);
     const crossReferenced = await crossReferenceWithJellyfinAndRequests(items, db.settings, db);
-    return res.json({ results: crossReferenced, page, totalPages: crossReferenced.length < 15 ? page : 50 });
+    const totalPages = crossReferenced.length < 15 ? page : 50;
+    return res.json({ results: crossReferenced, items: crossReferenced, page, pageSize: crossReferenced.length, totalPages, hasMore: page < totalPages });
   } catch (err) {
     console.error("Error in /api/media/discover/keyword:", err);
-    res.json({ results: [], page: 1, totalPages: 0 });
+    return sendApiError(res, 502, "UPSTREAM_ERROR", "Impossible de récupérer les médias par mot-clé.");
   }
 });
 
@@ -1671,7 +1708,7 @@ app.get("/api/media/discover/language/:langCode", async (req, res) => {
   const page = Math.max(1, parseInt(req.query.page as string) || 1);
 
   if (!/^[a-z]{2,3}$/.test(langCode)) {
-    return res.status(400).json({ error: "Code langue invalide" });
+    return sendApiError(res, 400, "VALIDATION_ERROR", "Code langue invalide.");
   }
 
   const db = getDB();
@@ -1704,14 +1741,18 @@ app.get("/api/media/discover/language/:langCode", async (req, res) => {
       }));
 
     const crossReferenced = await crossReferenceWithJellyfinAndRequests(mapped, db.settings, db);
+    const totalPages = Math.min(50, Number(tmdbData?.total_pages) || 1);
     return res.json({
       results: crossReferenced,
+      items: crossReferenced,
       page,
-      totalPages: Math.min(50, Number(tmdbData?.total_pages) || 1),
+      pageSize: crossReferenced.length,
+      totalPages,
+      hasMore: page < totalPages,
     });
   } catch (err) {
     console.error("Error in /api/media/discover/language:", err);
-    return res.json({ results: [], page: 1, totalPages: 0 });
+    return sendApiError(res, 502, "UPSTREAM_ERROR", "Impossible de récupérer les médias pour cette langue.");
   }
 });
 
@@ -1996,7 +2037,7 @@ async function getJellyfinDefaultUserId(baseUrl: string, apiKey: string): Promis
 }
 
 // Resolve Jellyfin playback info (Direct Play + HLS + Audio/Subtitle tracks)
-app.get("/api/jellyfin/playback", async (req, res) => {
+app.get("/api/jellyfin/playback", requireAuth, async (req, res) => {
   const { type, tmdbId, jellyfinId, title, originalTitle, season, episode } = req.query;
   const mediaType = type === "tv" ? "tv" : "movie";
   const db = getDB();
@@ -2004,7 +2045,7 @@ app.get("/api/jellyfin/playback", async (req, res) => {
   const apiKey = (db.settings?.jellyfinApiKey || "").trim();
 
   if (!baseUrl || !apiKey) {
-    return res.status(400).json({ error: "Jellyfin n'est pas configuré." });
+    return sendApiError(res, 400, "SERVICE_NOT_CONFIGURED", "Jellyfin n'est pas configuré.");
   }
 
   try {
@@ -2354,7 +2395,7 @@ app.get("/api/jellyfin/playback", async (req, res) => {
 });
 
 // Proxy Jellyfin HLS playlists & segments (master.m3u8, main.m3u8, .ts, .m4s)
-app.get("/api/jellyfin/hls/:itemId/*", async (req, res) => {
+app.get("/api/jellyfin/hls/:itemId/*", requireAuth, async (req, res) => {
   const { itemId } = req.params;
   const subpath = (req.params as any)[0] || "master.m3u8";
   if (!/^[a-zA-Z0-9_-]+$/.test(itemId)) {
@@ -2425,7 +2466,7 @@ app.get("/api/jellyfin/hls/:itemId/*", async (req, res) => {
 });
 
 // Stop an active Jellyfin HLS transcoding session cleanly when closing or switching stream
-app.post("/api/jellyfin/stop-transcode", async (req, res) => {
+app.post("/api/jellyfin/stop-transcode", requireAuth, async (req, res) => {
   const playSessionId = String(req.query.playSessionId || req.body?.playSessionId || "").trim();
   if (!playSessionId || !/^[a-zA-Z0-9_-]+$/.test(playSessionId)) {
     return res.json({ ok: false });
@@ -2446,7 +2487,7 @@ app.post("/api/jellyfin/stop-transcode", async (req, res) => {
 });
 
 // Proxy Jellyfin Direct Play video stream with full Range support
-app.get("/api/jellyfin/stream/:itemId", async (req, res) => {
+app.get("/api/jellyfin/stream/:itemId", requireAuth, async (req, res) => {
   const { itemId } = req.params;
   if (!/^[a-zA-Z0-9_-]+$/.test(itemId)) {
     return res.status(400).send("Invalid item ID");
@@ -2502,7 +2543,7 @@ const SUBTITLE_CACHE_MAX = 60;
 const SUBTITLE_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 
 // Proxy Jellyfin WebVTT subtitle track with caching and clean disconnect abort
-app.get("/api/jellyfin/subtitle/:itemId/:mediaSourceId/:streamIndex.vtt", async (req, res) => {
+app.get("/api/jellyfin/subtitle/:itemId/:mediaSourceId/:streamIndex.vtt", requireAuth, async (req, res) => {
   const { itemId, mediaSourceId, streamIndex } = req.params;
   if (!/^[a-zA-Z0-9_-]+$/.test(itemId) || !/^\d+$/.test(streamIndex)) {
     return res.status(400).send("Invalid subtitle request");
@@ -2721,16 +2762,19 @@ app.get("/api/media/movies", async (req, res) => {
 
     const crossReferenced = await crossReferenceWithJellyfinAndRequests(rawItems, db.settings, db);
     const totalPages = Math.min(data?.total_pages || 1, 500);
+    const normalized = normalizeMediaImages(crossReferenced);
     return res.json({
-      results: normalizeMediaImages(crossReferenced),
+      results: normalized,
+      items: normalized,
       page,
+      pageSize: normalized.length,
       hasMore: page < totalPages && crossReferenced.length > 0,
       total: data?.total_results || crossReferenced.length,
       totalPages
     });
   } catch (err) {
     console.error("Error in /api/media/movies:", err);
-    res.json({ results: [], page, hasMore: false, totalPages: 0 });
+    return sendApiError(res, 502, "UPSTREAM_ERROR", "Impossible de récupérer le catalogue de films.");
   }
 });
 
@@ -2794,16 +2838,19 @@ app.get("/api/media/series", async (req, res) => {
 
     const crossReferenced = await crossReferenceWithJellyfinAndRequests(rawItems, db.settings, db);
     const totalPages = Math.min(data?.total_pages || 1, 500);
+    const normalized = normalizeMediaImages(crossReferenced);
     return res.json({
-      results: normalizeMediaImages(crossReferenced),
+      results: normalized,
+      items: normalized,
       page,
+      pageSize: normalized.length,
       hasMore: page < totalPages && crossReferenced.length > 0,
       total: data?.total_results || crossReferenced.length,
       totalPages
     });
   } catch (err) {
     console.error("Error in /api/media/series:", err);
-    res.json({ results: [], page, hasMore: false, totalPages: 0 });
+    return sendApiError(res, 502, "UPSTREAM_ERROR", "Impossible de récupérer le catalogue de séries.");
   }
 });
 
@@ -3018,7 +3065,8 @@ app.get("/api/media/search", async (req, res) => {
   ];
   saveDB(db);
 
-  return res.json({ results: validatedResults });
+  const paginated = paginateArray(validatedResults, req.query, 30, 100);
+  return res.json({ results: paginated.items, ...paginated });
 });
 
 // Helper function to fetch real episodes from Jellyfin for a series (cached 2 min)
@@ -4317,7 +4365,7 @@ function formatFolderBytes(bytes?: number | null): string {
 }
 
 // Get available root folders for Radarr (movies) and Sonarr (series) with available disk space
-app.get("/api/media/rootfolders", async (req, res) => {
+app.get("/api/media/rootfolders", requireAuth, async (req, res) => {
   const db = getDB();
 
   interface RootFolderDetail {
@@ -4989,40 +5037,62 @@ function triggerBackgroundRequestsSync() {
     });
 }
 
-// Get Request list (instant response — syncs Radarr/Sonarr/Jellyfin in background)
-app.get("/api/requests", async (_req, res) => {
+// Get Request list (protected, supports filtering & optional pagination)
+app.get("/api/requests", requireAuth, async (req, res) => {
   const db = getDB();
   triggerBackgroundRequestsSync();
 
-  const reqLang = getRequestLang();
-  if (reqLang !== "en") {
-    return res.json({ requests: db.requests });
+  const statusFilter = typeof req.query.status === "string" ? req.query.status.trim().toLowerCase() : "";
+  const typeFilter = typeof req.query.type === "string" ? req.query.type.trim().toLowerCase() : "";
+  const searchFilter = typeof req.query.q === "string" ? req.query.q.trim().toLowerCase() : "";
+
+  let filtered: MediaRequest[] = db.requests || [];
+  if (statusFilter && statusFilter !== "all") {
+    filtered = filtered.filter((r) => r.status === statusFilter);
+  }
+  if (typeFilter === "movie" || typeFilter === "tv") {
+    filtered = filtered.filter((r) => r.type === typeFilter);
+  }
+  if (searchFilter) {
+    filtered = filtered.filter((r) => (r.title || "").toLowerCase().includes(searchFilter));
   }
 
-  // In EN mode, localize top 20 recent requests (Discover carousel + first page) using cached TMDB data
-  const requestsOut = await Promise.all(
-    db.requests.map(async (r: MediaRequest, idx: number) => {
-      if (idx >= 20) return r;
-      const cleanId = String((r as any).tmdbId || r.mediaId || "").replace(/^(movie_|tv_|jellyfin_|radarr_|sonarr_)/, "");
-      if (!/^\d+$/.test(cleanId)) return r;
-      try {
-        const mediaType = r.type === "tv" ? "tv" : "movie";
-        const data = await fetchFromTMDB(`/${mediaType}/${cleanId}`, "&language=fr-FR", db.settings);
-        if (!data) return r;
-        return {
-          ...r,
-          title: data.title || data.name || r.title,
-          posterUrl: data.poster_path
-            ? `https://image.tmdb.org/t/p/w500${data.poster_path}`
-            : r.posterUrl,
-        };
-      } catch {
-        return r;
-      }
-    })
+  const reqLang = getRequestLang();
+  let requestsList = filtered;
+  if (reqLang === "en") {
+    // In EN mode, localize top 20 recent requests (Discover carousel + first page) using cached TMDB data
+    requestsList = await Promise.all(
+      filtered.map(async (r: MediaRequest, idx: number) => {
+        if (idx >= 20) return r;
+        const cleanId = String((r as any).tmdbId || r.mediaId || "").replace(/^(movie_|tv_|jellyfin_|radarr_|sonarr_)/, "");
+        if (!/^\d+$/.test(cleanId)) return r;
+        try {
+          const mediaType = r.type === "tv" ? "tv" : "movie";
+          const data = await fetchFromTMDB(`/${mediaType}/${cleanId}`, "&language=en-US", db.settings);
+          if (!data) return r;
+          return {
+            ...r,
+            title: data.title || data.name || r.title,
+            posterUrl: data.poster_path
+              ? `https://image.tmdb.org/t/p/w500${data.poster_path}`
+              : r.posterUrl,
+          };
+        } catch {
+          return r;
+        }
+      })
+    );
+  }
+
+  const hasExplicitPagination = req.query.page !== undefined || req.query.pageSize !== undefined || req.query.limit !== undefined;
+  const paginated = paginateArray(
+    requestsList,
+    req.query,
+    hasExplicitPagination ? 30 : Math.max(requestsList.length, 1),
+    500
   );
 
-  return res.json({ requests: requestsOut });
+  return res.json({ requests: paginated.items, ...paginated });
 });
 
 // Force immediate availability sync across Jellyfin SQLite + Radarr + Sonarr
@@ -5047,32 +5117,32 @@ app.post("/api/requests/sync", requireAdmin, async (_req, res) => {
       requests: db.requests,
     });
   } catch (err: any) {
-    res.status(500).json({ error: err?.message || "Erreur lors de la synchronisation des disponibilités." });
+    return sendApiError(res, 500, "INTERNAL_ERROR", err?.message || "Erreur lors de la synchronisation des disponibilités.");
   }
 });
 
 // Create a new Request
 app.post("/api/requests", requireAuth, (req, res) => {
-  const { 
-    mediaId, 
+  const body = validateBody(createRequestSchema, req.body, res);
+  if (!body) return;
+
+  const sessionUser = (req as any).sessionUser as SessionPayload;
+  const {
+    mediaId,
     tmdbId,
-    title, 
-    type, 
-    posterUrl, 
+    title,
+    type,
+    posterUrl,
     posterPath,
-    releaseDate, 
+    releaseDate,
     releaseYear,
-    qualityProfile, 
-    rootFolder, 
-    requestedBy, 
+    qualityProfile,
+    rootFolder,
+    requestedBy,
     seasonsSelected,
     seasons,
-    autoRequestNewSeasons 
-  } = req.body;
-
-  if (!mediaId && !tmdbId) {
-    return res.status(400).json({ error: "Configuration de la demande manquante (id, titre, type)." });
-  }
+    autoRequestNewSeasons,
+  } = body;
 
   const db = getDB();
   const cleanMediaId = mediaId || `${type}_${tmdbId}`;
@@ -5080,26 +5150,33 @@ app.post("/api/requests", requireAuth, (req, res) => {
   // Guard against duplicate active requests
   const alreadyRequested = db.requests.find((r: MediaRequest) => r.mediaId === cleanMediaId);
   if (alreadyRequested) {
-    return res.status(400).json({ error: "Ce média fait déjà l'objet d'une demande active." });
+    return sendApiError(res, 409, "REQUEST_CONFLICT", "Ce média fait déjà l'objet d'une demande active.");
   }
+
+  // Enforce authenticated identity for non-admins; allow admins to request on behalf of another user
+  const resolvedRequestedBy =
+    sessionUser.role === "admin" && requestedBy
+      ? requestedBy
+      : { userId: sessionUser.id, userName: sessionUser.username };
 
   // Apply auto-approval logic based on active Settings
   const isAutoApproved = type === "movie" ? db.settings.autoApproveMovies : db.settings.autoApproveTV;
   const status = isAutoApproved ? "approved" : "pending";
+  const releaseYearStr = releaseYear !== undefined ? String(releaseYear) : undefined;
 
   const newRequest: MediaRequest = {
     id: "req_" + Date.now(),
     mediaId: cleanMediaId,
-    tmdbId: tmdbId || cleanMediaId.replace("movie_", "").replace("tv_", ""),
-    title,
+    tmdbId: tmdbId !== undefined ? String(tmdbId) : cleanMediaId.replace("movie_", "").replace("tv_", ""),
+    title: title || cleanMediaId,
     type,
     posterUrl: posterUrl || posterPath || "https://images.unsplash.com/photo-1547483238-f400e65ccd56?w=400&auto=format&fit=crop&q=80",
     posterPath: posterPath || posterUrl || "https://images.unsplash.com/photo-1547483238-f400e65ccd56?w=400&auto=format&fit=crop&q=80",
-    releaseDate: releaseDate || (releaseYear ? `${releaseYear}-01-01` : "2024-01-01"),
-    releaseYear: releaseYear || (releaseDate ? releaseDate.substring(0, 4) : "2024"),
+    releaseDate: releaseDate || (releaseYearStr ? `${releaseYearStr}-01-01` : "2024-01-01"),
+    releaseYear: releaseYearStr || (releaseDate ? releaseDate.substring(0, 4) : "2024"),
     status,
     progress: 0,
-    requestedBy: requestedBy || "guest@jellyseerr.local",
+    requestedBy: resolvedRequestedBy,
     requestedAt: new Date().toISOString(),
     createdAt: new Date().toISOString(),
     qualityProfile: qualityProfile || "HD-1080p",
@@ -5164,16 +5241,18 @@ app.post("/api/requests", requireAuth, (req, res) => {
   res.status(201).json({ request: newRequest });
 });
 
-// Update Request Status (Admin endpoints for Approve/Deny/Update progress)
-app.put("/api/requests/:id", requireAuth, (req, res) => {
+// Update Request Status (Admin only)
+app.put("/api/requests/:id", requireAdmin, (req, res) => {
   const { id } = req.params;
-  const { status, progress, qualityProfile, rootFolder, seasons } = req.body;
+  const body = validateBody(updateRequestSchema, req.body, res);
+  if (!body) return;
+  const { status, progress, qualityProfile, rootFolder, seasons } = body;
 
   const db = getDB();
   const requestIndex = db.requests.findIndex((r: MediaRequest) => r.id === id);
 
   if (requestIndex === -1) {
-    return res.status(404).json({ error: "Demande introuvable." });
+    return sendApiError(res, 404, "NOT_FOUND", "Demande introuvable.");
   }
 
   const request = db.requests[requestIndex];
@@ -5246,15 +5325,27 @@ app.put("/api/requests/:id", requireAuth, (req, res) => {
   res.json({ request });
 });
 
-// Delete active Request
+// Delete active Request (Admin, or owner while still pending)
 app.delete("/api/requests/:id", requireAuth, (req, res) => {
   const { id } = req.params;
+  const sessionUser = (req as any).sessionUser as SessionPayload;
 
   const db = getDB();
   const reqItem = db.requests.find((r: MediaRequest) => r.id === id);
-  
+
   if (!reqItem) {
-    return res.status(404).json({ error: "Demande introuvable." });
+    return sendApiError(res, 404, "NOT_FOUND", "Demande introuvable.");
+  }
+
+  const ownerId = typeof reqItem.requestedBy === "object" && reqItem.requestedBy ? reqItem.requestedBy.userId : "";
+  const isOwner = Boolean(ownerId && ownerId === sessionUser.id);
+  if (sessionUser.role !== "admin" && !(isOwner && reqItem.status === "pending")) {
+    return sendApiError(
+      res,
+      403,
+      "FORBIDDEN",
+      "Seul un administrateur peut supprimer cette demande (ou son auteur tant qu'elle est en attente)."
+    );
   }
 
   db.requests = db.requests.filter((r: MediaRequest) => r.id !== id);
@@ -5273,10 +5364,9 @@ app.delete("/api/requests/:id", requireAuth, (req, res) => {
 
 // Management Endpoint: Delete from Radarr / Sonarr
 app.post("/api/media/manage/delete-agent", requireAdmin, async (req, res) => {
-  const { mediaId, title, type } = req.body;
-  if (!mediaId && !title) {
-    return res.status(400).json({ error: "Identifiant du média manquant." });
-  }
+  const body = validateBody(deleteAgentSchema, req.body, res);
+  if (!body) return;
+  const { mediaId, title, type } = body;
 
   const db = getDB();
   const cleanId = String(mediaId || "").replace("movie_", "").replace("tv_", "").replace("jellyfin_", "");
@@ -5350,7 +5440,9 @@ app.post("/api/media/manage/delete-agent", requireAdmin, async (req, res) => {
 
 // Management Endpoint: Reset request data
 app.post("/api/media/manage/reset-request", requireAdmin, (req, res) => {
-  const { mediaId, title } = req.body;
+  const body = validateBody(resetRequestSchema, req.body, res);
+  if (!body) return;
+  const { mediaId, title } = body;
   const db = getDB();
 
   db.requests = db.requests.filter((r: MediaRequest) =>
@@ -5829,14 +5921,13 @@ app.get("/api/downloads", requireAdmin, async (req, res) => {
 // qBittorrent Direct Torrent Controls (Admin only)
 app.post("/api/downloads/qbit/:action", requireAdmin, async (req, res) => {
   const { action } = req.params;
-  const { hash, deleteFiles } = req.body || {};
-  if (!hash || typeof hash !== "string") {
-    return res.status(400).json({ error: "Hash du torrent requis." });
-  }
+  const body = validateBody(qbitActionBodySchema, req.body, res);
+  if (!body) return;
+  const { hash, deleteFiles } = body;
   const db = getDB();
   const qbitClient = createQBittorrentClient(db.settings);
   if (!qbitClient) {
-    return res.status(400).json({ error: "qBittorrent n'est pas activé ou configuré." });
+    return sendApiError(res, 400, "SERVICE_NOT_CONFIGURED", "qBittorrent n'est pas activé ou configuré.");
   }
 
   try {
@@ -5848,7 +5939,7 @@ app.post("/api/downloads/qbit/:action", requireAdmin, async (req, res) => {
     } else if (action === "delete") {
       ok = await qbitClient.deleteTorrents([hash], Boolean(deleteFiles));
     } else {
-      return res.status(400).json({ error: "Action qBittorrent inconnue." });
+      return sendApiError(res, 400, "VALIDATION_ERROR", "Action qBittorrent inconnue.");
     }
 
     if (!ok) {
@@ -5861,7 +5952,7 @@ app.post("/api/downloads/qbit/:action", requireAdmin, async (req, res) => {
       });
       if (db.logs.length > 150) db.logs = db.logs.slice(0, 150);
       saveDB(db);
-      return res.status(502).json({ error: "qBittorrent a refusé la commande." });
+      return sendApiError(res, 502, "UPSTREAM_ERROR", "qBittorrent a refusé la commande.");
     }
     const actionLabel = action === "pause" ? "mis en pause" : action === "resume" ? "repris" : deleteFiles ? "supprimé (+ fichiers)" : "supprimé";
     db.logs.unshift({
@@ -5884,16 +5975,15 @@ app.post("/api/downloads/qbit/:action", requireAdmin, async (req, res) => {
     });
     if (db.logs.length > 150) db.logs = db.logs.slice(0, 150);
     saveDB(db);
-    return res.status(500).json({ error: err?.message || "Erreur de communication avec qBittorrent." });
+    return sendApiError(res, 500, "INTERNAL_ERROR", err?.message || "Erreur de communication avec qBittorrent.");
   }
 });
 
 // Endpoint to validate & resolve release video files (handling release folder names without explicit extensions)
 app.post("/api/releases/validate", requireAdmin, (req, res) => {
-  const { releaseName, files } = req.body;
-  if (!releaseName) {
-    return res.status(400).json({ error: "Le nom de la release ou du fichier est requis." });
-  }
+  const body = validateBody(releaseValidateSchema, req.body, res);
+  if (!body) return;
+  const { releaseName, files } = body;
 
   const result = parseAndValidateReleaseVideo(releaseName, Array.isArray(files) ? files : []);
   res.json({
@@ -6062,16 +6152,15 @@ app.get("/api/releases/search", requireAdmin, async (req, res) => {
 // Endpoint for Grabbing/Downloading a Release
 app.post("/api/releases/grab", requireAdmin, async (req, res) => {
   const db = getDB();
-  const { service, release } = req.body;
-  if (!release) {
-    return res.status(400).json({ error: "Release manquante." });
-  }
+  const body = validateBody(releaseGrabSchema, req.body, res);
+  if (!body) return;
+  const { service, release } = body;
 
   try {
     if (service === "radarr") {
       const client = createRadarrClient(db.settings);
       if (!client) {
-        return res.status(400).json({ error: "Radarr n'est pas activé ou configuré." });
+        return sendApiError(res, 400, "SERVICE_NOT_CONFIGURED", "Radarr n'est pas activé ou configuré.");
       }
       const grabRes = await client.grabRelease(release);
       if (!grabRes.ok) {
@@ -6080,7 +6169,7 @@ app.post("/api/releases/grab", requireAdmin, async (req, res) => {
     } else {
       const client = createSonarrClient(db.settings);
       if (!client) {
-        return res.status(400).json({ error: "Sonarr n'est pas activé ou configuré." });
+        return sendApiError(res, 400, "SERVICE_NOT_CONFIGURED", "Sonarr n'est pas activé ou configuré.");
       }
       const grabRes = await client.grabRelease(release);
       if (!grabRes.ok) {
@@ -6100,7 +6189,7 @@ app.post("/api/releases/grab", requireAdmin, async (req, res) => {
     return res.json({ success: true, message: "Release envoyée au téléchargement avec succès !" });
   } catch (err: any) {
     console.error("Error grabbing release:", err);
-    return res.status(500).json({ error: err.message || "Erreur lors du téléchargement de la release." });
+    return sendApiError(res, 502, "UPSTREAM_ERROR", err.message || "Erreur lors du téléchargement de la release.");
   }
 });
 app.post("/api/requests/:id/sync", requireAdmin, async (req, res) => {
@@ -6109,7 +6198,7 @@ app.post("/api/requests/:id/sync", requireAdmin, async (req, res) => {
   const request = db.requests.find((r: MediaRequest) => r.id === id);
 
   if (!request) {
-    return res.status(404).json({ error: "Demande introuvable." });
+    return sendApiError(res, 404, "NOT_FOUND", "Demande introuvable.");
   }
 
   try {
@@ -6139,10 +6228,10 @@ app.post("/api/requests/:id/sync", requireAdmin, async (req, res) => {
         message: `Échec de synchronisation manuelle pour "${request.title}" : ${result.error || result.message}`
       });
       saveDB(liveDb);
-      return res.status(400).json({ success: false, error: result.error || result.message });
+      return sendApiError(res, 400, "AGENT_SYNC_FAILED", result.error || result.message || "Échec de synchronisation.");
     }
   } catch (err: any) {
-    return res.status(500).json({ success: false, error: err.message || err });
+    return sendApiError(res, 500, "INTERNAL_ERROR", err?.message || "Erreur interne lors de la synchronisation.");
   }
 });
 
@@ -6157,15 +6246,18 @@ app.get("/api/settings/public", requireAuth, (_req, res) => {
   });
 });
 
-app.get("/api/settings", requireAdmin, (req, res) => {
+app.get("/api/settings", requireAdmin, (_req, res) => {
   const db = getDB();
-  res.json({ settings: db.settings });
+  res.json({ settings: maskSettingsSecrets(db.settings) });
 });
 
-// Save settings with log confirmation
+// Save settings with schema allowlist & secret-mask preservation
 app.post("/api/settings", requireAdmin, (req, res) => {
+  const patch = validateBody(settingsPatchSchema, req.body, res);
+  if (!patch) return;
+
   const db = getDB();
-  db.settings = { ...db.settings, ...req.body };
+  db.settings = mergeSettingsSafely(db.settings, patch);
 
   db.logs.unshift({
     id: "log_set_" + Date.now(),
@@ -6176,7 +6268,7 @@ app.post("/api/settings", requireAdmin, (req, res) => {
   });
 
   saveDB(db);
-  res.json({ settings: db.settings });
+  res.json({ settings: maskSettingsSecrets(db.settings) });
 });
 
 // Translate a failed Jellyfin login into an accurate status and message
@@ -6205,18 +6297,17 @@ function describeJellyfinLoginFailure(status: number, jellyfinUrl: string, typed
   return { status: 502, error: `Le serveur ${target} répond, mais pas comme un serveur Jellyfin (HTTP ${status}). Vérifiez l'adresse et le port.` };
 }
 
-// Real Jellyfin Authentication and Sync Login endpoint
-app.post("/api/auth/login", async (req, res) => {
-  const { username, password } = req.body;
-  if (!username) {
-    return res.status(400).json({ error: "Le nom d'utilisateur est requis." });
-  }
+// Real Jellyfin Authentication and Sync Login endpoint (rate-limited, HttpOnly cookie only)
+app.post("/api/auth/login", authLoginRateLimiter, async (req, res) => {
+  const body = validateBody(loginSchema, req.body, res);
+  if (!body) return;
+  const { username, password } = body;
 
   // An empty address means "use the server already configured" (settings or JELLYFIN_URL)
-  const typedUrl = cleanUrl(String(req.body.jellyfinUrl || ""));
+  const typedUrl = cleanUrl(body.jellyfinUrl || "");
   const jellyfinUrl = typedUrl || cleanUrl(getDB().settings?.jellyfinUrl || "");
   if (!jellyfinUrl) {
-    return res.status(400).json({ error: "Aucun serveur Jellyfin n'est configuré. Saisissez son adresse pour vous connecter." });
+    return sendApiError(res, 400, "SERVICE_NOT_CONFIGURED", "Aucun serveur Jellyfin n'est configuré. Saisissez son adresse pour vous connecter.");
   }
 
   try {
@@ -6228,7 +6319,7 @@ app.post("/api/auth/login", async (req, res) => {
     if (!authRes.ok) {
       console.error(`Jellyfin authentication failed: ${authRes.status} - ${authRes.error}`);
       const failure = describeJellyfinLoginFailure(authRes.status, jellyfinUrl, typedUrl);
-      return res.status(failure.status).json({ error: failure.error });
+      return sendApiError(res, failure.status, failure.status === 401 ? "INVALID_CREDENTIALS" : "UPSTREAM_ERROR", failure.error);
     }
 
     const data: any = authRes.data;
@@ -6236,7 +6327,7 @@ app.post("/api/auth/login", async (req, res) => {
     const jUser = data.User;
 
     if (!accessToken || !jUser) {
-      return res.status(500).json({ error: "Le serveur Jellyfin n'a pas renvoyé de jeton de session valide." });
+      return sendApiError(res, 502, "UPSTREAM_ERROR", "Le serveur Jellyfin n'a pas renvoyé de jeton de session valide.");
     }
 
     // Sync user with local database
@@ -6275,7 +6366,7 @@ app.post("/api/auth/login", async (req, res) => {
 
     const cleanedJUrl = cleanUrl(jellyfinUrl);
     db.settings.jellyfinUrl = cleanedJUrl;
-    if (isJellyfinAdmin) {
+    if (isJellyfinAdmin && !db.settings.jellyfinApiKey) {
       db.settings.jellyfinApiKey = accessToken;
     }
 
@@ -6289,20 +6380,22 @@ app.post("/api/auth/login", async (req, res) => {
     });
 
     saveDB(db);
-    setSessionCookie(res, localUser);
+    setSessionCookie(res, localUser, req);
 
     return res.json({
       success: true,
-      token: accessToken,
       jellyfinUrl: cleanedJUrl,
       user: localUser
     });
 
   } catch (err: any) {
     console.error("Jellyfin auth exception:", err);
-    return res.status(500).json({
-      error: `Impossible de contacter le serveur Jellyfin à l'adresse spécifiée. Vérifiez l'adresse locale et réessayez. Détails : ${err.message || err}`
-    });
+    return sendApiError(
+      res,
+      502,
+      "UPSTREAM_ERROR",
+      `Impossible de contacter le serveur Jellyfin à l'adresse spécifiée. Vérifiez l'adresse locale et réessayez. Détails : ${err.message || err}`
+    );
   }
 });
 
@@ -6310,13 +6403,19 @@ app.post("/api/auth/login", async (req, res) => {
 app.get("/api/auth/me", (req, res) => {
   const session = getRequestSession(req);
   if (!session) {
-    return res.status(401).json({ authenticated: false });
+    return res.status(401).json({
+      authenticated: false,
+      error: { code: "UNAUTHORIZED", message: "Session absente ou expirée.", details: [] },
+    });
   }
   const db = getDB();
   const user = (db.users || []).find((u: User) => u.id === session.id || u.username.toLowerCase() === session.username.toLowerCase());
   if (!user) {
     clearSessionCookie(res);
-    return res.status(401).json({ authenticated: false });
+    return res.status(401).json({
+      authenticated: false,
+      error: { code: "UNAUTHORIZED", message: "Utilisateur introuvable.", details: [] },
+    });
   }
   return res.json({ authenticated: true, user });
 });
@@ -6329,12 +6428,10 @@ app.post("/api/auth/logout", (_req, res) => {
 
 // Real connection tests trigger (Radarr, Sonarr or Jellyfin verification)
 app.post("/api/test-connection", requireAdmin, async (req, res) => {
-  const { service } = req.body; // 'Radarr' | 'Sonarr' | 'Jellyfin'
+  const body = validateBody(testConnectionSchema, req.body, res);
+  if (!body) return;
+  const { service } = body;
   const db = getDB();
-
-  if (!service) {
-    return res.status(400).json({ error: "Nom de service manquant pour le test." });
-  }
 
   // Log connection start
   db.logs.unshift({
@@ -6447,14 +6544,36 @@ app.post("/api/test-connection", requireAdmin, async (req, res) => {
   }
 });
 
-// Retrieve system activity logs
+// Retrieve system activity logs (supports filtering & optional pagination)
 app.get("/api/logs", requireAdmin, (req, res) => {
   const db = getDB();
-  res.json({ logs: db.logs });
+  const levelFilter = typeof req.query.level === "string" ? req.query.level.trim().toLowerCase() : "";
+  const serviceFilter = typeof req.query.service === "string" ? req.query.service.trim().toLowerCase() : "";
+  const qFilter = typeof req.query.q === "string" ? req.query.q.trim().toLowerCase() : "";
+
+  let filtered: ActivityLog[] = db.logs || [];
+  if (levelFilter && levelFilter !== "all") {
+    filtered = filtered.filter((l) => l.level.toLowerCase() === levelFilter);
+  }
+  if (serviceFilter && serviceFilter !== "all") {
+    filtered = filtered.filter((l) => l.service.toLowerCase() === serviceFilter);
+  }
+  if (qFilter) {
+    filtered = filtered.filter((l) => (l.message || "").toLowerCase().includes(qFilter));
+  }
+
+  const hasExplicitPagination = req.query.page !== undefined || req.query.pageSize !== undefined || req.query.limit !== undefined;
+  const paginated = paginateArray(
+    filtered,
+    req.query,
+    hasExplicitPagination ? 50 : Math.max(filtered.length, 1),
+    500
+  );
+  res.json({ logs: paginated.items, ...paginated });
 });
 
-// Get metrics state
-app.get("/api/stats", (req, res) => {
+// Get metrics state (authenticated users only)
+app.get("/api/stats", requireAuth, (_req, res) => {
   const db = getDB();
   const requests = db.requests;
 
@@ -6494,17 +6613,15 @@ app.post("/api/jobs/:id/run", requireAdmin, async (req, res) => {
 });
 
 app.put("/api/jobs/:id", requireAdmin, async (req, res) => {
+  const body = validateBody(updateJobSchema, req.body, res);
+  if (!body) return;
   try {
     const { id } = req.params;
-    const { cron: newCron } = req.body;
-    if (!newCron || typeof newCron !== "string") {
-      return res.status(400).json({ error: "L'expression cron est requise." });
-    }
-    const updatedJob = await updateAndRescheduleJob(id, newCron);
+    const updatedJob = await updateAndRescheduleJob(id, body.cron);
     return res.json({ success: true, job: updatedJob });
   } catch (err: any) {
     console.error(`Error updating job ${req.params.id}:`, err);
-    return res.status(400).json({ error: err.message || "Échec de la mise à jour de la tâche." });
+    return sendApiError(res, 400, "VALIDATION_ERROR", err.message || "Échec de la mise à jour de la tâche.");
   }
 });
 
@@ -6599,30 +6716,61 @@ async function syncJellyfinUsers(settings: AppSettings, db: any): Promise<void> 
 
 // --- User Management Endpoints ---
 
-// Get all users
-app.get("/api/users", requireAuth, async (req, res) => {
+// Get all users (Admin only, read-only with optional pagination & filtering)
+app.get("/api/users", requireAdmin, (req, res) => {
   const db = getDB();
-  await syncJellyfinUsers(db.settings, db);
-  saveDB(db);
-  res.json({ users: db.users || [] });
+  const roleFilter = typeof req.query.role === "string" ? req.query.role.trim().toLowerCase() : "";
+  const qFilter = typeof req.query.q === "string" ? req.query.q.trim().toLowerCase() : "";
+
+  let filtered: User[] = db.users || [];
+  if (roleFilter && roleFilter !== "all") {
+    filtered = filtered.filter((u) => u.role === roleFilter);
+  }
+  if (qFilter) {
+    filtered = filtered.filter(
+      (u) =>
+        (u.username || "").toLowerCase().includes(qFilter) ||
+        (u.email || "").toLowerCase().includes(qFilter)
+    );
+  }
+
+  const hasExplicitPagination = req.query.page !== undefined || req.query.pageSize !== undefined || req.query.limit !== undefined;
+  const paginated = paginateArray(
+    filtered,
+    req.query,
+    hasExplicitPagination ? 50 : Math.max(filtered.length, 1),
+    500
+  );
+  res.json({ users: paginated.items, ...paginated });
+});
+
+// Explicitly sync users from Jellyfin (separated from GET to avoid side effects on read)
+app.post("/api/users/sync", requireAdmin, async (_req, res) => {
+  try {
+    const db = getDB();
+    await syncJellyfinUsers(db.settings, db);
+    saveDB(db);
+    return res.json({ success: true, users: db.users || [] });
+  } catch (err: any) {
+    return sendApiError(res, 502, "UPSTREAM_ERROR", err?.message || "Erreur lors de la synchronisation des utilisateurs Jellyfin.");
+  }
 });
 
 // Create a new user
 app.post("/api/users", requireAdmin, (req, res) => {
-  const { username, email, role, permissions } = req.body;
-  if (!username || !email || !role) {
-    return res.status(400).json({ error: "Champs obligatoires manquants (nom, email, rôle)." });
-  }
+  const body = validateBody(createUserSchema, req.body, res);
+  if (!body) return;
+  const { username, email, role, permissions } = body;
 
   const db = getDB();
-  
+
   // Check duplicate email
   const exists = db.users.some((u: User) => u.email.toLowerCase() === email.toLowerCase());
   if (exists) {
-    return res.status(400).json({ error: "Un utilisateur avec cette adresse email existe déjà." });
+    return sendApiError(res, 409, "USER_CONFLICT", "Un utilisateur avec cette adresse email existe déjà.");
   }
 
-  const defaultPerms = role === "admin" 
+  const defaultPerms = role === "admin"
     ? { canRequest: true, canApprove: true, canReject: true, canManageSettings: true }
     : { canRequest: true, canApprove: false, canReject: false, canManageSettings: false };
 
@@ -6631,11 +6779,11 @@ app.post("/api/users", requireAdmin, (req, res) => {
     username,
     email: email.toLowerCase(),
     role,
-    permissions: permissions || defaultPerms
+    permissions: permissions ? { ...defaultPerms, ...permissions } : defaultPerms
   };
 
   db.users.push(newUser);
-  
+
   db.logs.unshift({
     id: "log_user_" + Date.now(),
     timestamp: new Date().toISOString(),
@@ -6651,13 +6799,15 @@ app.post("/api/users", requireAdmin, (req, res) => {
 // Update user details & permissions
 app.put("/api/users/:id", requireAdmin, (req, res) => {
   const { id } = req.params;
-  const { username, email, role, permissions } = req.body;
+  const body = validateBody(updateUserSchema, req.body, res);
+  if (!body) return;
+  const { username, email, role, permissions } = body;
 
   const db = getDB();
   const userIndex = db.users.findIndex((u: User) => u.id === id);
 
   if (userIndex === -1) {
-    return res.status(404).json({ error: "Utilisateur introuvable." });
+    return sendApiError(res, 404, "NOT_FOUND", "Utilisateur introuvable.");
   }
 
   const user = db.users[userIndex];
@@ -6667,14 +6817,20 @@ app.put("/api/users/:id", requireAdmin, (req, res) => {
 
   // Prevent demoting or stripping admin privileges from the primary or last remaining admin (GHSA-g9pp-m4jq-g5jr)
   if ((isPrimaryAdmin || isLastAdmin) && role && role !== "admin") {
-    return res.status(403).json({
-      error: "Action interdite : impossible de retirer le rôle administrateur au compte administrateur principal ou dernier administrateur."
-    });
+    return sendApiError(
+      res,
+      403,
+      "FORBIDDEN",
+      "Action interdite : impossible de retirer le rôle administrateur au compte administrateur principal ou dernier administrateur."
+    );
   }
   if ((isPrimaryAdmin || isLastAdmin) && permissions && permissions.canManageSettings === false) {
-    return res.status(403).json({
-      error: "Action interdite : impossible de retirer les permissions d'administration au compte administrateur principal ou dernier administrateur."
-    });
+    return sendApiError(
+      res,
+      403,
+      "FORBIDDEN",
+      "Action interdite : impossible de retirer les permissions d'administration au compte administrateur principal ou dernier administrateur."
+    );
   }
 
   if (username) user.username = username;
@@ -6702,13 +6858,13 @@ app.delete("/api/users/:id", requireAdmin, (req, res) => {
   const user = db.users.find((u: User) => u.id === id);
 
   if (!user) {
-    return res.status(404).json({ error: "Utilisateur de la base introuvable." });
+    return sendApiError(res, 404, "NOT_FOUND", "Utilisateur de la base introuvable.");
   }
 
   // Prevent deleting the primary admin or the last remaining admin
   const adminCount = db.users.filter((u: User) => u.role === "admin").length;
   if (user.email?.toLowerCase() === "hley59@gmail.com" || (user.role === "admin" && adminCount <= 1)) {
-    return res.status(403).json({ error: "Action interdite : vous ne pouvez pas supprimer l'administrateur principal ou le dernier administrateur." });
+    return sendApiError(res, 403, "FORBIDDEN", "Action interdite : vous ne pouvez pas supprimer l'administrateur principal ou le dernier administrateur.");
   }
 
   db.users = db.users.filter((u: User) => u.id !== id);
@@ -6730,9 +6886,7 @@ app.delete("/api/users/:id", requireAdmin, (req, res) => {
 app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   console.error("Unhandled Express API error:", err?.message || err);
   if (!res.headersSent) {
-    res.status(err?.status || 500).json({
-      error: "Erreur interne du serveur."
-    });
+    sendApiError(res, err?.status || 500, "INTERNAL_ERROR", "Erreur interne du serveur.");
   }
 });
 

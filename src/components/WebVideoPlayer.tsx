@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { getApiErrorMessage } from '../lib/apiError';
 import { createPortal } from 'react-dom';
 import Hls from 'hls.js';
 import {
@@ -269,7 +270,7 @@ export function WebVideoPlayer({
     fetch(`/api/jellyfin/playback?${params.toString()}`)
       .then(async (res) => {
         const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Impossible de charger la vidéo.');
+        if (!res.ok) throw new Error(getApiErrorMessage(data, 'Impossible de charger la vidéo.'));
         return data as PlaybackInfo;
       })
       .then((data) => {

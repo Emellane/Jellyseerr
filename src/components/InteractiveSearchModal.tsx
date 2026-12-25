@@ -1,4 +1,5 @@
 ﻿import React, { useState, useEffect, useMemo } from 'react';
+import { getApiErrorMessage } from '../lib/apiError';
 import {
   X,
   Search,
@@ -152,7 +153,7 @@ export const InteractiveSearchModal: React.FC<InteractiveSearchModalProps> = ({
         setReleases(data.releases || []);
         setIsCached(Boolean(data.cached));
       } else {
-        setError(data.error || "Impossible d'interroger les indexeurs.");
+        setError(getApiErrorMessage(data, "Impossible d'interroger les indexeurs."));
       }
     } catch {
       setError('Erreur réseau lors de la recherche des releases.');
@@ -278,7 +279,7 @@ export const InteractiveSearchModal: React.FC<InteractiveSearchModalProps> = ({
           setTimeout(onGrabSuccess, 1200);
         }
       } else {
-        setGrabError(data.error || "Échec de l'envoi de la release.");
+        setGrabError(getApiErrorMessage(data, "Échec de l'envoi de la release."));
       }
     } catch {
       setGrabError("Erreur réseau lors de l'envoi de la release.");

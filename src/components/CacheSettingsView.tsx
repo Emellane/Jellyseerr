@@ -1,4 +1,5 @@
 ﻿import React, { useState, useEffect } from 'react';
+import { getApiErrorMessage } from '../lib/apiError';
 import {
   Database,
   Trash2,
@@ -91,7 +92,7 @@ export function CacheSettingsView() {
       } else {
         setToast({
           type: 'error',
-          message: data.error || 'Erreur lors du vidage du cache.',
+          message: getApiErrorMessage(data, 'Erreur lors du vidage du cache.'),
         });
       }
     } catch {

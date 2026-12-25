@@ -1,4 +1,5 @@
 ﻿import React, { useState, useEffect } from 'react';
+import { getApiErrorMessage } from '../lib/apiError';
 import { Search, Download, Loader2, RefreshCw, Check, AlertCircle, ShieldAlert } from 'lucide-react';
 import { DownloadItem } from './DownloadsView';
 
@@ -59,7 +60,7 @@ export const InteractiveReleaseSearch: React.FC<InteractiveReleaseSearchProps> =
       if (res.ok && data.success) {
         setReleases(data.releases || []);
       } else {
-        setError(data.error || 'Impossible d\'interroger les indexeurs.');
+        setError(getApiErrorMessage(data, 'Impossible d\'interroger les indexeurs.'));
       }
     } catch (err: any) {
       setError('Erreur de connexion lors de la recherche interactive.');
@@ -93,7 +94,7 @@ export const InteractiveReleaseSearch: React.FC<InteractiveReleaseSearchProps> =
           setTimeout(onReleaseGrabbed, 1500);
         }
       } else {
-        setError(data.error || 'Erreur lors de l\'envoi de la release.');
+        setError(getApiErrorMessage(data, 'Erreur lors de l\'envoi de la release.'));
       }
     } catch {
       setError('Erreur réseau lors de l\'envoi de la release.');
