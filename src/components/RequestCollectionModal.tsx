@@ -1,7 +1,7 @@
 ﻿import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { X, Check, Loader2, Folder, UserCheck, Tag, Info, ShieldCheck, CheckSquare, Square, Layers, Sparkles, HardDrive } from 'lucide-react';
-import { CollectionItem, CollectionPart, User, RootFolderInfo } from '../types';
+import { X, Check, Loader2, Folder, UserCheck, Tag, ShieldCheck, CheckSquare, Square, Layers, Sparkles, HardDrive } from 'lucide-react';
+import { CollectionItem, User, RootFolderInfo } from '../types';
 
 interface RequestCollectionModalProps {
   isOpen: boolean;

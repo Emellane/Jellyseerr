@@ -1,7 +1,7 @@
 import initSqlJs from "sql.js";
 import fs from "fs";
 import path from "path";
-import { MediaItem, MediaRequest, AppSettings, ActivityLog, User } from "../src/types.js";
+import { MediaItem, MediaRequest, ActivityLog, User } from "../src/types.js";
 
 const DATA_DIR = path.join(process.cwd(), "data");
 const DB_FILE = path.join(DATA_DIR, "jellyseerr.sqlite");

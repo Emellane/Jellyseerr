@@ -135,7 +135,7 @@ export class CacheStore {
     let totalKeyBytes = 0;
     let totalValueBytes = 0;
 
-    for (const [key, entry] of this.map.entries()) {
+    for (const [, entry] of this.map.entries()) {
       if (entry.expiry <= now) {
         continue;
       }

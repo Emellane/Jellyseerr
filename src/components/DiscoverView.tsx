@@ -1,10 +1,6 @@
 ﻿import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
-  Film, 
-  Tv, 
-  Search, 
-  Sparkles, 
   Check, 
   Clock, 
   Loader2, 
@@ -485,26 +481,6 @@ export default function DiscoverView({
         );
       default:
         return null;
-    }
-  };
-
-  // Request status pill helper for "Demandes récentes" section
-  const renderRequestStatusPill = (status: string) => {
-    switch (status) {
-      case 'available':
-        return <span className="bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 text-[10px] font-bold px-2 py-0.5 rounded-md uppercase tracking-wider">{t('status.available')}</span>;
-      case 'partially_available':
-        return <span className="bg-emerald-500/15 text-emerald-300 border border-emerald-400/30 text-[10px] font-bold px-2 py-0.5 rounded-md uppercase tracking-wider">{t('status.partial')}</span>;
-      case 'error':
-        return <span className="bg-amber-500/20 text-amber-400 border border-amber-500/35 text-[10px] font-bold px-2 py-0.5 rounded-md uppercase tracking-wider flex items-center gap-1"><AlertTriangle size={10} /> {t('status.errorShort')}</span>;
-      case 'approved':
-      case 'downloading':
-        return <span className="bg-blue-500/20 text-blue-400 border border-blue-500/30 text-[10px] font-bold px-2 py-0.5 rounded-md uppercase tracking-wider flex items-center gap-1"><Loader2 size={10} className="animate-spin" /> {t('status.processing')}</span>;
-      case 'declined':
-        return <span className="bg-rose-500/20 text-rose-400 border border-rose-500/30 text-[10px] font-bold px-2 py-0.5 rounded-md uppercase tracking-wider">{t('status.declined')}</span>;
-      case 'pending':
-      default:
-        return <span className="bg-zinc-800/80 text-zinc-200 border border-zinc-700 text-[10px] font-bold px-2 py-0.5 rounded-md uppercase tracking-wider">{t('status.pending')}</span>;
     }
   };
 

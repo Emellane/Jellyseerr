@@ -1,5 +1,4 @@
 ﻿import React, { useState } from 'react';
-import { motion } from 'motion/react';
 import { PosterGridSkeleton } from './Skeleton';
 import { getTmdbPosterSrc, getTmdbPosterSrcSet, POSTER_SIZES } from '../utils/imagePerf';
 import { 
@@ -9,12 +8,8 @@ import {
   Sparkles, 
   Loader2, 
   Film, 
-  Tv, 
   Check, 
-  Download, 
   Clock, 
-  Ban, 
-  Plus, 
   Star,
   Filter,
   Layers,

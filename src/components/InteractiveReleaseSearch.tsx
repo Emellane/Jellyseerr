@@ -1,5 +1,5 @@
 ﻿import React, { useState, useEffect } from 'react';
-import { Search, Download, Loader2, RefreshCw, Check, AlertCircle, Sparkles, ShieldAlert, ArrowUpRight } from 'lucide-react';
+import { Search, Download, Loader2, RefreshCw, Check, AlertCircle, ShieldAlert } from 'lucide-react';
 import { DownloadItem } from './DownloadsView';
 
 function formatBytes(bytes: number, decimals = 1): string {

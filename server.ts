@@ -14,17 +14,14 @@ import {
   cleanUrl,
   resolveArrImageUrl,
   buildJellyfinHeaders,
-  JellyfinClient,
-  RadarrClient,
-  SonarrClient
+  JellyfinClient
 } from "./server/clients/index.js";
 import {
   createQBittorrentClient,
   formatQBitSpeed,
   formatQBitEta,
   mapQBitState,
-  QBitTorrent,
-  QBitTransferInfo
+  QBitTorrent
 } from "./server/qbittorrent";
 import {
   getSQLiteDB,
@@ -32,14 +29,8 @@ import {
   dbGetSeries,
   deduplicateMediaItems,
   dbGetLibraries,
-  dbUpsertLibrary,
   dbToggleLibrary,
-  dbGetRequests,
   dbGetScanState,
-  dbUpdateScanState,
-  dbGetLogs,
-  dbAddLog,
-  dbGetUsers,
   dbUpsertMovie,
   dbUpsertSeries,
   dbGetJobs,
@@ -67,7 +58,6 @@ import {
   radarrCacheStore,
   sonarrCacheStore,
   jellyfinCacheStore,
-  tvdbCacheStore,
   getAllCacheStats,
   clearCacheById
 } from "./server/cache.js";
@@ -405,9 +395,6 @@ async function fetchJellyfinItems(settings: AppSettings, type?: "movie" | "tv"):
     const res = await client.getItems({ type, limit: 50 });
     if (!res.ok || !res.data?.Items) return [];
 
-    const url = cleanUrl(settings.jellyfinUrl);
-    const apiKey = (settings.jellyfinApiKey || "").trim();
-
     const items = await Promise.all(res.data.Items.map(async (item: any) => {
       const isSeries = item.Type === "Series";
       const mediaType = isSeries ? "tv" as const : "movie" as const;
@@ -571,393 +558,6 @@ const FALLBACK_TMDB_KEYS = [
   "a5064d3737359dd93eb556d29a4162df",
   "bc50218d91157b1ba4f142ef7baaa6a0",
   "e9e9d8da18ae29fc430845952232787c"
-];
-
-const MOCK_TMDB_DATABASE: (MediaItem & { seasons?: any[] })[] = [
-  {
-    id: "movie_1234501",
-    title: "Spider-Man : Brand New Day",
-    type: "movie",
-    overview: "Peter Parker tente d'assumer son quotidien d'étudiant tout en affrontant une nouvelle menace redoutable sur New York dans ce nouveau chapitre spectaculaire.",
-    releaseDate: "2026-07-29",
-    rating: 8.4,
-    genres: ["Action", "Aventure", "Science-Fiction"],
-    posterUrl: "https://image.tmdb.org/t/p/w500/8cdWjvZQUExSuY2p1RyQRFmJtY5.jpg",
-    backdropUrl: "https://image.tmdb.org/t/p/original/yDHYTfA3R0jFYba16jBB1jv8vZ0.jpg",
-    cast: ["Tom Holland", "Zendaya", "Jacob Batalon"],
-    creator: "Marvel Studios / Sony",
-    status: "none"
-  },
-  {
-    id: "movie_1234502",
-    title: "Supergirl",
-    type: "movie",
-    overview: "Vérité. Justice. Kara Zor-El entreprend une traversée galactique épique pour protéger l'avenir et venger sa terre natale.",
-    releaseDate: "2026-07-01",
-    rating: 8.1,
-    genres: ["Action", "Aventure", "Science-Fiction"],
-    posterUrl: "https://image.tmdb.org/t/p/w500/vpnVM9B6NMmQpEZaE1basLZDoBC.jpg",
-    backdropUrl: "https://image.tmdb.org/t/p/original/stKGOm8UyhuLPR92h14rMvYwZwx.jpg",
-    cast: ["Milly Alcock", "Matthias Schoenaerts"],
-    creator: "Craig Gillespie",
-    status: "none"
-  },
-  {
-    id: "movie_1234503",
-    title: "L'Odyssée",
-    type: "movie",
-    overview: "Vingt ans après son départ pour la guerre de Troie, le roi Ulysse rentre enfin à Ithaque, mais son voyage est parsemé d'aventures et d'épreuves mythologiques.",
-    releaseDate: "2026-03-15",
-    rating: 8.3,
-    genres: ["Aventure", "Drame", "Histoire"],
-    posterUrl: "https://image.tmdb.org/t/p/w500/stKGOm8UyhuLPR92h14rMvYwZwx.jpg",
-    backdropUrl: "https://image.tmdb.org/t/p/original/xOMo6v6m06H3Nt460g86TIuH6z6.jpg",
-    cast: ["Ralph Fiennes", "Juliette Binoche", "Charlie Plummer"],
-    creator: "Umberto Pasolini",
-    status: "none"
-  },
-  {
-    id: "movie_1234504",
-    title: "La Bouche du Diable",
-    type: "movie",
-    overview: "Un groupe de chercheurs s'aventure au fond d'une cavité inexplorée et réveille un cauchemar ancestral captif sous la terre.",
-    releaseDate: "2025-10-31",
-    rating: 7.4,
-    genres: ["Horreur", "Thriller"],
-    posterUrl: "https://image.tmdb.org/t/p/w500/b33nnL2vY72w3u3x8Y3x9Y.jpg",
-    backdropUrl: "https://image.tmdb.org/t/p/original/9g2p2w2y9y2w.jpg",
-    cast: ["Sophie Thatcher", "Jack O'Connell"],
-    creator: "David Prior",
-    status: "none"
-  },
-  {
-    id: "movie_1234505",
-    title: "Obsession",
-    type: "movie",
-    overview: "Une attirance passionnée se transforme en un engrenage psychologique dangereux où vérités et illusions s'entremêlent sans fin.",
-    releaseDate: "2025-11-14",
-    rating: 7.6,
-    genres: ["Thriller", "Drame"],
-    posterUrl: "https://image.tmdb.org/t/p/w500/9b27mP1vK2a8xM66t4QjXJ3y.jpg",
-    backdropUrl: "https://image.tmdb.org/t/p/original/h3v3A4tY9zWq820A38xM.jpg",
-    cast: ["Curry Barker", "Michael Cooper Jr."],
-    creator: "Curry Barker",
-    status: "none"
-  },
-  {
-    id: "tv_1234506",
-    title: "Silo",
-    type: "tv",
-    overview: "Dans un avenir toxique et ruineux, une communauté vit dans un géant silo sous-terrain soumis à des règles très strictes pensées pour les protéger.",
-    releaseDate: "2023-05-05",
-    rating: 8.4,
-    genres: ["Sci-Fi & Fantasy", "Drame", "Mystère"],
-    posterUrl: "https://image.tmdb.org/t/p/w500/fqldf2tY9zWq820A38xM.jpg",
-    backdropUrl: "https://image.tmdb.org/t/p/original/v9yZ2pY2zWq.jpg",
-    cast: ["Rebecca Ferguson", "Common", "Tim Robbins", "Harriet Walter"],
-    creator: "Graham Yost",
-    status: "none",
-    seasons: [
-      { seasonNumber: 1, name: "Saison 1", episodeCount: 10, airDate: "2023-05-05" },
-      { seasonNumber: 2, name: "Saison 2", episodeCount: 10, airDate: "2024-11-15" }
-    ]
-  },
-  {
-    id: "tv_1234507",
-    title: "Batman : Le Justicier Masqué",
-    type: "tv",
-    overview: "Bienvenue à Gotham City, une ville rongée par la corruption où un milliardaire déterminé prend les armes sous les traits de Batman.",
-    releaseDate: "2024-08-01",
-    rating: 8.0,
-    genres: ["Animation", "Action & Aventure", "Crime"],
-    posterUrl: "https://image.tmdb.org/t/p/w500/7a42b99pZ7w820.jpg",
-    backdropUrl: "https://image.tmdb.org/t/p/original/9wX9zW.jpg",
-    cast: ["Hamish Linklater", "Christina Ricci", "Minnie Driver"],
-    creator: "Bruce Timm, J.J. Abrams, Matt Reeves",
-    status: "none",
-    seasons: [
-      { seasonNumber: 1, name: "Saison 1", episodeCount: 10, airDate: "2024-08-01" }
-    ]
-  },
-  {
-    id: "movie_1234508",
-    title: "Les Maîtres de l'Univers",
-    type: "movie",
-    overview: "Musclor et ses alliés défendent Eternia et le Château des Ombres contre les forces maléfiques de Skeletor.",
-    releaseDate: "2026-06-05",
-    rating: 7.8,
-    genres: ["Action", "Aventure", "Sci-Fi & Fantasy"],
-    posterUrl: "https://image.tmdb.org/t/p/w500/8Gxv8gS6967v6Y0667vkh5Xt.jpg",
-    backdropUrl: "https://image.tmdb.org/t/p/original/fm6f967v6Y0667vkh5X.jpg",
-    cast: ["Nicholas Galitzine", "Camila Mendes"],
-    creator: "Travis Knight",
-    status: "none"
-  },
-  {
-    id: "movie_1234509",
-    title: "Disclosure Day",
-    type: "movie",
-    overview: "Une enquête choc sur les dossiers confidentiels et les révélations de défense les plus secrètes de l'histoire moderne.",
-    releaseDate: "2025-09-12",
-    rating: 7.7,
-    genres: ["Documentaire", "Science-Fiction"],
-    posterUrl: "https://image.tmdb.org/t/p/w500/gEU2Qv6vK67v6Y0667vkh5X.jpg",
-    backdropUrl: "https://image.tmdb.org/t/p/original/rAiY6v6m06H3Nt460g86TIuH6z6.jpg",
-    cast: ["Les Stroud", "Stanton Friedman"],
-    creator: "James Fox",
-    status: "none"
-  },
-  {
-    id: "movie_1234510",
-    title: "Vaiana 2",
-    type: "movie",
-    overview: "Après avoir reçu un appel inattendu de ses ancêtres navigateurs, Vaiana entreprend un voyage vers les mers lointaines de l'Océanie.",
-    releaseDate: "2024-11-27",
-    rating: 7.8,
-    genres: ["Animation", "Aventure", "Famille"],
-    posterUrl: "https://image.tmdb.org/t/p/w500/edv5as6967v6Y0667vkh5Xt.jpg",
-    backdropUrl: "https://image.tmdb.org/t/p/original/s3T1v6m06H3Nt460g86TIuH6z6.jpg",
-    cast: ["Auli'i Cravalho", "Dwayne Johnson"],
-    creator: "David G. Derrick Jr.",
-    status: "none"
-  },
-  {
-    id: "movie_969492",
-    title: "Dune : Deuxième Partie",
-    type: "movie",
-    overview: "Paul Atreides s'unit à Chani et aux Fremen tout en préparant sa revanche contre les conspirateurs qui ont détruit sa famille. Face à un choix entre l'amour de sa vie et le destin de l'univers connu, il s'efforce de prévenir un avenir terrible que lui seul peut prédire.",
-    releaseDate: "2024-02-27",
-    rating: 8.3,
-    genres: ["Science-Fiction", "Aventure", "Drame"],
-    posterUrl: "https://image.tmdb.org/t/p/w500/8b8m669g7gAd27XmXKsa6vI7uqc.jpg",
-    backdropUrl: "https://image.tmdb.org/t/p/original/xOMo6v6m06H3Nt460g86TIuH6z6.jpg",
-    cast: ["Timothée Chalamet", "Zendaya", "Rebecca Ferguson", "Javier Bardem", "Austin Butler", "Florence Pugh"],
-    creator: "Denis Villeneuve",
-    status: "none"
-  },
-  {
-    id: "movie_533535",
-    title: "Deadpool & Wolverine",
-    type: "movie",
-    overview: "Wolverine se remet de ses blessures lorsqu'il croise le chemin de Deadpool, qui a voyagé dans le temps pour le soigner dans l'espoir de devenir amis et de faire équipe pour vaincre un ennemi commun.",
-    releaseDate: "2024-07-24",
-    rating: 7.7,
-    genres: ["Action", "Comédie", "Science-Fiction"],
-    posterUrl: "https://image.tmdb.org/t/p/w500/8cdWjvZQUExSuY2p1RyQRFmJtY5.jpg",
-    backdropUrl: "https://image.tmdb.org/t/p/original/yDHYTfA3R0jFYba16jBB1jv8vZ0.jpg",
-    cast: ["Ryan Reynolds", "Hugh Jackman", "Emma Corrin", "Morena Baccarin", "Rob Delaney"],
-    creator: "Shawn Levy",
-    status: "none"
-  },
-  {
-    id: "movie_1022789",
-    title: "Vice-Versa 2",
-    type: "movie",
-    overview: "Fraîchement diplômée du collège, Riley est désormais une adolescente. Ce changement soudain perturbe le quartier général des Émotions.",
-    releaseDate: "2024-06-12",
-    rating: 7.6,
-    genres: ["Animation", "Famille", "Comédie"],
-    posterUrl: "https://image.tmdb.org/t/p/w500/vpnVM9B6NMmQpEZaE1basLZDoBC.jpg",
-    backdropUrl: "https://image.tmdb.org/t/p/original/stKGOm8UyhuLPR92h14rMvYwZwx.jpg",
-    cast: ["Amy Poehler", "Maya Hawke", "Kensington Tallman", "Liza Lapira"],
-    creator: "Kelsey Mann",
-    status: "none"
-  },
-  {
-    id: "movie_926393",
-    title: "Gladiator II",
-    type: "movie",
-    overview: "Des années après avoir assisté à la mort du héros révéré Maximus aux mains de son oncle, Lucius doit forcer l'entrée du Colisée après que sa maison ait été conquise par les empereurs tyranniques.",
-    releaseDate: "2024-11-13",
-    rating: 6.8,
-    genres: ["Action", "Aventure", "Drame"],
-    posterUrl: "https://image.tmdb.org/t/p/w500/9b27mP1vK2a8xM66t4QjXJ3y.jpg",
-    backdropUrl: "https://image.tmdb.org/t/p/original/h3v3A4tY9zWq820A38xM.jpg",
-    cast: ["Paul Mescal", "Pedro Pascal", "Denzel Washington", "Connie Nielsen"],
-    creator: "Ridley Scott",
-    status: "none"
-  },
-  {
-    id: "movie_872585",
-    title: "Oppenheimer",
-    type: "movie",
-    overview: "Un biopic de J. Robert Oppenheimer, le physicien théoricien américain qui a dirigé le laboratoire de Los Alamos pendant la Seconde Guerre mondiale, menant à la création de la bombe atomique.",
-    releaseDate: "2023-07-19",
-    rating: 8.1,
-    genres: ["Drame", "Histoire"],
-    posterUrl: "https://image.tmdb.org/t/p/w500/8Gxv8gS6967v6Y0667vkh5Xt.jpg",
-    backdropUrl: "https://image.tmdb.org/t/p/original/fm6f967v6Y0667vkh5X.jpg",
-    cast: ["Cillian Murphy", "Emily Blunt", "Matt Damon", "Robert Downey Jr.", "Florence Pugh"],
-    creator: "Christopher Nolan",
-    status: "none"
-  },
-  {
-    id: "movie_157336",
-    title: "Interstellar",
-    type: "movie",
-    overview: "Un groupe d'explorateurs utilise un trou de ver récemment découvert pour dépasser les limites du voyage spatial humain et conquérir les vastes distances d'un voyage interstellaire.",
-    releaseDate: "2014-11-05",
-    rating: 8.4,
-    genres: ["Science-Fiction", "Drame", "Aventure"],
-    posterUrl: "https://image.tmdb.org/t/p/w500/gEU2Qv6vK67v6Y0667vkh5X.jpg",
-    backdropUrl: "https://image.tmdb.org/t/p/original/rAiY6v6m06H3Nt460g86TIuH6z6.jpg",
-    cast: ["Matthew McConaughey", "Anne Hathaway", "Jessica Chastain", "Michael Caine"],
-    creator: "Christopher Nolan",
-    status: "none"
-  },
-  {
-    id: "movie_27205",
-    title: "Inception",
-    type: "movie",
-    overview: "Dom Cobb est un voleur expérimenté dans l'art périlleux de l'extraction, consistant à s'approprier les secrets précieux d'un individu pendant qu'il rêve.",
-    releaseDate: "2010-07-15",
-    rating: 8.4,
-    genres: ["Action", "Science-Fiction", "Aventure"],
-    posterUrl: "https://image.tmdb.org/t/p/w500/edv5as6967v6Y0667vkh5Xt.jpg",
-    backdropUrl: "https://image.tmdb.org/t/p/original/s3T1v6m06H3Nt460g86TIuH6z6.jpg",
-    cast: ["Leonardo DiCaprio", "Joseph Gordon-Levitt", "Elliot Page", "Tom Hardy"],
-    creator: "Christopher Nolan",
-    status: "none"
-  },
-  {
-    id: "movie_108419",
-    title: "Alien: Romulus",
-    type: "movie",
-    overview: "Alors qu'ils fouillent les profondeurs d'une station spatiale abandonnée, un groupe de jeunes colonisateurs de l'espace se retrouve face à face avec la forme de vie la plus effrayante de l'univers.",
-    releaseDate: "2024-08-13",
-    rating: 7.3,
-    genres: ["Horreur", "Science-Fiction"],
-    posterUrl: "https://image.tmdb.org/t/p/w500/b33nnL2vY72w3u3x8Y3x9Y.jpg",
-    backdropUrl: "https://image.tmdb.org/t/p/original/9g2p2w2y9y2w.jpg",
-    cast: ["Cailee Spaeny", "David Jonsson", "Archie Renaux", "Isabela Merced"],
-    creator: "Fede Álvarez",
-    status: "none"
-  },
-  {
-    id: "tv_66732",
-    title: "Stranger Things",
-    type: "tv",
-    overview: "Quand un jeune garçon disparaît de manière mystérieuse, une petite ville découvre un mystère sous-jacent, des expériences gouvernementales secrètes, des forces surnaturelles terrifiantes.",
-    releaseDate: "2016-07-15",
-    rating: 8.6,
-    genres: ["Science-Fiction & Fantasy", "Drame", "Mystère"],
-    posterUrl: "https://image.tmdb.org/t/p/w500/49WJfeN0mYvY967v6Y0667vkh5X.jpg",
-    backdropUrl: "https://image.tmdb.org/t/p/original/56v2DnL5vYmYvY967v6Y0667vkh5.jpg",
-    cast: ["Millie Bobby Brown", "Finn Wolfhard", "Winona Ryder", "David Harbour"],
-    creator: "The Duffer Brothers",
-    status: "none",
-    seasons: [
-      { seasonNumber: 1, name: "Saison 1", episodeCount: 8, airDate: "2016-07-15" },
-      { seasonNumber: 2, name: "Saison 2", episodeCount: 9, airDate: "2017-10-27" },
-      { seasonNumber: 3, name: "Saison 3", episodeCount: 8, airDate: "2019-07-04" },
-      { seasonNumber: 4, name: "Saison 4", episodeCount: 9, airDate: "2022-05-27" }
-    ]
-  },
-  {
-    id: "tv_94605",
-    title: "Arcane",
-    type: "tv",
-    overview: "Au cœur du conflit entre les cités jumelles de Piltover et Zaun, deux sœurs se battent dans les camps opposés d'une guerre entre technologies magiques et convictions incompatibles.",
-    releaseDate: "2021-11-06",
-    rating: 8.7,
-    genres: ["Animation", "Sci-Fi & Fantasy", "Action & Aventure"],
-    posterUrl: "https://image.tmdb.org/t/p/w500/fqldf2tY9zWq820A38xM.jpg",
-    backdropUrl: "https://image.tmdb.org/t/p/original/v9yZ2pY2zWq.jpg",
-    cast: ["Hailee Steinfeld", "Ella Purnell", "Kevin Alejandro", "Katie Leung"],
-    creator: "Christian Linke, Alex Yee",
-    status: "none",
-    seasons: [
-      { seasonNumber: 1, name: "Saison 1", episodeCount: 9, airDate: "2021-11-06" },
-      { seasonNumber: 2, name: "Saison 2", episodeCount: 9, airDate: "2024-11-09" }
-    ]
-  },
-  {
-    id: "tv_105452",
-    title: "Castlevania: Nocturne",
-    type: "tv",
-    overview: "En pleine Révolution française, Richter Belmont se bat pour défendre l'héritage de sa famille et empêcher l'avènement d'un impitoyable vampire assoiffé de pouvoir.",
-    releaseDate: "2023-09-28",
-    rating: 7.9,
-    genres: ["Animation", "Sci-Fi & Fantasy", "Action & Aventure"],
-    posterUrl: "https://image.tmdb.org/t/p/w500/7a42b99pZ7w820.jpg",
-    backdropUrl: "https://image.tmdb.org/t/p/original/9wX9zW.jpg",
-    cast: ["Edward Bluemel", "Pixie Davies", "Thuso Mbedu"],
-    creator: "Clive Bradley",
-    status: "none"
-  },
-  {
-    id: "tv_1396",
-    title: "Breaking Bad",
-    type: "tv",
-    overview: "Un professeur de chimie de lycée atteint d'un cancer du poumon en phase terminale s'associe à l'un de ses anciens élèves pour fabriquer et vendre de la méthamphétamine.",
-    releaseDate: "2008-01-20",
-    rating: 8.9,
-    genres: ["Drame", "Crime"],
-    posterUrl: "https://image.tmdb.org/t/p/w500/ztkUQv6967v6Y0667vkh5Xt.jpg",
-    backdropUrl: "https://image.tmdb.org/t/p/original/967v6Y0667vkh5Xt.jpg",
-    cast: ["Bryan Cranston", "Aaron Paul", "Anna Gunn", "Bob Odenkirk"],
-    creator: "Vince Gilligan",
-    status: "none",
-    seasons: [
-      { seasonNumber: 1, name: "Saison 1", episodeCount: 7, airDate: "2008-01-20" },
-      { seasonNumber: 2, name: "Saison 2", episodeCount: 13, airDate: "2009-03-08" },
-      { seasonNumber: 3, name: "Saison 3", episodeCount: 13, airDate: "2010-03-21" },
-      { seasonNumber: 4, name: "Saison 4", episodeCount: 13, airDate: "2011-07-17" },
-      { seasonNumber: 5, name: "Saison 5", episodeCount: 16, airDate: "2012-07-15" }
-    ]
-  },
-  {
-    id: "tv_100088",
-    title: "The Last of Us",
-    type: "tv",
-    overview: "Vingt ans après la destruction de la civilisation moderne, Joel, un survivant endurci, est engagé pour faire sortir Ellie, une jeune fille de 14 ans, d'une zone de quarantaine oppressive.",
-    releaseDate: "2023-01-15",
-    rating: 8.7,
-    genres: ["Drame", "Action & Aventure", "Sci-Fi & Fantasy"],
-    posterUrl: "https://image.tmdb.org/t/p/w500/uKV67v6Y0667vkh5Xt.jpg",
-    backdropUrl: "https://image.tmdb.org/t/p/original/uKV67v6Y0667vkh5XtB.jpg",
-    cast: ["Pedro Pascal", "Bella Ramsey", "Gabriel Luna", "Anna Torv"],
-    creator: "Craig Mazin, Neil Druckmann",
-    status: "none",
-    seasons: [
-      { seasonNumber: 1, name: "Saison 1", episodeCount: 9, airDate: "2023-01-15" }
-    ]
-  },
-  {
-    id: "tv_94997",
-    title: "House of the Dragon",
-    type: "tv",
-    overview: "L'histoire de la famille Targaryen, 200 ans avant les événements de Game of Thrones, retraçant les origines de la guerre civile connue sous le nom de 'La Danse des Dragons'.",
-    releaseDate: "2022-08-21",
-    rating: 8.4,
-    genres: ["Drame", "Sci-Fi & Fantasy", "Action & Aventure"],
-    posterUrl: "https://image.tmdb.org/t/p/w500/z2YmYvY967v6Y0667vkh5.jpg",
-    backdropUrl: "https://image.tmdb.org/t/p/original/z2YmYvY967v6Y0667vkh5B.jpg",
-    cast: ["Matt Smith", "Emma D'Arcy", "Olivia Cooke", "Rhys Ifans"],
-    creator: "George R. R. Martin, Ryan Condal",
-    status: "none",
-    seasons: [
-      { seasonNumber: 1, name: "Saison 1", episodeCount: 10, airDate: "2022-08-21" },
-      { seasonNumber: 2, name: "Saison 2", episodeCount: 8, airDate: "2024-06-16" }
-    ]
-  },
-  {
-    id: "tv_126308",
-    title: "Fallout",
-    type: "tv",
-    overview: "200 ans après l'apocalypse, les habitants des luxueux abris anti-atomiques sont forcés de retourner dans le paysage d'enfer irradié que leurs ancêtres ont laissé derrière eux.",
-    releaseDate: "2024-04-10",
-    rating: 8.4,
-    genres: ["Sci-Fi & Fantasy", "Action & Aventure", "Comédie"],
-    posterUrl: "https://image.tmdb.org/t/p/w500/p9t91w2yZ9w.jpg",
-    backdropUrl: "https://image.tmdb.org/t/p/original/9g2p.jpg",
-    cast: ["Ella Purnell", "Aaron Moten", "Walton Goggins"],
-    creator: "Geneva Robertson-Dworet, Graham Wagner",
-    status: "none",
-    seasons: [
-      { seasonNumber: 1, name: "Saison 1", episodeCount: 8, airDate: "2024-04-10" }
-    ]
-  }
 ];
 
 // TMDB In-Memory Cache for performance & rate limiting (namespaced by active language)
@@ -3324,9 +2924,6 @@ app.get("/api/media/search", async (req, res) => {
 
   // 2. If TMDB results are empty or none, try Radarr/Sonarr lookups as fallback
   if (results.length === 0) {
-    let radarrSearched = false;
-    let sonarrSearched = false;
-
     if (db.settings.radarrEnabled && db.settings.radarrUrl && db.settings.radarrApiKey) {
       try {
         let url = db.settings.radarrUrl.trim();
@@ -3359,7 +2956,6 @@ app.get("/api/media/search", async (req, res) => {
             };
           });
           results.push(...mappedMovies);
-          radarrSearched = true;
         }
       } catch (err) {
         console.error("Error searching through Radarr fallback:", err);
@@ -3398,7 +2994,6 @@ app.get("/api/media/search", async (req, res) => {
             };
           });
           results.push(...mappedSeries);
-          sonarrSearched = true;
         }
       } catch (err) {
         console.error("Error searching through Sonarr fallback:", err);
@@ -5755,7 +5350,7 @@ app.post("/api/media/manage/delete-agent", requireAdmin, async (req, res) => {
 
 // Management Endpoint: Reset request data
 app.post("/api/media/manage/reset-request", requireAdmin, (req, res) => {
-  const { mediaId, title, type } = req.body;
+  const { mediaId, title } = req.body;
   const db = getDB();
 
   db.requests = db.requests.filter((r: MediaRequest) =>

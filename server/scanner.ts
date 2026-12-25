@@ -7,17 +7,14 @@ import {
   dbUpsertLibrary,
   dbUpsertMovie,
   dbUpsertSeries,
-  dbGetRequests,
-  dbUpsertRequest,
   dbAddLog,
   JellyfinLibrary
 } from "./db.js";
-import { AppSettings, MediaItem, ActivityLog } from "../src/types.js";
+import { AppSettings } from "../src/types.js";
 import {
   createJellyfinClient,
   createRadarrClient,
   createSonarrClient,
-  cleanUrl,
   resolveArrImageUrl
 } from "./clients/index.js";
 

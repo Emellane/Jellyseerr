@@ -1,8 +1,6 @@
 ﻿import React, { useState, useEffect, useRef } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
 import { 
   ChevronLeft, 
-  Filter, 
   X, 
   Star, 
   Check, 
@@ -10,9 +8,6 @@ import {
   Loader2, 
   Film, 
   Tv, 
-  SlidersHorizontal,
-  Layers,
-  Tag,
   AlertTriangle
 } from 'lucide-react';
 import { MediaItem, MediaRequest } from '../types';

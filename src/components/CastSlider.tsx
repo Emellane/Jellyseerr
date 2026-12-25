@@ -1,5 +1,5 @@
 ﻿import React, { useEffect, useState, useRef } from 'react';
-import { ChevronLeft, ChevronRight, User, Loader2, Award } from 'lucide-react';
+import { ChevronLeft, ChevronRight, User, Award } from 'lucide-react';
 import { CastMember, CrewMember } from '../types';
 import { useI18n } from '../i18n';
 import { cachedFetchJson } from '../utils/clientCache';

@@ -6,7 +6,6 @@ import {
   Clock,
   Layers,
   Plus,
-  Sparkles,
   Star,
   Film,
   Check,

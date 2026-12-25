@@ -1,22 +1,16 @@
 ﻿import React, { useState, useEffect, useRef } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
 import { HeroDetailSkeleton } from './Skeleton';
 import { 
   User, 
   Film, 
-  Tv, 
   ChevronLeft, 
   ExternalLink, 
   Calendar, 
   MapPin, 
   Star, 
-  CheckCircle, 
   Clock, 
   Loader2, 
   X, 
-  Filter, 
-  ChevronDown,
-  Info,
   Check,
   AlertTriangle
 } from 'lucide-react';

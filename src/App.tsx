@@ -12,45 +12,31 @@ import {
   Clock, 
   Settings, 
   ListRestart, 
-  FileText, 
-  Database, 
-  User, 
-  Play, 
-  Trash2, 
-  ThumbsUp, 
   Check,
-  Sliders, 
-  Sparkles, 
-  HardDrive, 
-  Activity, 
+  Sparkles,
   X,
-  Plus,
-  ArrowRight,
-  Wifi,
   Loader2,
   RefreshCw,
-  RotateCw,
   Users,
-  ShieldCheck,
   ShieldAlert,
   UserPlus,
-  UserCheck,
-  Lock,
-  Unlock,
-  Filter,
-  Smile,
-  Orbit,
-  Download,
-  ChevronRight,
-  Hexagon,
-  AlertTriangle,
-  Flame,
-  Compass,
-  BookOpen,
-  Clapperboard,
-  Wand2,
-  Ghost,
-  Heart,
+  UserCheck, 
+  Lock, 
+  Unlock, 
+  Filter, 
+  Smile, 
+  Orbit, 
+  Download, 
+  ChevronRight, 
+  Hexagon, 
+  AlertTriangle, 
+  Flame, 
+  Compass, 
+  BookOpen, 
+  Clapperboard, 
+  Wand2, 
+  Ghost, 
+  Heart, 
   Zap,
   Swords,
   Landmark,
@@ -58,13 +44,12 @@ import {
   Sun,
   Baby
 } from 'lucide-react';
-import { MediaItem, MediaRequest, AppSettings, ActivityLog, DashboardStats, MediaType, User as UserType, UserRole, UserPermissions } from './types';
+import { MediaItem, MediaRequest, AppSettings, ActivityLog, DashboardStats, User as UserType, UserRole, UserPermissions } from './types';
 import { useI18n } from './i18n';
 import { getTmdbPosterSrc, getTmdbPosterSrcSet, POSTER_SIZES, prefetchPosters } from './utils/imagePerf';
 import { cachedFetchJson, invalidateClientCache } from './utils/clientCache';
 import DiscoverView from './components/DiscoverView';
-import { DiskSpaceStatsCard } from './components/DiskSpaceStatsCard';
-import { PageSuspenseSkeleton, PosterGridSkeleton } from './components/Skeleton';
+import { PageSuspenseSkeleton } from './components/Skeleton';
 
 const MediaDetailView = lazy(() => import('./components/MediaDetailView'));
 const RequestModal = lazy(() => import('./components/RequestModal'));
@@ -79,14 +64,12 @@ const SettingsView = lazy(() => import('./components/SettingsView').then(m => ({
 const DownloadsView = lazy(() => import('./components/DownloadsView').then(m => ({ default: m.DownloadsView })));
 const RequestsView = lazy(() => import('./components/RequestsView').then(m => ({ default: m.RequestsView })));
 const SearchResultsView = lazy(() => import('./components/SearchResultsView').then(m => ({ default: m.SearchResultsView })));
-const CacheSettingsView = lazy(() => import('./components/CacheSettingsView').then(m => ({ default: m.CacheSettingsView })));
 const ProfileView = lazy(() => import('./components/ProfileView').then(m => ({ default: m.ProfileView })));
 
 export default function App() {
   const { lang, toggleLang, t } = useI18n();
   const [activeTab, setActiveTab] = useState<'discover' | 'movies' | 'series' | 'requests' | 'downloads' | 'settings' | 'logs' | 'users' | 'jobs' | 'profile'>('discover');
   const [profileInitialTab, setProfileInitialTab] = useState<'overview' | 'watchlist' | 'preferences'>('overview');
-  const [settingsSubTab, setSettingsSubTab] = useState<'general' | 'cache'>('general');
   const [selectedCollectionId, setSelectedCollectionId] = useState<number | null>(null);
   const [selectedPersonId, setSelectedPersonId] = useState<number | null>(null);
   const [selectedGenreView, setSelectedGenreView] = useState<{
@@ -113,8 +96,6 @@ export default function App() {
   
   // Requests/Stats/Logs structures
   const [requests, setRequests] = useState<MediaRequest[]>([]);
-  const [requestFilterStatus, setRequestFilterStatus] = useState<'all' | 'pending' | 'approved' | 'downloading' | 'available' | 'declined'>('all');
-  const [requestSearchQuery, setRequestSearchQuery] = useState('');
   const [stats, setStats] = useState<DashboardStats>({
     totalRequests: 0,
     pendingRequests: 0,
@@ -153,11 +134,8 @@ export default function App() {
       return 'HD-1080p';
     }
   });
-  const [requestFolder, setRequestFolder] = useState('/media/movies');
   const [movieFolders, setMovieFolders] = useState<any[]>([]);
   const [tvFolders, setTvFolders] = useState<any[]>([]);
-  const [selectedSeasons, setSelectedSeasons] = useState<number[]>([1]);
-  const [autoRequestNewSeasons, setAutoRequestNewSeasons] = useState<boolean>(false);
   const [isSubmitingRequest, setIsSubmitingRequest] = useState(false);
 
   // Status Notification systems
@@ -948,12 +926,6 @@ export default function App() {
   const openRequestModal = async (media: MediaItem) => {
     setSelectedMedia(media);
     setIsRequestModalOpen(false);
-    
-    // Default folder from fetched lists if available
-    const defaultFolder = media.type === 'movie' 
-      ? (movieFolders[0] || '/media/movies') 
-      : (tvFolders[0] || '/media/tv');
-    setRequestFolder(defaultFolder);
 
     try {
       const lookupId = media.tmdbId
@@ -1130,22 +1102,6 @@ export default function App() {
       triggerNotification('error', err.message || "Erreur lors de l'envoi de la demande.");
     } finally {
       setIsSubmitingRequest(false);
-    }
-  };
-
-  const selectAllMissingSeasons = () => {
-    if (selectedMedia && selectedMedia.seasons) {
-      // Find seasons that are not available, pending, approved, or downloading
-      const missing = selectedMedia.seasons
-        .filter((s: any) => s.status !== 'available' && s.status !== 'pending' && s.status !== 'approved' && s.status !== 'downloading')
-        .map((s: any) => s.seasonNumber);
-      
-      // Also preserve the already pre-checked (disabled) ones in the selection
-      const prechecked = selectedMedia.seasons
-        .filter((s: any) => s.status === 'available' || s.status === 'pending' || s.status === 'approved' || s.status === 'downloading')
-        .map((s: any) => s.seasonNumber);
-      
-      setSelectedSeasons([...prechecked, ...missing].sort());
     }
   };
 
@@ -1333,58 +1289,6 @@ export default function App() {
       setTimeout(() => {
         setTestStatus(prev => ({ ...prev, [service]: null }));
       }, 4000);
-    }
-  };
-
-  // Helpers to get badges for requested media
-  const getStatusBadge = (status?: string, progress?: number) => {
-    switch (status) {
-      case 'pending':
-        return (
-          <span className="px-2.5 py-1 text-xs font-semibold rounded-full bg-amber-500/15 text-amber-500 border border-amber-500/35 flex items-center gap-1">
-            <Clock size={12} /> En attente
-          </span>
-        );
-      case 'requested':
-      case 'approved':
-        return (
-          <span className="px-2.5 py-1 text-xs font-semibold rounded-full bg-zinc-800/80 text-zinc-300 border border-zinc-700 flex items-center gap-1">
-            <Check size={12} /> Demandé
-          </span>
-        );
-      case 'error':
-        return (
-          <span className="px-2.5 py-1 text-xs font-semibold rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/35 flex items-center gap-1">
-            <AlertTriangle size={12} /> Erreur {progress ? `(${progress}%)` : ''}
-          </span>
-        );
-      case 'downloading':
-        return (
-          <span className="px-2.5 py-1 text-xs font-semibold rounded-full bg-blue-500/15 text-blue-400 border border-blue-500/35 flex items-center gap-1 animate-pulse">
-            <Loader2 className="animate-spin" size={12} /> Téléchargement
-          </span>
-        );
-      case 'available':
-        return (
-          <span className="px-2.5 py-1 text-xs font-semibold rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/35 flex items-center gap-1">
-            <CheckCircle size={12} /> Sur Jellyfin
-          </span>
-        );
-      case 'partially_available':
-      case 'partially':
-        return (
-          <span className="px-2.5 py-1 text-xs font-semibold rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 flex items-center gap-1">
-            <CheckCircle size={12} /> Partiellement disponible
-          </span>
-        );
-      case 'declined':
-        return (
-          <span className="px-2.5 py-1 text-xs font-semibold rounded-full bg-rose-500/15 text-rose-500 border border-rose-500/35 flex items-center gap-1">
-            <X size={12} /> Refusée
-          </span>
-        );
-      default:
-        return null;
     }
   };
 

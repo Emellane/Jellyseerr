@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, lazy, Suspense } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion } from 'motion/react';
 import { 
   ArrowLeft,
   X, 
@@ -10,9 +10,6 @@ import {
   Star, 
   Loader2, 
   Check, 
-  Tv, 
-  Film,
-  Sparkles,
   ChevronRight,
   ChevronLeft,
   ChevronDown,
@@ -23,7 +20,6 @@ import {
   Layers,
   Eye,
   Settings,
-  Download,
   Search,
   AlertTriangle
 } from 'lucide-react';
