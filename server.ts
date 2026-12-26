@@ -27,6 +27,8 @@ import {
   getSQLiteDB,
   dbGetMovies,
   dbGetSeries,
+  dbGetAvailableMoviesPage,
+  dbGetAvailableSeriesPage,
   deduplicateMediaItems,
   dbGetLibraries,
   dbToggleLibrary,
@@ -2876,21 +2878,6 @@ function matchesLocalGenre(item: MediaItem, genreFilter: string): boolean {
   });
 }
 
-function sortLocalAvailable(items: MediaItem[], sort: string): MediaItem[] {
-  const copy = [...items];
-  switch (sort) {
-    case "release_desc":
-      return copy.sort((a, b) => (b.releaseDate || "").localeCompare(a.releaseDate || ""));
-    case "rating_desc":
-      return copy.sort((a, b) => (b.rating || 0) - (a.rating || 0) || (b.releaseDate || "").localeCompare(a.releaseDate || ""));
-    case "title_asc":
-      return copy.sort((a, b) => (a.title || "").localeCompare(b.title || "", "fr", { sensitivity: "base" }));
-    case "popular":
-    default:
-      return copy.sort((a, b) => (b.releaseDate || "").localeCompare(a.releaseDate || "") || (b.rating || 0) - (a.rating || 0));
-  }
-}
-
 app.get("/api/media/movies", async (req, res) => {
   const page = Math.max(1, parseInt(req.query.page as string) || 1);
   const sort = String(req.query.sort || "popular");
@@ -2902,18 +2889,25 @@ app.get("/api/media/movies", async (req, res) => {
       const limit = 30;
       const offset = (page - 1) * limit;
       const sqliteDB = await getSQLiteDB();
-      const localMovies = dbGetMovies(sqliteDB, 5000, 0).filter(
-        (m) => m.status === "available"
-      );
-      const filtered = genre ? localMovies.filter((m) => matchesLocalGenre(m, genre)) : localMovies;
-      const sorted = sortLocalAvailable(filtered, sort);
-      const slice = sorted.slice(offset, offset + limit);
+      if (!genre) {
+        const { items, total } = dbGetAvailableMoviesPage(sqliteDB, limit, offset, sort);
+        return res.json({
+          results: normalizeMediaImages(items),
+          page,
+          hasMore: offset + limit < total,
+          total,
+          totalPages: Math.max(1, Math.ceil(total / limit))
+        });
+      }
+      const localMovies = dbGetAvailableMoviesPage(sqliteDB, 5000, 0, sort).items;
+      const filtered = localMovies.filter((m) => matchesLocalGenre(m, genre));
+      const slice = filtered.slice(offset, offset + limit);
       return res.json({
         results: normalizeMediaImages(slice),
         page,
-        hasMore: offset + limit < sorted.length,
-        total: sorted.length,
-        totalPages: Math.max(1, Math.ceil(sorted.length / limit))
+        hasMore: offset + limit < filtered.length,
+        total: filtered.length,
+        totalPages: Math.max(1, Math.ceil(filtered.length / limit))
       });
     }
 
@@ -2976,20 +2970,26 @@ app.get("/api/media/series", async (req, res) => {
       const limit = 30;
       const offset = (page - 1) * limit;
       const sqliteDB = await getSQLiteDB();
-      const localSeries = dbGetSeries(sqliteDB, 5000, 0).filter(
-        (s) => s.status === "available" || s.status === "partially_available"
-      );
-      const filtered = genre ? localSeries.filter((s) => matchesLocalGenre(s, genre)) : localSeries;
-      const sorted = sortLocalAvailable(filtered, sort);
-      const slice = sorted.slice(offset, offset + limit);
+      let slice: MediaItem[];
+      let total: number;
+      if (!genre) {
+        const pageRes = dbGetAvailableSeriesPage(sqliteDB, limit, offset, sort);
+        slice = pageRes.items;
+        total = pageRes.total;
+      } else {
+        const localSeries = dbGetAvailableSeriesPage(sqliteDB, 5000, 0, sort).items;
+        const filtered = localSeries.filter((s) => matchesLocalGenre(s, genre));
+        slice = filtered.slice(offset, offset + limit);
+        total = filtered.length;
+      }
       const db = getDB();
       const crossReferenced = await crossReferenceWithJellyfinAndRequests(slice, db.settings, db);
       return res.json({
         results: normalizeMediaImages(crossReferenced),
         page,
-        hasMore: offset + limit < sorted.length,
-        total: sorted.length,
-        totalPages: Math.max(1, Math.ceil(sorted.length / limit))
+        hasMore: offset + limit < total,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / limit))
       });
     }
 

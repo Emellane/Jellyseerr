@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { getApiErrorMessage } from '../lib/apiError';
 import { createPortal } from 'react-dom';
-import Hls from 'hls.js';
+import type Hls from 'hls.js';
 import {
   X,
   Play,
@@ -340,102 +340,123 @@ export function WebVideoPlayer({
       hlsUrl += `&AudioStreamIndex=${selectedAudioIndex}`;
     }
 
-    if (Hls.isSupported()) {
-      const hls = new Hls({
-        enableWorker: true,
-        lowLatencyMode: false,
-        capLevelToPlayerSize: false,
-        startFragPrefetch: true,
-        maxBufferLength: 30,
-        maxMaxBufferLength: 60,
-        backBufferLength: 30,
-        maxBufferHole: 1.5,
-        nudgeOffset: 0.2,
-        nudgeMaxRetry: 10,
-        manifestLoadingTimeOut: 30000,
-        levelLoadingTimeOut: 30000,
-        fragLoadingTimeOut: 45000,
-        fragLoadingMaxRetry: 6,
-        startPosition: pendingSeekRef.current > 0 ? pendingSeekRef.current : 0,
-      });
-      hlsRef.current = hls;
-      hls.loadSource(hlsUrl);
-      hls.attachMedia(video);
+    // Lazy-load hls.js only when HLS playback is actually required (keeps Direct Play chunk lean)
+    let cancelledHls = false;
+    let activeHls: Hls | null = null;
+    const activePlaySessionId = playback.playSessionId;
 
-      let nudgedInitialGap = false;
-      hls.on(Hls.Events.MANIFEST_PARSED, () => {
-        pendingSeekRef.current = 0;
-        video.play().catch(() => {});
-      });
+    const initHls = async () => {
+      let HlsCtor: typeof Hls;
+      try {
+        const mod = await import('hls.js');
+        HlsCtor = mod.default;
+      } catch {
+        if (!cancelledHls) setError('Impossible de charger le moteur HLS.');
+        return;
+      }
+      if (cancelledHls) return;
 
-      hls.on(Hls.Events.FRAG_BUFFERED, () => {
-        // Jellyfin -copyts can leave a small initial PTS gap (e.g. 0.04s - 0.5s) causing Chrome to stall at 0:00
-        if (!nudgedInitialGap && video.buffered.length > 0) {
-          const bufStart = video.buffered.start(0);
-          if (video.currentTime < bufStart) {
-            nudgedInitialGap = true;
-            try {
-              video.currentTime = bufStart + 0.05;
-            } catch {
-              // ignore
+      if (HlsCtor.isSupported()) {
+        const hls = new HlsCtor({
+          enableWorker: true,
+          lowLatencyMode: false,
+          capLevelToPlayerSize: false,
+          startFragPrefetch: true,
+          maxBufferLength: 30,
+          maxMaxBufferLength: 60,
+          backBufferLength: 30,
+          maxBufferHole: 1.5,
+          nudgeOffset: 0.2,
+          nudgeMaxRetry: 10,
+          manifestLoadingTimeOut: 30000,
+          levelLoadingTimeOut: 30000,
+          fragLoadingTimeOut: 45000,
+          fragLoadingMaxRetry: 6,
+          startPosition: pendingSeekRef.current > 0 ? pendingSeekRef.current : 0,
+        });
+        activeHls = hls;
+        hlsRef.current = hls;
+        hls.loadSource(hlsUrl);
+        hls.attachMedia(video);
+
+        let nudgedInitialGap = false;
+        hls.on(HlsCtor.Events.MANIFEST_PARSED, () => {
+          pendingSeekRef.current = 0;
+          video.play().catch(() => {});
+        });
+
+        hls.on(HlsCtor.Events.FRAG_BUFFERED, () => {
+          // Jellyfin -copyts can leave a small initial PTS gap (e.g. 0.04s - 0.5s) causing Chrome to stall at 0:00
+          if (!nudgedInitialGap && video.buffered.length > 0) {
+            const bufStart = video.buffered.start(0);
+            if (video.currentTime < bufStart) {
+              nudgedInitialGap = true;
+              try {
+                video.currentTime = bufStart + 0.05;
+              } catch {
+                // ignore
+              }
             }
           }
-        }
-        if (video.readyState >= 2) {
-          setIsBuffering(false);
-          if (!userPausedRef.current && video.paused && !video.ended) {
-            video.play().catch(() => {});
+          if (video.readyState >= 2) {
+            setIsBuffering(false);
+            if (!userPausedRef.current && video.paused && !video.ended) {
+              video.play().catch(() => {});
+            }
           }
-        }
-      });
+        });
 
-      let mediaErrorRetries = 0;
-      hls.on(Hls.Events.ERROR, (_event, data) => {
-        if (data.fatal) {
-          if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
-            hls.startLoad();
-          } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
-            mediaErrorRetries++;
-            if (isUsingHevcDirectStream && mediaErrorRetries >= 2) {
-              // Auto-fallback from HEVC fMP4 to H.264 TS transcoding if decoder rejects stream (e.g. 10-bit HEVC)
-              if (videoRef.current) pendingSeekRef.current = videoRef.current.currentTime;
-              setHevcFallback(true);
+        let mediaErrorRetries = 0;
+        hls.on(HlsCtor.Events.ERROR, (_event, data) => {
+          if (data.fatal) {
+            if (data.type === HlsCtor.ErrorTypes.NETWORK_ERROR) {
+              hls.startLoad();
+            } else if (data.type === HlsCtor.ErrorTypes.MEDIA_ERROR) {
+              mediaErrorRetries++;
+              if (isUsingHevcDirectStream && mediaErrorRetries >= 2) {
+                // Auto-fallback from HEVC fMP4 to H.264 TS transcoding if decoder rejects stream (e.g. 10-bit HEVC)
+                if (videoRef.current) pendingSeekRef.current = videoRef.current.currentTime;
+                setHevcFallback(true);
+                hls.destroy();
+                return;
+              }
+              hls.recoverMediaError();
+            } else {
+              if (isUsingHevcDirectStream) {
+                if (videoRef.current) pendingSeekRef.current = videoRef.current.currentTime;
+                setHevcFallback(true);
+                hls.destroy();
+                return;
+              }
+              setError('Erreur de lecture du flux HLS. Essayez une autre qualité ou ouvrez sur Jellyfin.');
               hls.destroy();
-              return;
             }
-            hls.recoverMediaError();
-          } else {
-            if (isUsingHevcDirectStream) {
-              if (videoRef.current) pendingSeekRef.current = videoRef.current.currentTime;
-              setHevcFallback(true);
-              hls.destroy();
-              return;
-            }
-            setError('Erreur de lecture du flux HLS. Essayez une autre qualité ou ouvrez sur Jellyfin.');
-            hls.destroy();
           }
-        }
-      });
+        });
+      } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+        video.src = hlsUrl;
+        video.addEventListener('loadedmetadata', applySeekAndPlay, { once: true });
+      } else {
+        setError('Votre navigateur ne supporte pas la lecture HLS.');
+      }
+    };
 
-      const activePlaySessionId = playback.playSessionId;
-      return () => {
-        hls.destroy();
-        hlsRef.current = null;
-        if (activePlaySessionId) {
-          fetch(`/api/jellyfin/stop-transcode?playSessionId=${encodeURIComponent(activePlaySessionId)}`, {
-            method: 'POST',
-          }).catch(() => {});
-        }
-      };
-    } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
-      video.src = hlsUrl;
-      video.addEventListener('loadedmetadata', applySeekAndPlay, { once: true });
-      return () => {
-        video.removeEventListener('loadedmetadata', applySeekAndPlay);
-      };
-    } else {
-      setError('Votre navigateur ne supporte pas la lecture HLS.');
-    }
+    void initHls();
+
+    return () => {
+      cancelledHls = true;
+      video.removeEventListener('loadedmetadata', applySeekAndPlay);
+      if (activeHls) {
+        activeHls.destroy();
+        activeHls = null;
+      }
+      hlsRef.current = null;
+      if (activePlaySessionId) {
+        fetch(`/api/jellyfin/stop-transcode?playSessionId=${encodeURIComponent(activePlaySessionId)}`, {
+          method: 'POST',
+        }).catch(() => {});
+      }
+    };
   }, [isOpen, playback, useDirectPlay, isUsingHevcDirectStream, selectedAudioIndex, selectedBitrate]);
 
   // Sync WebVTT subtitle track visibility

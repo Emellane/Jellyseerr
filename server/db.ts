@@ -66,7 +66,14 @@ export async function getSQLiteDB() {
     }
   }
 
-  saveSQLiteDB(dbInstance);
+  // Automatically cap legacy bloated logs table on boot and reclaim space with VACUUM if needed
+  const prunedCount = dbPruneLogs(dbInstance, MAX_SQLITE_LOGS, true);
+  if (prunedCount > 0) {
+    console.log(`[SQLite] ${prunedCount} anciens logs purgés + VACUUM effectué.`);
+    saveSQLiteDB(dbInstance, true);
+  } else {
+    saveSQLiteDB(dbInstance);
+  }
   return dbInstance;
 }
 
@@ -613,18 +620,8 @@ export function deduplicateMediaItems<T extends MediaItem & { tmdbId?: string; j
 // --- High-level CRUD operations ---
 
 // 1. Movies
-export function dbGetMovies(db: any, limit = 50, offset = 0, search = ""): MediaItem[] {
-  let sql = "SELECT * FROM movies";
-  const params: any[] = [];
-  if (search.trim()) {
-    sql += " WHERE LOWER(title) LIKE ? OR LOWER(overview) LIKE ?";
-    const term = `%${search.trim().toLowerCase()}%`;
-    params.push(term, term);
-  }
-  sql += " ORDER BY release_date DESC";
-
-  const rows = queryAll(db, sql, params);
-  const mapped = rows.map(r => ({
+function mapMovieRow(r: any): MediaItem {
+  return {
     id: r.id,
     tmdbId: r.tmdb_id || undefined,
     jellyfinId: r.jellyfin_id || undefined,
@@ -640,9 +637,55 @@ export function dbGetMovies(db: any, limit = 50, offset = 0, search = ""): Media
     creator: r.creator || "",
     status: r.status || "none",
     progress: r.progress || 0
-  }));
+  };
+}
 
-  return deduplicateMediaItems(mapped).slice(offset, offset + limit);
+function buildAvailableOrderBy(sort: string): string {
+  switch (sort) {
+    case "rating_desc":
+      return "rating DESC, release_date DESC";
+    case "title_asc":
+      return "LOWER(title) ASC";
+    case "release_desc":
+    case "popular":
+    default:
+      return "release_date DESC, rating DESC";
+  }
+}
+
+/**
+ * Indexed SQL pagination for available movies (uses idx_movies_status directly).
+ * Avoids scanning and mapping all rows when no genre filter is active.
+ */
+export function dbGetAvailableMoviesPage(
+  db: any,
+  limit = 30,
+  offset = 0,
+  sort = "popular"
+): { items: MediaItem[]; total: number } {
+  const countRow = queryOne(db, "SELECT COUNT(*) AS cnt FROM movies WHERE status = 'available'");
+  const total = Number(countRow?.cnt || 0);
+  const orderBy = buildAvailableOrderBy(sort);
+  const rows = queryAll(
+    db,
+    `SELECT * FROM movies WHERE status = 'available' ORDER BY ${orderBy} LIMIT ? OFFSET ?`,
+    [limit, offset]
+  );
+  return { items: rows.map(mapMovieRow), total };
+}
+
+export function dbGetMovies(db: any, limit = 50, offset = 0, search = ""): MediaItem[] {
+  let sql = "SELECT * FROM movies";
+  const params: any[] = [];
+  if (search.trim()) {
+    sql += " WHERE LOWER(title) LIKE ? OR LOWER(overview) LIKE ?";
+    const term = `%${search.trim().toLowerCase()}%`;
+    params.push(term, term);
+  }
+  sql += " ORDER BY release_date DESC";
+
+  const rows = queryAll(db, sql, params);
+  return deduplicateMediaItems(rows.map(mapMovieRow)).slice(offset, offset + limit);
 }
 
 export function dbUpsertMovie(db: any, movie: MediaItem & { tmdbId?: string; jellyfinId?: string; radarrId?: string; libraryId?: string }) {
@@ -691,18 +734,8 @@ export function dbUpsertMovie(db: any, movie: MediaItem & { tmdbId?: string; jel
 }
 
 // 2. Series
-export function dbGetSeries(db: any, limit = 50, offset = 0, search = ""): (MediaItem & { seasons?: any[] })[] {
-  let sql = "SELECT * FROM series";
-  const params: any[] = [];
-  if (search.trim()) {
-    sql += " WHERE LOWER(title) LIKE ? OR LOWER(overview) LIKE ?";
-    const term = `%${search.trim().toLowerCase()}%`;
-    params.push(term, term);
-  }
-  sql += " ORDER BY release_date DESC";
-
-  const rows = queryAll(db, sql, params);
-  const mapped = rows.map(r => ({
+function mapSeriesRow(r: any): MediaItem & { seasons?: any[] } {
+  return {
     id: r.id,
     tmdbId: r.tmdb_id || undefined,
     jellyfinId: r.jellyfin_id || undefined,
@@ -720,9 +753,44 @@ export function dbGetSeries(db: any, limit = 50, offset = 0, search = ""): (Medi
     progress: r.progress || 0,
     seasons: r.seasons ? safeJsonParse<any[] | undefined>(r.seasons, undefined) : undefined,
     autoRequestNewSeasons: Boolean(r.auto_request_new_seasons)
-  }));
+  };
+}
 
-  return deduplicateMediaItems(mapped).slice(offset, offset + limit);
+/**
+ * Indexed SQL pagination for available / partially available series (uses idx_series_status).
+ */
+export function dbGetAvailableSeriesPage(
+  db: any,
+  limit = 30,
+  offset = 0,
+  sort = "popular"
+): { items: (MediaItem & { seasons?: any[] })[]; total: number } {
+  const countRow = queryOne(
+    db,
+    "SELECT COUNT(*) AS cnt FROM series WHERE status IN ('available', 'partially_available')"
+  );
+  const total = Number(countRow?.cnt || 0);
+  const orderBy = buildAvailableOrderBy(sort);
+  const rows = queryAll(
+    db,
+    `SELECT * FROM series WHERE status IN ('available', 'partially_available') ORDER BY ${orderBy} LIMIT ? OFFSET ?`,
+    [limit, offset]
+  );
+  return { items: rows.map(mapSeriesRow), total };
+}
+
+export function dbGetSeries(db: any, limit = 50, offset = 0, search = ""): (MediaItem & { seasons?: any[] })[] {
+  let sql = "SELECT * FROM series";
+  const params: any[] = [];
+  if (search.trim()) {
+    sql += " WHERE LOWER(title) LIKE ? OR LOWER(overview) LIKE ?";
+    const term = `%${search.trim().toLowerCase()}%`;
+    params.push(term, term);
+  }
+  sql += " ORDER BY release_date DESC";
+
+  const rows = queryAll(db, sql, params);
+  return deduplicateMediaItems(rows.map(mapSeriesRow)).slice(offset, offset + limit);
 }
 
 export function dbUpsertSeries(db: any, series: MediaItem & { seasons?: any[]; autoRequestNewSeasons?: boolean; tmdbId?: string; jellyfinId?: string; sonarrId?: string; libraryId?: string }) {
@@ -909,11 +977,32 @@ export function dbGetLogs(db: any, limit = 100): ActivityLog[] {
   }));
 }
 
+const MAX_SQLITE_LOGS = 500;
+let logInsertCounter = 0;
+
+export function dbPruneLogs(db: any, maxRows = MAX_SQLITE_LOGS, vacuum = false): number {
+  const countRow = queryOne(db, "SELECT COUNT(*) AS cnt FROM logs");
+  const total = Number(countRow?.cnt || 0);
+  if (total <= maxRows) return 0;
+  const toDelete = total - maxRows;
+  db.run(
+    "DELETE FROM logs WHERE id NOT IN (SELECT id FROM logs ORDER BY timestamp DESC LIMIT ?)",
+    [maxRows]
+  );
+  if (vacuum) {
+    db.run("VACUUM");
+  }
+  return toDelete;
+}
+
 export function dbAddLog(db: any, log: ActivityLog) {
   db.run(
     `INSERT INTO logs (id, timestamp, service, level, message) VALUES (?, ?, ?, ?, ?)`,
     [log.id, log.timestamp, log.service, log.level, log.message]
   );
+  if (++logInsertCounter % 50 === 0) {
+    dbPruneLogs(db, MAX_SQLITE_LOGS, false);
+  }
   saveSQLiteDB(db);
 }
 
