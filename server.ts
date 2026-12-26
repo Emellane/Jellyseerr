@@ -95,6 +95,15 @@ import {
 const app = express();
 const PORT = Number(process.env.PORT || process.env.VITE_PORT || 3000);
 
+// Optional reverse-proxy trust for accurate client IPs in express-rate-limit
+if (process.env.TRUST_PROXY) {
+  const tp = process.env.TRUST_PROXY.trim();
+  if (tp === "true") app.set("trust proxy", true);
+  else if (tp === "false") app.set("trust proxy", false);
+  else if (/^\d+$/.test(tp)) app.set("trust proxy", Number(tp));
+  else app.set("trust proxy", tp);
+}
+
 // Enable Gzip / Brotli response compression for ultra-fast response times
 app.use(compression({ level: 6, threshold: 1024 }));
 app.use(express.json({ limit: "1mb" }));
@@ -380,8 +389,7 @@ function getDB() {
         message: "Système de gestion Jellyseerr initialisé."
       }
     ] as ActivityLog[],
-    users: [defaultAdminUser],
-    customMedia: [] as MediaItem[]
+    users: [defaultAdminUser]
   };
   cachedJsonDB = initialData;
   saveDB(initialData);
@@ -409,10 +417,10 @@ function getSearchMediaCacheList(): MediaItem[] {
   return Array.from(searchMediaCache.values());
 }
 
-// Short-lived bounded discover response cache (60s TTL, max 100 entries, keyed by lang:page)
+// Short-lived bounded discover response cache (60s TTL, max 100 entries, LRU, keyed by lang:page)
 const DISCOVER_CACHE_TTL_MS = 60_000;
 const MAX_DISCOVER_CACHE_ENTRIES = 100;
-const MAX_DISCOVER_PAGE = 500;
+const MAX_DISCOVER_PAGE = 50;
 const discoverResponseCache = new Map<string, { ts: number; payload: any }>();
 
 function getDiscoverCacheEntry(key: string): any | null {
@@ -422,6 +430,9 @@ function getDiscoverCacheEntry(key: string): any | null {
     discoverResponseCache.delete(key);
     return null;
   }
+  // Promote to most-recently-used
+  discoverResponseCache.delete(key);
+  discoverResponseCache.set(key, cached);
   return cached.payload;
 }
 
@@ -459,14 +470,21 @@ function serializeDBForDisk(data: any): string {
   return JSON.stringify(persistable);
 }
 
+let jsonTmpFileCounter = 0;
+
+function nextJsonTmpFile(): string {
+  return `${DB_FILE}.${process.pid}.${++jsonTmpFileCounter}.tmp`;
+}
+
 function flushDBSync() {
+  const hadTimer = Boolean(jsonSaveTimer);
   if (jsonSaveTimer) {
     clearTimeout(jsonSaveTimer);
     jsonSaveTimer = null;
   }
-  if (!cachedJsonDB) return;
+  if (!cachedJsonDB || (!jsonWriteDirty && !hadTimer)) return;
   try {
-    const tmpFile = `${DB_FILE}.tmp`;
+    const tmpFile = nextJsonTmpFile();
     fs.writeFileSync(tmpFile, serializeDBForDisk(cachedJsonDB), "utf-8");
     fs.renameSync(tmpFile, DB_FILE);
     jsonWriteDirty = false;
@@ -484,7 +502,7 @@ async function flushDBAsync() {
   jsonWriteInFlight = true;
   jsonWriteDirty = false;
   const payload = serializeDBForDisk(cachedJsonDB);
-  const tmpFile = `${DB_FILE}.tmp`;
+  const tmpFile = nextJsonTmpFile();
   try {
     await fs.promises.writeFile(tmpFile, payload, "utf-8");
     await fs.promises.rename(tmpFile, DB_FILE);
@@ -2233,7 +2251,7 @@ app.get("/api/jellyfin/playback", requireAuth, async (req, res) => {
       for (const term of searchTerms) {
         const searchUrl = `${baseUrl}/Items?IncludeItemTypes=${includeType}&Recursive=true&Fields=ProviderIds&SearchTerm=${encodeURIComponent(
           term
-        )}&Limit=20&api_key=${encodeURIComponent(apiKey)}`;
+        )}&Limit=20`;
         const searchRes = await fetch(searchUrl, { headers: buildJellyfinHeaders(apiKey), signal: AbortSignal.timeout(12000) });
         if (searchRes.status === 401 || searchRes.status === 403) {
           jellyfinAuthFailedStatus = searchRes.status;
@@ -2295,7 +2313,7 @@ app.get("/api/jellyfin/playback", requireAuth, async (req, res) => {
       const tryResolveEpisodeForSeries = async (seriesIdCandidate: string) => {
         const epsUrl = `${baseUrl}/Shows/${seriesIdCandidate}/Episodes?${
           jfUserId ? `UserId=${jfUserId}&` : ""
-        }Fields=MediaSources,MediaStreams,UserData,Overview&api_key=${encodeURIComponent(apiKey)}`;
+        }Fields=MediaSources,MediaStreams,UserData,Overview`;
         const epsRes = await fetch(epsUrl, { headers: buildJellyfinHeaders(apiKey), signal: AbortSignal.timeout(15000) });
         if (!epsRes.ok) return null;
         const epsData: any = await epsRes.json();
@@ -2352,8 +2370,8 @@ app.get("/api/jellyfin/playback", requireAuth, async (req, res) => {
     // 4. Fetch full item metadata + MediaSources + Chapters (with live Jellyfin self-healing for stale movie IDs)
     const fetchItemMetadata = async (itemIdToFetch: string) => {
       const itemUrl = jfUserId
-        ? `${baseUrl}/Users/${jfUserId}/Items/${itemIdToFetch}?Fields=MediaSources,MediaStreams,UserData,Overview,Chapters&api_key=${encodeURIComponent(apiKey)}`
-        : `${baseUrl}/Items/${itemIdToFetch}?Fields=MediaSources,MediaStreams,UserData,Overview,Chapters&api_key=${encodeURIComponent(apiKey)}`;
+        ? `${baseUrl}/Users/${jfUserId}/Items/${itemIdToFetch}?Fields=MediaSources,MediaStreams,UserData,Overview,Chapters`
+        : `${baseUrl}/Items/${itemIdToFetch}?Fields=MediaSources,MediaStreams,UserData,Overview,Chapters`;
       return fetch(itemUrl, { headers: buildJellyfinHeaders(apiKey), signal: AbortSignal.timeout(12000) });
     };
 
@@ -2378,11 +2396,12 @@ app.get("/api/jellyfin/playback", requireAuth, async (req, res) => {
     if (!itemRes.ok) {
       if (itemRes.status === 401 || itemRes.status === 403) {
         cachedJellyfinUserId = null;
-        const mapped = classifyJellyfinAuthError(itemRes.status);
-        return sendApiError(res, mapped.httpStatus, mapped.code, mapped.message);
       }
       const mapped = classifyJellyfinAuthError(itemRes.status);
-      return sendApiError(res, itemRes.status === 404 ? 404 : mapped.httpStatus, itemRes.status === 404 ? "NOT_FOUND" : mapped.code, mapped.message);
+      if (itemRes.status === 404) {
+        return sendApiError(res, 404, "NOT_FOUND", "Média introuvable dans votre bibliothèque Jellyfin.");
+      }
+      return sendApiError(res, mapped.httpStatus, mapped.code, mapped.message);
     }
     const itemData: any = await itemRes.json();
     const mediaSource = itemData?.MediaSources?.[0];

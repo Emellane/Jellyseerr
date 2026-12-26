@@ -252,9 +252,19 @@ const httpUrlSchema = z
   .string()
   .trim()
   .max(512)
-  .refine((val) => val === "" || /^https?:\/\/.+/i.test(val), {
-    message: "L'URL doit commencer par http:// ou https://.",
-  });
+  .refine(
+    (val) => {
+      if (val === "") return true;
+      if (/\s/.test(val)) return false;
+      try {
+        const u = new URL(val);
+        return (u.protocol === "http:" || u.protocol === "https:") && Boolean(u.hostname);
+      } catch {
+        return false;
+      }
+    },
+    { message: "L'URL doit être une adresse http:// ou https:// valide." }
+  );
 
 const requestedSeasonSchema = z.object({
   seasonNumber: z.number().int().min(0),
@@ -273,7 +283,7 @@ const requestedBySchema = z.union([
 export const loginSchema = z.object({
   username: z.string().trim().min(1, "Le nom d'utilisateur est requis.").max(128),
   password: z.string().max(256).optional().default(""),
-  jellyfinUrl: z.string().max(512).optional().default(""),
+  jellyfinUrl: httpUrlSchema.optional().default(""),
 });
 
 export const createRequestSchema = z
@@ -401,8 +411,19 @@ export const testConnectionSchema = z.object({
 // --- Jellyfin Auth & Playback Policy Helpers (pure & testable) ---
 
 export function isSameServerOrigin(urlA: string, urlB: string): boolean {
-  const normA = urlA.trim().replace(/\/+$/, "").toLowerCase();
-  const normB = urlB.trim().replace(/\/+$/, "").toLowerCase();
+  const normalize = (raw: string): string => {
+    const trimmed = raw.trim();
+    if (!trimmed) return "";
+    try {
+      const u = new URL(trimmed);
+      const pathname = u.pathname.replace(/\/+$/, "");
+      return `${u.origin.toLowerCase()}${pathname}`;
+    } catch {
+      return trimmed.replace(/\/+$/, "").toLowerCase();
+    }
+  };
+  const normA = normalize(urlA);
+  const normB = normalize(urlB);
   return Boolean(normA && normB && normA === normB);
 }
 

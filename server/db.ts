@@ -97,12 +97,12 @@ function writeSQLiteFileAtomic(db = dbInstance) {
   }
 }
 
-export function flushSQLiteDB(db = dbInstance) {
+export function flushSQLiteDB(db = dbInstance, force = false) {
   if (saveTimer) {
     clearTimeout(saveTimer);
     saveTimer = null;
   }
-  if (hasPendingSave || db) {
+  if ((force || hasPendingSave) && db) {
     writeSQLiteFileAtomic(db);
   }
 }

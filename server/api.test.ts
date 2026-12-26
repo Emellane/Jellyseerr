@@ -7,6 +7,8 @@ import {
   paginateArray,
   apiVersionMiddleware,
   sendApiError,
+  validateBody,
+  loginSchema,
   settingsPatchSchema,
   updateRequestSchema,
   createRequestSchema,
@@ -90,15 +92,28 @@ describe("maskSettingsSecrets & mergeSettingsSafely", () => {
     assert.equal(merged.sonarrApiKey, "new-sonarr-secret");
     assert.equal(merged.autoApproveMovies, true);
   });
+
+  it("allows intentionally clearing a stored secret with empty string", () => {
+    const merged = mergeSettingsSafely(baseSettings, {
+      radarrApiKey: "",
+    });
+    assert.equal(merged.radarrApiKey, "");
+    assert.equal(merged.sonarrApiKey, "sonarr-secret-456");
+  });
 });
 
 describe("Zod schemas validation", () => {
-  it("rejects non-HTTP(S) service URLs and accepts http/https/empty", () => {
+  it("rejects non-HTTP(S) and malformed service URLs and accepts http/https/empty", () => {
     assert.equal(settingsPatchSchema.safeParse({ radarrUrl: "http://192.168.1.10:7878" }).success, true);
     assert.equal(settingsPatchSchema.safeParse({ jellyfinUrl: "https://media.example.com" }).success, true);
     assert.equal(settingsPatchSchema.safeParse({ sonarrUrl: "" }).success, true);
     assert.equal(settingsPatchSchema.safeParse({ radarrUrl: "file:///etc/passwd" }).success, false);
     assert.equal(settingsPatchSchema.safeParse({ qbittorrentUrl: "javascript:alert(1)" }).success, false);
+    assert.equal(settingsPatchSchema.safeParse({ radarrUrl: "http://foo bar" }).success, false);
+    assert.equal(settingsPatchSchema.safeParse({ jellyfinUrl: "http:///" }).success, false);
+    assert.equal(settingsPatchSchema.safeParse({ sonarrUrl: "https://:8080" }).success, false);
+    assert.equal(loginSchema.safeParse({ username: "admin", jellyfinUrl: "file:///etc/passwd" }).success, false);
+    assert.equal(loginSchema.safeParse({ username: "admin", jellyfinUrl: "http://192.168.1.11:8096" }).success, true);
   });
 
   it("strips unknown keys in settingsPatchSchema", () => {
@@ -206,11 +221,22 @@ describe("apiVersionMiddleware & sendApiError", () => {
       },
     });
   });
+
+  it("sends uniform 400 VALIDATION_ERROR with details via validateBody", () => {
+    const res = createMockRes();
+    const out = validateBody(createUserSchema, { username: "", email: "bad", role: "nope" }, res);
+    assert.equal(out, null);
+    assert.equal(res._status, 400);
+    assert.equal(res._body.error.code, "VALIDATION_ERROR");
+    assert.ok(Array.isArray(res._body.error.details) && res._body.error.details.length >= 2);
+  });
 });
 
 describe("Jellyfin auth & playback policy helpers", () => {
-  it("matches server origins case-insensitively without trailing slashes", () => {
+  it("matches server origins normalizing default ports, case, and trailing slashes", () => {
     assert.equal(isSameServerOrigin("http://192.168.1.11:8096/", "HTTP://192.168.1.11:8096"), true);
+    assert.equal(isSameServerOrigin("http://media.local:80", "http://media.local"), true);
+    assert.equal(isSameServerOrigin("https://media.local:443/jf/", "https://media.local/jf"), true);
     assert.equal(isSameServerOrigin("http://192.168.1.11:8096", "https://evil.example.com"), false);
   });
 
