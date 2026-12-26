@@ -2214,6 +2214,7 @@ app.get("/api/jellyfin/playback", requireAuth, async (req, res) => {
     }
 
     // Helper: search Jellyfin live for all matching Movie/Series IDs (handles stale SQLite IDs, originalTitle like "Talk to Me" vs "La Main", or multi-library series)
+    let jellyfinAuthFailedStatus: number | null = null;
     const searchLiveJellyfinIds = async (): Promise<string[]> => {
       const searchTerms = Array.from(
         new Set(
@@ -2231,6 +2232,11 @@ app.get("/api/jellyfin/playback", requireAuth, async (req, res) => {
           term
         )}&Limit=20&api_key=${encodeURIComponent(apiKey)}`;
         const searchRes = await fetch(searchUrl, { headers: buildJellyfinHeaders(apiKey), signal: AbortSignal.timeout(12000) });
+        if (searchRes.status === 401 || searchRes.status === 403) {
+          jellyfinAuthFailedStatus = searchRes.status;
+          cachedJellyfinUserId = null;
+          return [];
+        }
         if (searchRes.ok) {
           const searchData: any = await searchRes.json();
           if (Array.isArray(searchData?.Items)) {
@@ -2258,13 +2264,21 @@ app.get("/api/jellyfin/playback", requireAuth, async (req, res) => {
     let liveCandidateIds: string[] | null = null;
     if (!resolvedId && title) {
       liveCandidateIds = await searchLiveJellyfinIds();
+      if (jellyfinAuthFailedStatus) {
+        return sendApiError(
+          res,
+          502,
+          "JELLYFIN_AUTH_EXPIRED",
+          `La clé API / session Jellyfin a expiré ou est refusée (HTTP ${jellyfinAuthFailedStatus}). Reconnectez-vous en tant qu'administrateur ou mettez à jour la clé API Jellyfin dans les Paramètres.`
+        );
+      }
       if (liveCandidateIds.length > 0) {
         resolvedId = liveCandidateIds[0];
       }
     }
 
     if (!resolvedId) {
-      return res.status(404).json({ error: "Média introuvable dans votre bibliothèque Jellyfin." });
+      return sendApiError(res, 404, "NOT_FOUND", "Média introuvable dans votre bibliothèque Jellyfin.");
     }
 
     // 3. If TV series, resolve the target episode (auto-heals stale SQLite IDs & multi-library series)
@@ -6510,8 +6524,26 @@ app.post("/api/auth/login", authLoginRateLimiter, async (req, res) => {
 
     const cleanedJUrl = cleanUrl(jellyfinUrl);
     db.settings.jellyfinUrl = cleanedJUrl;
-    if (isJellyfinAdmin && !db.settings.jellyfinApiKey) {
-      db.settings.jellyfinApiKey = accessToken;
+    if (isJellyfinAdmin) {
+      let shouldReplaceKey = !db.settings.jellyfinApiKey;
+      if (!shouldReplaceKey) {
+        // Only keep the existing stored key if Jellyfin still accepts it (avoid stuck expired tokens)
+        try {
+          const checkRes = await fetch(`${cleanedJUrl}/System/Info`, {
+            headers: buildJellyfinHeaders(db.settings.jellyfinApiKey),
+            signal: AbortSignal.timeout(5000),
+          });
+          if (checkRes.status === 401 || checkRes.status === 403) {
+            shouldReplaceKey = true;
+          }
+        } catch {
+          shouldReplaceKey = false;
+        }
+      }
+      if (shouldReplaceKey) {
+        db.settings.jellyfinApiKey = accessToken;
+        cachedJellyfinUserId = null;
+      }
     }
 
     // Log connection
