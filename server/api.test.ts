@@ -11,6 +11,9 @@ import {
   updateRequestSchema,
   createRequestSchema,
   createUserSchema,
+  isSameServerOrigin,
+  shouldReplaceJellyfinApiKey,
+  classifyJellyfinAuthError,
 } from "./api";
 import type { AppSettings } from "../src/types";
 
@@ -202,5 +205,92 @@ describe("apiVersionMiddleware & sendApiError", () => {
         requestId: "req-test-123",
       },
     });
+  });
+});
+
+describe("Jellyfin auth & playback policy helpers", () => {
+  it("matches server origins case-insensitively without trailing slashes", () => {
+    assert.equal(isSameServerOrigin("http://192.168.1.11:8096/", "HTTP://192.168.1.11:8096"), true);
+    assert.equal(isSameServerOrigin("http://192.168.1.11:8096", "https://evil.example.com"), false);
+  });
+
+  it("never replaces key for non-admin, mismatched URL, valid key, or 403", () => {
+    assert.equal(
+      shouldReplaceJellyfinApiKey({
+        isAdmin: false,
+        existingUrl: "http://192.168.1.11:8096",
+        targetUrl: "http://192.168.1.11:8096",
+        existingKey: "old-key",
+        existingKeyCheckStatus: 401,
+      }),
+      false
+    );
+    assert.equal(
+      shouldReplaceJellyfinApiKey({
+        isAdmin: true,
+        existingUrl: "http://192.168.1.11:8096",
+        targetUrl: "https://evil.example.com",
+        existingKey: "old-key",
+        existingKeyCheckStatus: 401,
+      }),
+      false
+    );
+    assert.equal(
+      shouldReplaceJellyfinApiKey({
+        isAdmin: true,
+        existingUrl: "http://192.168.1.11:8096",
+        targetUrl: "http://192.168.1.11:8096",
+        existingKey: "valid-key",
+        existingKeyCheckStatus: 200,
+      }),
+      false
+    );
+    assert.equal(
+      shouldReplaceJellyfinApiKey({
+        isAdmin: true,
+        existingUrl: "http://192.168.1.11:8096",
+        targetUrl: "http://192.168.1.11:8096",
+        existingKey: "scoped-key",
+        existingKeyCheckStatus: 403,
+      }),
+      false
+    );
+  });
+
+  it("replaces key for admin on same origin when empty or 401", () => {
+    assert.equal(
+      shouldReplaceJellyfinApiKey({
+        isAdmin: true,
+        existingUrl: "",
+        targetUrl: "http://192.168.1.11:8096",
+        existingKey: "",
+        existingKeyCheckStatus: null,
+      }),
+      true
+    );
+    assert.equal(
+      shouldReplaceJellyfinApiKey({
+        isAdmin: true,
+        existingUrl: "http://192.168.1.11:8096",
+        targetUrl: "http://192.168.1.11:8096",
+        existingKey: "expired-key",
+        existingKeyCheckStatus: 401,
+      }),
+      true
+    );
+  });
+
+  it("maps Jellyfin 401 and 403 to distinct 502 error codes", () => {
+    const e401 = classifyJellyfinAuthError(401);
+    assert.equal(e401.httpStatus, 502);
+    assert.equal(e401.code, "JELLYFIN_AUTH_EXPIRED");
+
+    const e403 = classifyJellyfinAuthError(403);
+    assert.equal(e403.httpStatus, 502);
+    assert.equal(e403.code, "JELLYFIN_ACCESS_DENIED");
+
+    const e500 = classifyJellyfinAuthError(500);
+    assert.equal(e500.httpStatus, 502);
+    assert.equal(e500.code, "UPSTREAM_ERROR");
   });
 });

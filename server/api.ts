@@ -397,3 +397,63 @@ export const releaseGrabSchema = z.object({
 export const testConnectionSchema = z.object({
   service: z.enum(["Radarr", "Sonarr", "Jellyfin", "qBittorrent", "TMDB"]),
 });
+
+// --- Jellyfin Auth & Playback Policy Helpers (pure & testable) ---
+
+export function isSameServerOrigin(urlA: string, urlB: string): boolean {
+  const normA = urlA.trim().replace(/\/+$/, "").toLowerCase();
+  const normB = urlB.trim().replace(/\/+$/, "").toLowerCase();
+  return Boolean(normA && normB && normA === normB);
+}
+
+/**
+ * Decide whether an admin login should replace the stored Jellyfin API key.
+ * - Never replace if the target URL differs from the configured server URL (prevents secret exfiltration & takeover).
+ * - Only replace when empty or when Jellyfin explicitly rejects the stored key with 401 (never on 403).
+ */
+export function shouldReplaceJellyfinApiKey(params: {
+  isAdmin: boolean;
+  existingUrl: string;
+  targetUrl: string;
+  existingKey: string;
+  existingKeyCheckStatus: number | null;
+}): boolean {
+  if (!params.isAdmin) return false;
+  if (params.existingUrl && !isSameServerOrigin(params.existingUrl, params.targetUrl)) {
+    return false;
+  }
+  if (!params.existingKey.trim()) return true;
+  return params.existingKeyCheckStatus === 401;
+}
+
+/**
+ * Map a Jellyfin auth/upstream status into a uniform API error (always 502 so the frontend
+ * never confuses a Jellyfin API key issue with an expired Jellyseerr session).
+ */
+export function classifyJellyfinAuthError(status: number): {
+  httpStatus: number;
+  code: string;
+  message: string;
+} {
+  if (status === 401) {
+    return {
+      httpStatus: 502,
+      code: "JELLYFIN_AUTH_EXPIRED",
+      message:
+        "La clé API / session Jellyfin a expiré ou est invalide (HTTP 401). Reconnectez-vous en tant qu'administrateur ou mettez à jour la clé API Jellyfin dans les Paramètres.",
+    };
+  }
+  if (status === 403) {
+    return {
+      httpStatus: 502,
+      code: "JELLYFIN_ACCESS_DENIED",
+      message:
+        "Accès refusé par Jellyfin (HTTP 403). Vérifiez les permissions de la clé API ou du compte Jellyfin configuré.",
+    };
+  }
+  return {
+    httpStatus: 502,
+    code: "UPSTREAM_ERROR",
+    message: `Impossible de charger les infos de lecture Jellyfin (HTTP ${status}).`,
+  };
+}

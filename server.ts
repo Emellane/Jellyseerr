@@ -87,6 +87,9 @@ import {
   releaseValidateSchema,
   releaseGrabSchema,
   testConnectionSchema,
+  isSameServerOrigin,
+  shouldReplaceJellyfinApiKey,
+  classifyJellyfinAuthError,
 } from "./server/api";
 
 const app = express();
@@ -2261,17 +2264,17 @@ app.get("/api/jellyfin/playback", requireAuth, async (req, res) => {
     };
 
     // 2. Fallback: Search Jellyfin directly if SQLite had no ID
+    const sendJfAuthErrorIfAny = () => {
+      if (!jellyfinAuthFailedStatus) return null;
+      const mapped = classifyJellyfinAuthError(jellyfinAuthFailedStatus);
+      return sendApiError(res, mapped.httpStatus, mapped.code, mapped.message);
+    };
+
     let liveCandidateIds: string[] | null = null;
     if (!resolvedId && title) {
       liveCandidateIds = await searchLiveJellyfinIds();
-      if (jellyfinAuthFailedStatus) {
-        return sendApiError(
-          res,
-          502,
-          "JELLYFIN_AUTH_EXPIRED",
-          `La clé API / session Jellyfin a expiré ou est refusée (HTTP ${jellyfinAuthFailedStatus}). Reconnectez-vous en tant qu'administrateur ou mettez à jour la clé API Jellyfin dans les Paramètres.`
-        );
-      }
+      const authErrRes = sendJfAuthErrorIfAny();
+      if (authErrRes) return authErrRes;
       if (liveCandidateIds.length > 0) {
         resolvedId = liveCandidateIds[0];
       }
@@ -2315,6 +2318,8 @@ app.get("/api/jellyfin/playback", requireAuth, async (req, res) => {
       if (!resolvedShow || !resolvedShow.chosenEp) {
         if (!liveCandidateIds) {
           liveCandidateIds = await searchLiveJellyfinIds();
+          const authErrRes = sendJfAuthErrorIfAny();
+          if (authErrRes) return authErrRes;
         }
         for (const candId of liveCandidateIds) {
           if (candId === resolvedId) continue;
@@ -2332,7 +2337,7 @@ app.get("/api/jellyfin/playback", requireAuth, async (req, res) => {
       }
 
       if (!resolvedShow || !resolvedShow.chosenEp) {
-        return res.status(404).json({ error: "Épisode introuvable dans votre bibliothèque Jellyfin." });
+        return sendApiError(res, 404, "NOT_FOUND", "Épisode introuvable dans votre bibliothèque Jellyfin.");
       }
 
       episodesSummary = resolvedShow.allEps.map((ep) => ({
@@ -2356,6 +2361,8 @@ app.get("/api/jellyfin/playback", requireAuth, async (req, res) => {
     if (!itemRes.ok && mediaType === "movie") {
       if (!liveCandidateIds) {
         liveCandidateIds = await searchLiveJellyfinIds();
+        const authErrRes = sendJfAuthErrorIfAny();
+        if (authErrRes) return authErrRes;
       }
       for (const candId of liveCandidateIds) {
         if (candId === targetItemId) continue;
@@ -2369,7 +2376,13 @@ app.get("/api/jellyfin/playback", requireAuth, async (req, res) => {
       }
     }
     if (!itemRes.ok) {
-      return res.status(itemRes.status).json({ error: "Impossible de charger les infos de lecture Jellyfin." });
+      if (itemRes.status === 401 || itemRes.status === 403) {
+        cachedJellyfinUserId = null;
+        const mapped = classifyJellyfinAuthError(itemRes.status);
+        return sendApiError(res, mapped.httpStatus, mapped.code, mapped.message);
+      }
+      const mapped = classifyJellyfinAuthError(itemRes.status);
+      return sendApiError(res, itemRes.status === 404 ? 404 : mapped.httpStatus, itemRes.status === 404 ? "NOT_FOUND" : mapped.code, mapped.message);
     }
     const itemData: any = await itemRes.json();
     const mediaSource = itemData?.MediaSources?.[0];
@@ -6461,9 +6474,18 @@ app.post("/api/auth/login", authLoginRateLimiter, async (req, res) => {
   if (!body) return;
   const { username, password } = body;
 
-  // An empty address means "use the server already configured" (settings or JELLYFIN_URL)
+  // Lock login to the configured Jellyfin server once initialized (prevents fake-server login & API key exfiltration)
+  const existingUrl = cleanUrl(getDB().settings?.jellyfinUrl || "");
   const typedUrl = cleanUrl(body.jellyfinUrl || "");
-  const jellyfinUrl = typedUrl || cleanUrl(getDB().settings?.jellyfinUrl || "");
+  if (existingUrl && typedUrl && !isSameServerOrigin(existingUrl, typedUrl)) {
+    return sendApiError(
+      res,
+      400,
+      "JELLYFIN_URL_MISMATCH",
+      "Un serveur Jellyfin est déjà configuré. Modifiez son adresse uniquement depuis les Paramètres administrateur."
+    );
+  }
+  const jellyfinUrl = existingUrl || typedUrl;
   if (!jellyfinUrl) {
     return sendApiError(res, 400, "SERVICE_NOT_CONFIGURED", "Aucun serveur Jellyfin n'est configuré. Saisissez son adresse pour vous connecter.");
   }
@@ -6523,26 +6545,46 @@ app.post("/api/auth/login", authLoginRateLimiter, async (req, res) => {
     }
 
     const cleanedJUrl = cleanUrl(jellyfinUrl);
-    db.settings.jellyfinUrl = cleanedJUrl;
+    if (!db.settings.jellyfinUrl) {
+      db.settings.jellyfinUrl = cleanedJUrl;
+    }
     if (isJellyfinAdmin) {
-      let shouldReplaceKey = !db.settings.jellyfinApiKey;
-      if (!shouldReplaceKey) {
-        // Only keep the existing stored key if Jellyfin still accepts it (avoid stuck expired tokens)
+      const storedUrl = cleanUrl(db.settings.jellyfinUrl || "");
+      const existingKey = String(db.settings.jellyfinApiKey || "");
+      let existingKeyCheckStatus: number | null = null;
+      if (existingKey && isSameServerOrigin(storedUrl, cleanedJUrl)) {
+        // Probe only the already-configured Jellyfin URL, never an arbitrary typed URL
         try {
-          const checkRes = await fetch(`${cleanedJUrl}/System/Info`, {
-            headers: buildJellyfinHeaders(db.settings.jellyfinApiKey),
+          const checkRes = await fetch(`${storedUrl}/System/Info`, {
+            headers: buildJellyfinHeaders(existingKey),
             signal: AbortSignal.timeout(5000),
           });
-          if (checkRes.status === 401 || checkRes.status === 403) {
-            shouldReplaceKey = true;
-          }
+          existingKeyCheckStatus = checkRes.status;
         } catch {
-          shouldReplaceKey = false;
+          existingKeyCheckStatus = null;
         }
       }
-      if (shouldReplaceKey) {
+      if (
+        shouldReplaceJellyfinApiKey({
+          isAdmin: isJellyfinAdmin,
+          existingUrl: storedUrl,
+          targetUrl: cleanedJUrl,
+          existingKey,
+          existingKeyCheckStatus,
+        })
+      ) {
+        const hadKey = Boolean(existingKey.trim());
         db.settings.jellyfinApiKey = accessToken;
         cachedJellyfinUserId = null;
+        db.logs.unshift({
+          id: "log_jf_key_refresh_" + Date.now(),
+          timestamp: new Date().toISOString(),
+          service: "Jellyfin",
+          level: "warn",
+          message: hadKey
+            ? "Clé API Jellyfin expirée (HTTP 401) : remplacée temporairement par le jeton de session admin. Pensez à configurer une clé API statique dans Jellyfin → Clés API."
+            : "Aucune clé API Jellyfin définie : jeton de session admin enregistré temporairement. Pensez à configurer une clé API statique.",
+        });
       }
     }
 
