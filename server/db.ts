@@ -7,6 +7,7 @@ const DATA_DIR = path.join(process.cwd(), "data");
 const DB_FILE = path.join(DATA_DIR, "jellyseerr.sqlite");
 
 let dbInstance: any = null;
+let dbInitPromise: Promise<any> | null = null;
 
 export interface JellyfinLibrary {
   id: string;
@@ -27,54 +28,67 @@ export interface ScanState {
 
 export async function getSQLiteDB() {
   if (dbInstance) return dbInstance;
+  if (dbInitPromise) return dbInitPromise;
 
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-  }
-
-  const SQL = await initSqlJs();
-  let loadedFromFile = false;
-
-  if (fs.existsSync(DB_FILE)) {
-    try {
-      const filebuffer = fs.readFileSync(DB_FILE);
-      dbInstance = new SQL.Database(filebuffer);
-      loadedFromFile = true;
-    } catch (err) {
-      console.error("Failed to load existing SQLite database, creating new DB:", err);
-      dbInstance = new SQL.Database();
+  dbInitPromise = (async () => {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
     }
-  } else {
-    dbInstance = new SQL.Database();
-  }
+
+    const SQL = await initSqlJs();
+    let loadedFromFile = false;
+    let instance: any;
+
+    if (fs.existsSync(DB_FILE)) {
+      try {
+        const filebuffer = fs.readFileSync(DB_FILE);
+        instance = new SQL.Database(filebuffer);
+        loadedFromFile = true;
+      } catch (err) {
+        console.error("Failed to load existing SQLite database, creating new DB:", err);
+        instance = new SQL.Database();
+      }
+    } else {
+      instance = new SQL.Database();
+    }
+
+    try {
+      initTables(instance);
+    } catch (err) {
+      console.error("SQLite init error on database instance:", err);
+      if (loadedFromFile) {
+        console.warn("Database file appears to be corrupted or malformed. Renaming corrupted file and initializing clean database...");
+        try {
+          fs.renameSync(DB_FILE, `${DB_FILE}.corrupt.${Date.now()}`);
+        } catch (e) {
+          console.error("Failed to rename corrupt database file:", e);
+        }
+        instance = new SQL.Database();
+        initTables(instance);
+      } else {
+        throw err;
+      }
+    }
+
+    dbInstance = instance;
+
+    // Automatically cap legacy bloated logs table on boot and reclaim space with VACUUM if needed
+    const prunedCount = dbPruneLogs(dbInstance, MAX_SQLITE_LOGS, true);
+    if (prunedCount > 0) {
+      console.log(`[SQLite] ${prunedCount} anciens logs purgés + VACUUM effectué.`);
+      saveSQLiteDB(dbInstance, true);
+    } else {
+      saveSQLiteDB(dbInstance);
+    }
+    return dbInstance;
+  })();
 
   try {
-    initTables(dbInstance);
+    return await dbInitPromise;
   } catch (err) {
-    console.error("SQLite init error on database instance:", err);
-    if (loadedFromFile) {
-      console.warn("Database file appears to be corrupted or malformed. Renaming corrupted file and initializing clean database...");
-      try {
-        fs.renameSync(DB_FILE, `${DB_FILE}.corrupt.${Date.now()}`);
-      } catch (e) {
-        console.error("Failed to rename corrupt database file:", e);
-      }
-      dbInstance = new SQL.Database();
-      initTables(dbInstance);
-    } else {
-      throw err;
-    }
+    dbInitPromise = null;
+    throw err;
   }
-
-  // Automatically cap legacy bloated logs table on boot and reclaim space with VACUUM if needed
-  const prunedCount = dbPruneLogs(dbInstance, MAX_SQLITE_LOGS, true);
-  if (prunedCount > 0) {
-    console.log(`[SQLite] ${prunedCount} anciens logs purgés + VACUUM effectué.`);
-    saveSQLiteDB(dbInstance, true);
-  } else {
-    saveSQLiteDB(dbInstance);
-  }
-  return dbInstance;
 }
 
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
