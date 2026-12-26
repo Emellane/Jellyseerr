@@ -1,5 +1,8 @@
+.git
 node_modules
 dist
 data
 .env
 *.log
+*.md
+server/*.test.ts
