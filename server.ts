@@ -5,7 +5,6 @@ import fs from "fs";
 import { Readable } from "node:stream";
 import { AsyncLocalStorage } from "node:async_hooks";
 import crypto from "node:crypto";
-import { createServer as createViteServer } from "vite";
 import { MediaItem, MediaRequest, AppSettings, ActivityLog, User } from "./src/types";
 import {
   createJellyfinClient,
@@ -7147,6 +7146,7 @@ async function startServer() {
   initJobsScheduler().catch(err => console.error("Jobs scheduler init error:", err));
 
   if (process.env.NODE_ENV !== "production") {
+    const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: "spa",
