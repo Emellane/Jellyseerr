@@ -96,7 +96,8 @@
     "disabled": "Désactivé",
     "failed": "Échec",
     "sync": "Synchroniser",
-    "total": "Total"
+    "total": "Total",
+    "retry": "Réessayer"
   },
   "status": {
     "available": "Disponible",
@@ -571,5 +572,43 @@
     "userPermsUpdated": "Permissions de l'utilisateur mises à jour.",
     "collectionSelectOne": "Veuillez sélectionner au moins un film à demander.",
     "collectionSubmitError": "Échec de la soumission de la demande groupée."
+  },
+  "player": {
+    "close": "Fermer (Échap)",
+    "closeBtn": "Fermer",
+    "openJellyfin": "Ouvrir dans Jellyfin",
+    "openOnJellyfin": "Ouvrir sur Jellyfin",
+    "playbackFailed": "Lecture impossible",
+    "preparingStream": "Préparation du flux Jellyfin...",
+    "buffering": "Mise en mémoire tampon...",
+    "skipShortcut": "Raccourci : touche S",
+    "cancel": "Annuler",
+    "rewind10": "-10 secondes (←)",
+    "forward10": "+10 secondes (→)",
+    "mute": "Muet (M)",
+    "audioTrack": "Piste audio",
+    "subtitles": "Sous-titres",
+    "videoQuality": "Qualité vidéo",
+    "fullscreen": "Plein écran (F)",
+    "playPause": "Lecture / Pause"
+  },
+  "requestModal": {
+    "rootFolder": "Dossier racine",
+    "qualityProfile": "Profil de qualité",
+    "requestAs": "Demander en tant que",
+    "cancel": "Annuler",
+    "submit": "Envoyer la demande",
+    "submitting": "Envoi en cours..."
+  },
+  "manageModal": {
+    "title": "Gérer le média",
+    "deleteAgent": "Supprimer de {{service}}",
+    "resetRequest": "Réinitialiser la demande",
+    "close": "Fermer"
+  },
+  "interactiveSearch": {
+    "title": "Recherche interactive",
+    "refresh": "Actualiser",
+    "close": "Fermer"
   }
 }

@@ -120,12 +120,22 @@ export const CollectionView: React.FC<CollectionViewProps> = ({
         <p className="text-xs text-zinc-400 max-w-md">
           {error || 'Impossible de récupérer les données de TMDB.'}
         </p>
-        <button
-          onClick={onBack}
-          className="px-4 py-2 bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-bold rounded-xl transition-colors flex items-center gap-2 cursor-pointer"
-        >
-          <ArrowLeft size={14} /> Retour
-        </button>
+        <div className="flex items-center justify-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => fetchCollection()}
+            className="px-4 py-2 bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-bold rounded-xl transition-colors flex items-center gap-2 cursor-pointer"
+          >
+            {t('common.retry')}
+          </button>
+          <button
+            type="button"
+            onClick={onBack}
+            className="px-4 py-2 bg-[#111113] hover:bg-zinc-900 border border-zinc-800 text-zinc-200 text-xs font-semibold rounded-xl transition-colors flex items-center gap-2 cursor-pointer"
+          >
+            <ArrowLeft size={14} /> {t('common.back')}
+          </button>
+        </div>
       </div>
     );
   }
@@ -206,7 +216,7 @@ export const CollectionView: React.FC<CollectionViewProps> = ({
               className="w-36 sm:w-44 md:w-48 aspect-[2/3] shrink-0 rounded-2xl border border-white/15 shadow-[0_20px_50px_rgba(0,0,0,0.85)] object-cover bg-zinc-900"
             />
           ) : (
-            <div className="w-36 sm:w-44 md:w-48 aspect-[2/3] shrink-0 rounded-2xl bg-[#111113] border border-zinc-800 flex items-center justify-center text-zinc-600">
+            <div className="w-36 sm:w-44 md:w-48 aspect-[2/3] shrink-0 rounded-2xl bg-[#111113] border border-zinc-800 flex items-center justify-center text-zinc-400">
               <Film size={40} />
             </div>
           )}

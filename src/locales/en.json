@@ -96,7 +96,8 @@
     "disabled": "Disabled",
     "failed": "Failed",
     "sync": "Sync",
-    "total": "Total"
+    "total": "Total",
+    "retry": "Retry"
   },
   "status": {
     "available": "Available",
@@ -571,5 +572,43 @@
     "userPermsUpdated": "User permissions updated.",
     "collectionSelectOne": "Please select at least one movie to request.",
     "collectionSubmitError": "Failed to submit collection request."
+  },
+  "player": {
+    "close": "Close (Esc)",
+    "closeBtn": "Close",
+    "openJellyfin": "Open in Jellyfin",
+    "openOnJellyfin": "Open on Jellyfin",
+    "playbackFailed": "Playback failed",
+    "preparingStream": "Preparing Jellyfin stream...",
+    "buffering": "Buffering...",
+    "skipShortcut": "Shortcut: S key",
+    "cancel": "Cancel",
+    "rewind10": "-10 seconds (←)",
+    "forward10": "+10 seconds (→)",
+    "mute": "Mute (M)",
+    "audioTrack": "Audio track",
+    "subtitles": "Subtitles",
+    "videoQuality": "Video quality",
+    "fullscreen": "Fullscreen (F)",
+    "playPause": "Play / Pause"
+  },
+  "requestModal": {
+    "rootFolder": "Root folder",
+    "qualityProfile": "Quality profile",
+    "requestAs": "Request as",
+    "cancel": "Cancel",
+    "submit": "Submit request",
+    "submitting": "Submitting..."
+  },
+  "manageModal": {
+    "title": "Manage media",
+    "deleteAgent": "Delete from {{service}}",
+    "resetRequest": "Reset request",
+    "close": "Close"
+  },
+  "interactiveSearch": {
+    "title": "Interactive search",
+    "refresh": "Refresh",
+    "close": "Close"
   }
 }

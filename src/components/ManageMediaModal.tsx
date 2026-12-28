@@ -1,4 +1,5 @@
 ﻿import React, { useState, useEffect, useRef } from 'react';
+import { useI18n } from '../i18n';
 import { useDialogFocusTrap } from '../hooks/useDialogFocusTrap';
 import { getApiErrorMessage } from '../lib/apiError';
 import { motion, AnimatePresence } from 'motion/react';
@@ -31,6 +32,7 @@ export default function ManageMediaModal({
   settings,
   onMediaUpdated,
 }: ManageMediaModalProps) {
+  const { t } = useI18n();
   const [loadingAction, setLoadingAction] = useState<'deleteAgent' | 'resetRequest' | null>(null);
   const [confirmAction, setConfirmAction] = useState<'deleteAgent' | 'resetRequest' | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
@@ -185,7 +187,7 @@ export default function ManageMediaModal({
           tabIndex={-1}
           role="dialog"
           aria-modal="true"
-          aria-label={media.title}
+          aria-label={`${t('manageModal.title')} - ${media.title}`}
           initial={{ opacity: 0, scale: 0.96, y: 8 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.96, y: 8 }}

@@ -317,7 +317,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                   <span className="h-1.5 w-1.5 rounded-full bg-white" />
                   {inProgressCount}
                 </span>
-                <span className="text-zinc-600">/</span>
+                <span className="text-zinc-400">/</span>
                 <span className="text-amber-400 font-bold flex items-center gap-1.5">
                   <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
                   {blockedCount}
@@ -476,7 +476,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                         referrerPolicy="no-referrer"
                       />
                     ) : (
-                      <div className="w-full h-full flex items-center justify-center text-zinc-600">
+                      <div className="w-full h-full flex items-center justify-center text-zinc-400">
                         <Download size={16} />
                       </div>
                     )}

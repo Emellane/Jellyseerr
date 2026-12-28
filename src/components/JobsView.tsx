@@ -518,7 +518,7 @@ export function JobsView() {
         </div>
       ) : filteredJobs.length === 0 ? (
         <div className="bg-[#111113] border border-zinc-800 rounded-2xl p-12 text-center space-y-2">
-          <Clock size={28} className="mx-auto text-zinc-600" />
+          <Clock size={28} className="mx-auto text-zinc-400" />
           <p className="text-sm font-semibold text-zinc-300">{t('jobs.emptyTitle')}</p>
           <p className="text-xs text-zinc-500">
             {t('jobs.emptyDesc')}
@@ -754,10 +754,11 @@ export function JobsView() {
               {/* Dynamic Preset Inputs */}
               {selectedPreset === 'daily' && (
                 <div className="p-3.5 bg-[#09090b] border border-zinc-800 rounded-xl space-y-2">
-                  <label className="text-xs font-semibold text-zinc-300 block">
+                  <label htmlFor="jobs-daily-hour" className="text-xs font-semibold text-zinc-300 block">
                     {t('jobs.dailyHourLabel')}
                   </label>
                   <select
+                    id="jobs-daily-hour"
                     value={dailyHour}
                     onChange={(e) => setDailyHour(parseInt(e.target.value, 10))}
                     className="w-full bg-[#111113] border border-zinc-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-zinc-500 font-mono"
@@ -774,8 +775,9 @@ export function JobsView() {
               {selectedPreset === 'weekly' && (
                 <div className="p-3.5 bg-[#09090b] border border-zinc-800 rounded-xl grid grid-cols-2 gap-3">
                   <div className="space-y-1.5">
-                    <label className="text-xs font-semibold text-zinc-300 block">{t('jobs.day')}</label>
+                    <label htmlFor="jobs-weekly-day" className="text-xs font-semibold text-zinc-300 block">{t('jobs.day')}</label>
                     <select
+                      id="jobs-weekly-day"
                       value={weeklyDay}
                       onChange={(e) => setWeeklyDay(parseInt(e.target.value, 10))}
                       className="w-full bg-[#111113] border border-zinc-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-zinc-500"
@@ -788,8 +790,9 @@ export function JobsView() {
                     </select>
                   </div>
                   <div className="space-y-1.5">
-                    <label className="text-xs font-semibold text-zinc-300 block">{t('jobs.hour')}</label>
+                    <label htmlFor="jobs-weekly-hour" className="text-xs font-semibold text-zinc-300 block">{t('jobs.hour')}</label>
                     <select
+                      id="jobs-weekly-hour"
                       value={weeklyHour}
                       onChange={(e) => setWeeklyHour(parseInt(e.target.value, 10))}
                       className="w-full bg-[#111113] border border-zinc-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-zinc-500 font-mono"
@@ -806,10 +809,11 @@ export function JobsView() {
 
               {selectedPreset === 'custom' && (
                 <div className="p-3.5 bg-[#09090b] border border-zinc-800 rounded-xl space-y-2">
-                  <label className="text-xs font-semibold text-zinc-300 block">
+                  <label htmlFor="jobs-custom-cron" className="text-xs font-semibold text-zinc-300 block">
                     {t('jobs.customCronLabel')}
                   </label>
                   <input
+                    id="jobs-custom-cron"
                     type="text"
                     value={customCron}
                     placeholder="Ex: 0 4 * * *"

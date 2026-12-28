@@ -585,7 +585,7 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
                         className="w-full h-full object-cover"
                       />
                     ) : (
-                      <div className="w-full h-full flex items-center justify-center text-zinc-600">
+                      <div className="w-full h-full flex items-center justify-center text-zinc-400">
                         {req.type === 'movie' ? <Film size={16} /> : <Tv size={16} />}
                       </div>
                     )}
@@ -628,7 +628,7 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
                           </span>
                           {relTime && (
                             <>
-                              <span className="text-zinc-600">·</span>
+                              <span className="text-zinc-400">·</span>
                               <span title={fullDateStr} className="text-zinc-400">
                                 {relTime}
                               </span>
@@ -636,7 +636,7 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
                           )}
                           {req.rootFolder && req.rootFolder !== 'Inconnu' && (
                             <>
-                              <span className="text-zinc-600 hidden sm:inline">·</span>
+                              <span className="text-zinc-400 hidden sm:inline">·</span>
                               <span className="hidden sm:flex items-center gap-1 text-zinc-500 truncate max-w-[240px]" title={req.rootFolder}>
                                 <Folder size={10} />
                                 <span className="truncate">{req.rootFolder}</span>

@@ -1,4 +1,5 @@
 ﻿import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { useI18n } from '../i18n';
 import { useDialogFocusTrap } from '../hooks/useDialogFocusTrap';
 import { motion, AnimatePresence } from 'motion/react';
 import {
@@ -44,6 +45,7 @@ export default function RequestModal({
   isSubmitting,
   defaultQuality = 'HD-1080p',
 }: RequestModalProps) {
+  const { t } = useI18n();
   const isMovie = media?.type !== 'tv';
 
   const folderList: RootFolderInfo[] = useMemo(() => {
@@ -357,7 +359,7 @@ export default function RequestModal({
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
                     <label htmlFor="req-root-folder" className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 font-mono flex items-center gap-1.5">
-                      <Folder size={11} className="text-zinc-400" /> Dossier racine
+                      <Folder size={11} className="text-zinc-400" /> {t('requestModal.rootFolder')}
                     </label>
                     {selectedFolderInfo?.freeSpaceFormatted && (
                       <span className="text-[10px] font-mono font-bold text-emerald-400 inline-flex items-center gap-1 shrink-0">
@@ -383,7 +385,7 @@ export default function RequestModal({
                 {/* Profil de qualité */}
                 <div className="space-y-1.5">
                   <label htmlFor="req-quality-profile" className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 font-mono flex items-center gap-1.5">
-                    <Sliders size={11} className="text-zinc-400" /> Profil de qualité
+                    <Sliders size={11} className="text-zinc-400" /> {t('requestModal.qualityProfile')}
                   </label>
                   <select
                     id="req-quality-profile"
@@ -402,7 +404,7 @@ export default function RequestModal({
               {users && users.length > 0 && (
                 <div className="space-y-1.5">
                   <label htmlFor="req-as-user" className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 font-mono flex items-center gap-1.5">
-                    <UserIcon size={11} className="text-zinc-400" /> Demander en tant que
+                    <UserIcon size={11} className="text-zinc-400" /> {t('requestModal.requestAs')}
                   </label>
                   <select
                     id="req-as-user"

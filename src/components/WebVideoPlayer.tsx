@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { useI18n } from '../i18n';
 import { getApiErrorMessage } from '../lib/apiError';
 import { createPortal } from 'react-dom';
 import type Hls from 'hls.js';
@@ -105,6 +106,7 @@ export function WebVideoPlayer({
   seasonNumber,
   episodeNumber,
 }: WebVideoPlayerProps) {
+  const { t } = useI18n();
   const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const hlsRef = useRef<Hls | null>(null);
@@ -730,7 +732,8 @@ export function WebVideoPlayer({
           <button
             onClick={onClose}
             className="p-2 rounded-xl bg-[#111113]/90 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 hover:text-white transition-colors cursor-pointer shrink-0"
-            title="Fermer (Échap)"
+            title={t('player.close')}
+            aria-label={t('player.close')}
           >
             <X size={18} />
           </button>
@@ -762,7 +765,8 @@ export function WebVideoPlayer({
               target="_blank"
               rel="noreferrer"
               className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#111113]/90 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 hover:text-white text-[11px] font-semibold transition-colors no-underline"
-              title="Ouvrir dans Jellyfin"
+              title={t('player.openJellyfin')}
+              aria-label={t('player.openJellyfin')}
             >
               <ExternalLink size={12} />
               <span className="hidden sm:inline">Jellyfin</span>
@@ -777,7 +781,7 @@ export function WebVideoPlayer({
           <div className="p-4 rounded-2xl bg-black/70 border border-zinc-800 backdrop-blur-md flex flex-col items-center gap-2.5">
             <Loader2 size={28} className="animate-spin text-white" />
             <span className="text-xs font-mono text-zinc-300">
-              {loadingInfo ? 'Préparation du flux Jellyfin...' : 'Mise en mémoire tampon...'}
+              {loadingInfo ? t('player.preparingStream') : t('player.buffering')}
             </span>
           </div>
         </div>
@@ -788,7 +792,7 @@ export function WebVideoPlayer({
           <div className="max-w-md w-full bg-[#111113] border border-zinc-800 rounded-2xl p-6 text-center space-y-4">
             <AlertCircle size={32} className="mx-auto text-rose-400" />
             <div className="space-y-1">
-              <h3 className="text-sm font-bold text-white">Lecture impossible</h3>
+              <h3 className="text-sm font-bold text-white">{t('player.playbackFailed')}</h3>
               <p className="text-xs text-zinc-400">{error}</p>
             </div>
             <div className="flex items-center justify-center gap-2.5">
@@ -820,7 +824,8 @@ export function WebVideoPlayer({
             type="button"
             onClick={handleSkipSegment}
             className="px-4 py-2.5 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 font-bold text-xs shadow-2xl border border-white/20 flex items-center gap-2 transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
-            title="Raccourci : touche S"
+            title={t('player.skipShortcut')}
+            aria-label={t('player.skipShortcut')}
           >
             <SkipForward size={14} />
             <span>{skipButtonLabel}</span>
@@ -844,7 +849,8 @@ export function WebVideoPlayer({
               type="button"
               onClick={() => setNextEpCountdown(null)}
               className="text-zinc-500 hover:text-white p-1 cursor-pointer shrink-0"
-              title="Annuler"
+              title={t('player.cancel')}
+            aria-label={t('player.cancel')}
             >
               <X size={14} />
             </button>
@@ -951,7 +957,8 @@ export function WebVideoPlayer({
             <button
               onClick={() => seekBy(-10)}
               className="p-2 rounded-xl bg-[#111113]/80 hover:bg-zinc-800 text-zinc-200 border border-zinc-800 transition-colors cursor-pointer"
-              title="-10 secondes (←)"
+              title={t('player.rewind10')}
+                  aria-label={t('player.rewind10')}
             >
               <RotateCcw size={15} />
             </button>
@@ -959,7 +966,8 @@ export function WebVideoPlayer({
             <button
               onClick={() => seekBy(10)}
               className="p-2 rounded-xl bg-[#111113]/80 hover:bg-zinc-800 text-zinc-200 border border-zinc-800 transition-colors cursor-pointer"
-              title="+10 secondes (→)"
+              title={t('player.forward10')}
+                  aria-label={t('player.forward10')}
             >
               <RotateCw size={15} />
             </button>
@@ -969,7 +977,8 @@ export function WebVideoPlayer({
               <button
                 onClick={toggleMute}
                 className="p-2 rounded-xl bg-[#111113]/80 hover:bg-zinc-800 text-zinc-200 border border-zinc-800 transition-colors cursor-pointer"
-                title="Muet (M)"
+                title={t('player.mute')}
+                    aria-label={t('player.mute')}
               >
                 {isMuted || volume === 0 ? <VolumeX size={15} /> : <Volume2 size={15} />}
               </button>
@@ -1023,7 +1032,8 @@ export function WebVideoPlayer({
                       ? 'bg-white text-zinc-950 border-white'
                       : 'bg-[#111113]/90 hover:bg-zinc-800 text-zinc-200 border-zinc-800'
                   }`}
-                  title="Piste audio"
+                  title={t('player.audioTrack')}
+                      aria-label={t('player.audioTrack')}
                 >
                   <Languages size={14} />
                   <span className="hidden sm:inline">Audio</span>
@@ -1064,7 +1074,8 @@ export function WebVideoPlayer({
                       ? 'bg-white text-zinc-950 border-white'
                       : 'bg-[#111113]/90 hover:bg-zinc-800 text-zinc-200 border-zinc-800'
                   }`}
-                  title="Sous-titres"
+                  title={t('player.subtitles')}
+                    aria-label={t('player.subtitles')}
                 >
                   {loadingSubtitle ? <Loader2 size={14} className="animate-spin" /> : <Subtitles size={14} />}
                   <span className="hidden sm:inline">Sous-titres</span>
@@ -1119,7 +1130,8 @@ export function WebVideoPlayer({
                     ? 'bg-white text-zinc-950 border-white'
                     : 'bg-[#111113]/90 hover:bg-zinc-800 text-zinc-200 border-zinc-800'
                 }`}
-                title="Qualité vidéo"
+                title={t('player.videoQuality')}
+                    aria-label={t('player.videoQuality')}
               >
                 <Settings size={15} />
               </button>
@@ -1155,7 +1167,8 @@ export function WebVideoPlayer({
             <button
               onClick={toggleFullscreen}
               className="p-2 rounded-xl bg-[#111113]/90 hover:bg-zinc-800 text-zinc-200 border border-zinc-800 transition-colors cursor-pointer"
-              title="Plein écran (F)"
+              title={t('player.fullscreen')}
+                  aria-label={t('player.fullscreen')}
             >
               {isFullscreen ? <Minimize size={15} /> : <Maximize size={15} />}
             </button>

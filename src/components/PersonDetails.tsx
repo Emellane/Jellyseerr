@@ -105,12 +105,22 @@ export const PersonDetails: React.FC<PersonDetailsProps> = ({
     return (
       <div className="p-8 text-center space-y-4 bg-[#111113] rounded-2xl border border-zinc-800 my-8">
         <p className="text-gray-300">Acteur introuvable.</p>
-        <button
-          onClick={onBack}
-          className="px-4 py-2 bg-white hover:bg-zinc-200 text-zinc-950 font-bold rounded-xl text-xs transition-colors cursor-pointer"
-        >
-          Retourner au catalogue
-        </button>
+        <div className="flex items-center justify-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="px-4 py-2 bg-white hover:bg-zinc-200 text-zinc-950 font-bold rounded-xl text-xs transition-colors cursor-pointer"
+          >
+            Réessayer
+          </button>
+          <button
+            type="button"
+            onClick={onBack}
+            className="px-4 py-2 bg-[#09090b] hover:bg-zinc-900 border border-zinc-800 text-zinc-200 font-semibold rounded-xl text-xs transition-colors cursor-pointer"
+          >
+            Retourner au catalogue
+          </button>
+        </div>
       </div>
     );
   }

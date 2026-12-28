@@ -1,4 +1,5 @@
 ﻿import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { useI18n } from '../i18n';
 import { useDialogFocusTrap } from '../hooks/useDialogFocusTrap';
 import { getApiErrorMessage } from '../lib/apiError';
 import {
@@ -91,6 +92,7 @@ export const InteractiveSearchModal: React.FC<InteractiveSearchModalProps> = ({
   episodeTitle,
   onGrabSuccess,
 }) => {
+  const { t } = useI18n();
   const [isLoading, setIsLoading] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [releases, setReleases] = useState<any[]>([]);
@@ -311,7 +313,7 @@ export const InteractiveSearchModal: React.FC<InteractiveSearchModalProps> = ({
         tabIndex={-1}
         role="dialog"
         aria-modal="true"
-        aria-label={title || 'Interactive release search'}
+        aria-label={title || t('interactiveSearch.title')}
         className="bg-[#111113] border border-zinc-800 rounded-2xl w-full max-w-6xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden relative"
       >
         {/* Header Bar */}

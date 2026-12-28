@@ -408,7 +408,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                             className="w-full h-full object-cover"
                           />
                         ) : (
-                          <div className="w-full h-full flex items-center justify-center text-zinc-600">
+                          <div className="w-full h-full flex items-center justify-center text-zinc-400">
                             {req.type === 'movie' ? <Film size={13} /> : <Tv size={13} />}
                           </div>
                         )}
