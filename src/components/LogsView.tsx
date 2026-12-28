@@ -38,16 +38,21 @@ export function LogsView({ logs, onRefresh }: LogsViewProps) {
   const [copiedAll, setCopiedAll] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
+  const onRefreshRef = React.useRef(onRefresh);
+  useEffect(() => {
+    onRefreshRef.current = onRefresh;
+  }, [onRefresh]);
+
   // Live polling when active & tab visible
   useEffect(() => {
     if (!isLive) return;
     const interval = setInterval(() => {
       if (!document.hidden) {
-        onRefresh();
+        onRefreshRef.current();
       }
     }, 4000);
     return () => clearInterval(interval);
-  }, [isLive, onRefresh]);
+  }, [isLive]);
 
   const handleManualRefresh = async () => {
     setIsRefreshing(true);

@@ -1027,7 +1027,12 @@ export function dbGetUsers(db: any): User[] {
     username: r.username,
     email: r.email,
     role: r.role as any,
-    permissions: JSON.parse(r.permissions)
+    permissions: safeJsonParse(r.permissions, {
+      canRequest: true,
+      canApprove: false,
+      canReject: false,
+      canManageSettings: false,
+    })
   }));
 }
 

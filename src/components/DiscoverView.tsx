@@ -211,7 +211,9 @@ export default function DiscoverView({
   useEffect(() => {
     if (heroPaused) return;
     const timer = setInterval(() => {
-      setHeroIndex((prev) => prev + 1);
+      if (!document.hidden) {
+        setHeroIndex((prev) => prev + 1);
+      }
     }, 8000);
     return () => clearInterval(timer);
   }, [heroPaused]);
