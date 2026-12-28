@@ -41,6 +41,15 @@ export default function ManageMediaModal({
     }
   }, [isOpen, media?.id]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen || !media) return null;
 
   const isMovie = media.type === 'movie';
@@ -169,6 +178,9 @@ export default function ManageMediaModal({
         }}
       >
         <motion.div
+          role="dialog"
+          aria-modal="true"
+          aria-label={media.title}
           initial={{ opacity: 0, scale: 0.96, y: 8 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.96, y: 8 }}

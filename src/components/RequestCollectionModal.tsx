@@ -48,6 +48,15 @@ export const RequestCollectionModal: React.FC<RequestCollectionModalProps> = ({
     }
   }, [folderList, rootFolder]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
+
   const selectedFolderInfo = folderList.find(f => f.path === rootFolder) || folderList[0];
 
   useEffect(() => {
@@ -181,10 +190,13 @@ export const RequestCollectionModal: React.FC<RequestCollectionModalProps> = ({
 
         {/* Modal Container */}
         <motion.div
+          role="dialog"
+          aria-modal="true"
+          aria-label={collection.name}
           initial={{ scale: 0.95, y: 20, opacity: 0 }}
           animate={{ scale: 1, y: 0, opacity: 1 }}
           exit={{ scale: 0.95, y: 20, opacity: 0 }}
-          className="relative w-full max-w-2xl bg-[#0b0d1b] border border-zinc-800 rounded-2xl p-6 shadow-2xl z-10 text-left flex flex-col max-h-[90vh] overflow-hidden"
+          className="relative w-full max-w-2xl bg-[#111113] border border-zinc-800 rounded-2xl p-6 shadow-2xl z-10 text-left flex flex-col max-h-[90vh] overflow-hidden"
         >
           {/* Header */}
           <div className="flex items-start justify-between pb-4 border-b border-zinc-800">
@@ -217,7 +229,7 @@ export const RequestCollectionModal: React.FC<RequestCollectionModalProps> = ({
             </div>
 
             {/* Select All Toggle Bar */}
-            <div className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#070914] border border-zinc-800">
+            <div className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#09090b] border border-zinc-800">
               <button
                 type="button"
                 onClick={handleToggleSelectAll}
@@ -255,7 +267,7 @@ export const RequestCollectionModal: React.FC<RequestCollectionModalProps> = ({
                         ? 'bg-[#060812]/50 border-gray-850/50 opacity-60 cursor-not-allowed'
                         : isChecked
                         ? 'bg-zinc-900 border-zinc-700 cursor-pointer shadow-sm'
-                        : 'bg-[#070914] border-zinc-800 hover:border-gray-700 cursor-pointer'
+                        : 'bg-[#09090b] border-zinc-800 hover:border-gray-700 cursor-pointer'
                     }`}
                   >
                     <div className="flex items-center gap-3 min-w-0">
@@ -306,7 +318,7 @@ export const RequestCollectionModal: React.FC<RequestCollectionModalProps> = ({
             </div>
 
             {/* Advanced Options Accordion */}
-            <div className="border border-zinc-800 rounded-xl bg-[#070914] overflow-hidden">
+            <div className="border border-zinc-800 rounded-xl bg-[#09090b] overflow-hidden">
               <button
                 type="button"
                 onClick={() => setShowAdvanced(!showAdvanced)}
@@ -338,7 +350,7 @@ export const RequestCollectionModal: React.FC<RequestCollectionModalProps> = ({
                     <select
                       value={rootFolder}
                       onChange={(e) => setRootFolder(e.target.value)}
-                      className="w-full bg-[#050711] border border-zinc-800 rounded-lg px-3 py-2 text-xs font-mono text-gray-300 focus:outline-none focus:border-zinc-400 cursor-pointer"
+                      className="w-full bg-[#09090b] border border-zinc-800 rounded-lg px-3 py-2 text-xs font-mono text-gray-300 focus:outline-none focus:border-zinc-400 cursor-pointer"
                     >
                       {folderList.map((f) => (
                         <option key={f.path} value={f.path}>
@@ -350,7 +362,7 @@ export const RequestCollectionModal: React.FC<RequestCollectionModalProps> = ({
 
                   {/* Destination Drive Space Card */}
                   {selectedFolderInfo && (
-                    <div className="p-2.5 rounded-lg bg-[#050711] border border-zinc-800 flex items-center justify-between gap-3 text-xs">
+                    <div className="p-2.5 rounded-lg bg-[#09090b] border border-zinc-800 flex items-center justify-between gap-3 text-xs">
                       <div className="flex items-center gap-2 overflow-hidden">
                         <div className="p-1.5 rounded bg-zinc-800/80 border border-zinc-700 text-zinc-300 shrink-0">
                           <HardDrive size={14} />
@@ -379,7 +391,7 @@ export const RequestCollectionModal: React.FC<RequestCollectionModalProps> = ({
                       placeholder="ex: marvel, saga, 4k"
                       value={customTags}
                       onChange={(e) => setCustomTags(e.target.value)}
-                      className="w-full bg-[#050711] border border-zinc-800 rounded-lg px-3 py-2 text-xs text-gray-300 focus:outline-none focus:border-zinc-400 font-mono"
+                      className="w-full bg-[#09090b] border border-zinc-800 rounded-lg px-3 py-2 text-xs text-gray-300 focus:outline-none focus:border-zinc-400 font-mono"
                     />
                   </div>
 
@@ -392,7 +404,7 @@ export const RequestCollectionModal: React.FC<RequestCollectionModalProps> = ({
                       <select
                         value={requestedBy}
                         onChange={(e) => setRequestedBy(e.target.value)}
-                        className="w-full bg-[#050711] border border-zinc-800 rounded-lg px-3 py-2 text-xs text-gray-300 focus:outline-none focus:border-zinc-400 cursor-pointer"
+                        className="w-full bg-[#09090b] border border-zinc-800 rounded-lg px-3 py-2 text-xs text-gray-300 focus:outline-none focus:border-zinc-400 cursor-pointer"
                       >
                         {users.map((u) => (
                           <option key={u.id} value={u.id}>

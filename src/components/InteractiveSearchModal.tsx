@@ -303,7 +303,12 @@ export const InteractiveSearchModal: React.FC<InteractiveSearchModalProps> = ({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="bg-[#111113] border border-zinc-800 rounded-2xl w-full max-w-6xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden relative">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={title || 'Interactive release search'}
+        className="bg-[#111113] border border-zinc-800 rounded-2xl w-full max-w-6xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden relative"
+      >
         {/* Header Bar */}
         <div className="px-5 py-4 bg-[#09090b] border-b border-zinc-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="min-w-0 space-y-1">

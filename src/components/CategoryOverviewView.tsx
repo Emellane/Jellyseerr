@@ -242,7 +242,7 @@ export const CategoryOverviewView: React.FC<CategoryOverviewViewProps> = ({
               whileHover={{ scale: 1.02 }}
               whileTap={{ scale: 0.98 }}
               onClick={() => onSelectGenre('studio', st.id, st.name, 'movie')}
-              className="h-[120px] rounded-2xl bg-[#131722] hover:bg-[#181e2c] border border-[#242b3d] hover:border-zinc-500 shadow-lg transition-all flex items-center justify-center p-6 cursor-pointer group relative overflow-hidden"
+              className="h-[120px] rounded-2xl bg-[#111113] hover:bg-zinc-900 border border-zinc-800 hover:border-zinc-500 shadow-lg transition-all flex items-center justify-center p-6 cursor-pointer group relative overflow-hidden"
             >
               <div className="absolute inset-0 bg-gradient-to-tr from-white/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
               <div className="relative z-10 opacity-90 group-hover:opacity-100 group-hover:scale-105 transition-all">
@@ -261,7 +261,7 @@ export const CategoryOverviewView: React.FC<CategoryOverviewViewProps> = ({
               whileHover={{ scale: 1.02 }}
               whileTap={{ scale: 0.98 }}
               onClick={() => onSelectGenre('network', net.id, net.name, 'tv')}
-              className="h-[120px] rounded-2xl bg-[#131722] hover:bg-[#181e2c] border border-[#242b3d] hover:border-cyan-500/50 shadow-lg transition-all flex items-center justify-center p-6 cursor-pointer group relative overflow-hidden"
+              className="h-[120px] rounded-2xl bg-[#111113] hover:bg-zinc-900 border border-zinc-800 hover:border-cyan-500/50 shadow-lg transition-all flex items-center justify-center p-6 cursor-pointer group relative overflow-hidden"
             >
               <div className="absolute inset-0 bg-gradient-to-tr from-cyan-900/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
               <div className="relative z-10 opacity-90 group-hover:opacity-100 group-hover:scale-105 transition-all">

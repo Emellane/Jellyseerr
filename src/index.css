@@ -75,6 +75,12 @@ body {
   animation: obsidianShimmer 1.6s ease-in-out infinite;
 }
 
+/* Accessible keyboard focus indicator across all interactive controls */
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid rgba(228, 228, 231, 0.78);
+  outline-offset: 2px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .skeleton-shimmer {
     animation: none;

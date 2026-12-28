@@ -1,4 +1,4 @@
-﻿import React, { useState, useMemo } from 'react';
+﻿import React, { useState, useMemo, useEffect } from 'react';
 import {
   Download,
   RefreshCw,
@@ -102,6 +102,13 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
   const [typeFilter, setTypeFilter] = useState<'all' | 'movie' | 'tv'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [busyHash, setBusyHash] = useState<string | null>(null);
+  const [confirmDeleteHash, setConfirmDeleteHash] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!confirmDeleteHash) return;
+    const t = setTimeout(() => setConfirmDeleteHash(null), 4000);
+    return () => clearTimeout(t);
+  }, [confirmDeleteHash]);
 
   const handleQbitAction = async (hash: string, action: 'pause' | 'resume' | 'delete', deleteFiles = false) => {
     setBusyHash(hash);
@@ -535,14 +542,27 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                               type="button"
                               disabled={busyHash === item.hash}
                               onClick={() => {
-                                if (window.confirm(`Supprimer le torrent « ${item.title} » de qBittorrent (avec les fichiers) ?`)) {
+                                if (confirmDeleteHash === item.hash) {
+                                  setConfirmDeleteHash(null);
                                   handleQbitAction(item.hash!, 'delete', true);
+                                } else {
+                                  setConfirmDeleteHash(item.hash!);
                                 }
                               }}
-                              className="p-1.5 rounded-md bg-[#09090b] hover:bg-rose-500/15 border border-zinc-800 hover:border-rose-500/40 text-zinc-400 hover:text-rose-400 transition-colors cursor-pointer disabled:opacity-40"
-                              title="Supprimer le torrent de qBittorrent"
+                              aria-label={confirmDeleteHash === item.hash ? `Confirmer la suppression de ${item.title}` : `Supprimer ${item.title} de qBittorrent`}
+                              className={`px-1.5 h-6.5 rounded-md border transition-colors cursor-pointer disabled:opacity-40 flex items-center gap-1 text-[10px] font-mono font-bold ${
+                                confirmDeleteHash === item.hash
+                                  ? 'bg-rose-600 border-rose-400 text-white'
+                                  : 'bg-[#09090b] hover:bg-rose-500/15 border-zinc-800 hover:border-rose-500/40 text-zinc-400 hover:text-rose-400'
+                              }`}
+                              title={
+                                confirmDeleteHash === item.hash
+                                  ? 'Cliquez à nouveau pour supprimer le torrent et ses fichiers'
+                                  : 'Supprimer le torrent de qBittorrent'
+                              }
                             >
                               <Trash2 size={12} />
+                              {confirmDeleteHash === item.hash && <span>Confirmer</span>}
                             </button>
                           </div>
                         )}

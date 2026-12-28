@@ -2,7 +2,8 @@ import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import { getApiErrorMessage } from './lib/apiError';
 import { 
   motion, 
-  AnimatePresence 
+  AnimatePresence,
+  MotionConfig
 } from 'motion/react';
 import { 
   Film, 
@@ -1399,12 +1400,16 @@ export default function App() {
   };
 
   return (
+    <MotionConfig reducedMotion="user">
     <div className="min-h-screen bg-[#09090b] text-zinc-100 font-sans selection:bg-white/20 selection:text-white flex flex-col overflow-x-clip">
       
       {/* Dynamic Status Notifications Bar */}
       <AnimatePresence>
         {notification && (
-          <motion.div 
+          <motion.div
+            role={notification.type === 'error' ? 'alert' : 'status'}
+            aria-live={notification.type === 'error' ? 'assertive' : 'polite'}
+            aria-atomic="true"
             initial={{ opacity: 0, y: -20 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -20 }}
@@ -2590,5 +2595,6 @@ export default function App() {
       </Suspense>
 
     </div>
+    </MotionConfig>
   );
 }
