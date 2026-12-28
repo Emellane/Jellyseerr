@@ -483,7 +483,7 @@ function initTables(db: any) {
 export function queryAll(db: any, sql: string, params: any[] = []): any[] {
   const stmt = db.prepare(sql);
   if (params.length > 0) stmt.bind(params);
-  const rows = [];
+  const rows: any[] = [];
   while (stmt.step()) {
     rows.push(stmt.getAsObject());
   }

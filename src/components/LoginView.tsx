@@ -64,7 +64,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
               <input
                 id="login-server-url"
                 type="url"
-                placeholder="ex: http://192.168.1.10:8096"
+                placeholder={t('login.serverPlaceholder')}
                 value={loginUrl}
                 onChange={(e) => setLoginUrl(e.target.value)}
                 className="w-full bg-[#09090b] border border-zinc-800 focus:border-zinc-500 rounded-lg px-3 py-2.5 text-xs text-zinc-100 focus:outline-none transition-all placeholder:text-zinc-400"
@@ -112,7 +112,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
           </form>
 
           <div className="text-center text-[10px] text-zinc-400 border-t border-zinc-800/80 pt-4">
-            {t('login.footerHint', { defaultValue: 'Use your local Jellyfin credentials to access your media space.' })}
+            {t('login.footer')}
           </div>
         </div>
       </div>

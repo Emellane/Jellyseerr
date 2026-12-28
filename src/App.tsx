@@ -747,13 +747,14 @@ export default function App() {
 
   // Fetch discover items when active tab, sort, genre, availableOnly, or language changes
   useEffect(() => {
+    if (!sessionChecked || !currentUser) return;
     if (activeTab === 'discover' || activeTab === 'movies' || activeTab === 'series') {
       fetchDiscover(activeTab, 1);
     }
-    if (activeTab === 'downloads') {
+    if (activeTab === 'downloads' && isAdmin) {
       fetchDownloads();
     }
-  }, [activeTab, catalogSort, selectedGenre, availableOnly, lang]);
+  }, [activeTab, catalogSort, selectedGenre, availableOnly, lang, sessionChecked, currentUser?.id, isAdmin]);
 
   // Scroll to top of window on page/view navigation change (including SearchResultsView)
   useEffect(() => {
@@ -806,10 +807,10 @@ export default function App() {
 
   // Smart polling: pauses when logged out or tab is hidden and only polls endpoints relevant to the active view
   useEffect(() => {
-    if (!currentUser) return;
+    if (!sessionChecked || !currentUser) return;
     const runPoll = () => {
       if (document.hidden) return;
-      fetchRequests();
+      fetchRequests(lang);
       fetchStats();
       if (isAdmin && activeTab === 'downloads') fetchDownloads();
       if (isAdmin && activeTab === 'logs') fetchLogs();
@@ -824,7 +825,7 @@ export default function App() {
       clearInterval(timer);
       document.removeEventListener('visibilitychange', runPoll);
     };
-  }, [activeTab, scanState.status]);
+  }, [activeTab, scanState.status, sessionChecked, currentUser?.id, isAdmin, lang]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -837,11 +838,21 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
+  const notificationTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (notificationTimeoutRef.current) clearTimeout(notificationTimeoutRef.current);
+    };
+  }, []);
+
   // Show status toasts/notifications
   const triggerNotification = (type: 'success' | 'error', message: string) => {
     setNotification({ type, message });
-    setTimeout(() => {
+    if (notificationTimeoutRef.current) clearTimeout(notificationTimeoutRef.current);
+    notificationTimeoutRef.current = setTimeout(() => {
       setNotification(null);
+      notificationTimeoutRef.current = null;
     }, 4000);
   };
 
@@ -1301,6 +1312,14 @@ export default function App() {
       }, 4000);
     }
   };
+
+  if (!sessionChecked && currentUser) {
+    return (
+      <div className="min-h-screen w-full bg-[#09090b] flex items-center justify-center">
+        <Hexagon className="text-white fill-white animate-pulse" size={32} />
+      </div>
+    );
+  }
 
   if (!currentUser) {
     return (

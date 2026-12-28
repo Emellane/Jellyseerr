@@ -4127,7 +4127,7 @@ app.get("/api/person/:personId/combined_credits", async (req, res) => {
     }
 
     // Always cross-reference fresh statuses so badges are never stale
-    const crossReferenced = await crossReferenceWithJellyfinAndRequests(items, db.settings, db);
+    const crossReferenced = await crossReferenceWithJellyfinAndRequests(items || [], db.settings, db);
     return res.json({ cast: crossReferenced });
   } catch (err: any) {
     console.error(`Error fetching combined credits for person ${cleanId}:`, err);
@@ -5772,7 +5772,7 @@ function sanitizeReleaseQueueRecord(q: any) {
       q.status = 'completed';
       q.errorMessage = null;
       q.statusMessages = [];
-      q.autoImportMessage = `Release importée automatiquement en conteneur ${resolved.extension.toUpperCase()}.`;
+      q.autoImportMessage = `Release importée automatiquement en conteneur ${(resolved.extension || 'vidéo').toUpperCase()}.`;
     } else if (resolved.errorMessage) {
       q.errorMessage = resolved.errorMessage;
     }
