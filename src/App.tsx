@@ -253,7 +253,7 @@ export default function App() {
         localStorage.setItem('jellyseerr_user', JSON.stringify(data.user));
         setCurrentUser(data.user);
         setSessionChecked(true);
-        triggerNotification('success', `Bienvenue, ${data.user.username} !`);
+        triggerNotification('success', t('toast.welcome', { name: data.user.username }));
 
         // Refresh only endpoints allowed for this user role (prevents 403 for Members)
         const loggedIsAdmin = data.user.role === 'admin' || Boolean(data.user.permissions?.canManageSettings);
@@ -274,7 +274,7 @@ export default function App() {
     fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
     localStorage.removeItem('jellyseerr_user');
     setCurrentUser(null);
-    triggerNotification('success', 'Vous avez été déconnecté avec succès.');
+    triggerNotification('success', t('toast.loggedOut'));
   };
 
   const [userModalOpen, setUserModalOpen] = useState(false);
@@ -312,7 +312,7 @@ export default function App() {
   const handleSaveUser = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!userForm.username || !userForm.email) {
-      triggerNotification('error', "Veuillez remplir tous les champs obligatoires.");
+      triggerNotification('error', t('toast.requiredFields'));
       return;
     }
 
@@ -327,15 +327,15 @@ export default function App() {
       });
       const data = await res.json();
       if (res.ok) {
-        triggerNotification('success', userForm.id ? "Utilisateur mis à jour !" : "Nouvel utilisateur créé !");
+        triggerNotification('success', userForm.id ? t('toast.userUpdated') : t('toast.userCreated'));
         setUserModalOpen(false);
         fetchUsers();
         fetchLogs();
       } else {
-        triggerNotification('error', getApiErrorMessage(data, "Une erreur est survenue."));
+        triggerNotification('error', getApiErrorMessage(data, t('toast.genericError')));
       }
     } catch (err) {
-      triggerNotification('error', "Erreur réseau.");
+      triggerNotification('error', t('toast.networkError'));
     } finally {
       setIsSavingUser(false);
     }
@@ -356,7 +356,7 @@ export default function App() {
 
   const handleDeleteUser = async (id: string, email: string) => {
     if (email === "hley59@gmail.com") {
-      triggerNotification('error', "L'administrateur principal ne peut pas être supprimé.");
+      triggerNotification('error', t('toast.primaryAdminProtected'));
       return;
     }
     if (!requireTwoClickConfirm(`del_user_${id}`, "Cliquez à nouveau sous 5 s pour confirmer la suppression de l'utilisateur.")) return;
@@ -365,14 +365,14 @@ export default function App() {
       const res = await fetch(`/api/users/${id}`, { method: 'DELETE' });
       const data = await res.json();
       if (res.ok) {
-        triggerNotification('success', "Utilisateur supprimé de la base.");
+        triggerNotification('success', t('toast.userDeleted'));
         fetchUsers();
         fetchLogs();
       } else {
-        triggerNotification('error', getApiErrorMessage(data, "Une erreur est survenue."));
+        triggerNotification('error', getApiErrorMessage(data, t('toast.genericError')));
       }
     } catch (err) {
-      triggerNotification('error', "Erreur de connexion.");
+      triggerNotification('error', t('toast.connectionError'));
     }
   };
 
@@ -519,12 +519,12 @@ export default function App() {
       if (res.ok) {
         const data = await res.json();
         if (data.libraries) setJellyfinLibraries(data.libraries);
-        triggerNotification('success', "Bibliothèques synchronisées avec succès.");
+        triggerNotification('success', t('toast.librariesSynced'));
       } else {
-        triggerNotification('error', "Échec de la synchronisation des bibliothèques.");
+        triggerNotification('error', t('toast.librariesSyncFailed'));
       }
     } catch (err) {
-      triggerNotification('error', "Erreur lors de la synchronisation des bibliothèques.");
+      triggerNotification('error', t('toast.librariesSyncError'));
     } finally {
       setIsSyncingLibs(false);
     }
@@ -570,11 +570,11 @@ export default function App() {
       const res = await fetch('/api/settings/jellyfin/scan/start', { method: 'POST' });
       if (res.ok) {
         const data = await res.json();
-        triggerNotification(data.success ? 'success' : 'error', data.message || "Analyse initiée.");
+        triggerNotification(data.success ? 'success' : 'error', data.message || t('toast.scanStarted'));
         await fetchScanStatus();
       }
     } catch (err) {
-      triggerNotification('error', "Erreur lors du lancement de l'analyse.");
+      triggerNotification('error', t('toast.scanStartError'));
     } finally {
       setIsStartingScan(false);
     }
@@ -870,7 +870,7 @@ export default function App() {
     } catch (err: any) {
       if (err?.name === 'AbortError') return;
       console.error(err);
-      triggerNotification('error', "Une erreur s'est produite lors de la recherche.");
+      triggerNotification('error', t('toast.searchError'));
     } finally {
       if (!controller.signal.aborted) {
         setIsSearching(false);
@@ -1009,7 +1009,7 @@ export default function App() {
     if (!selectedMedia) return;
     
     if (currentUser && !currentUser.permissions.canRequest) {
-      triggerNotification('error', "Action refusée : Votre profil simulé n'a pas la permission de soumettre des demandes.");
+      triggerNotification('error', t('toast.permNoRequest'));
       return;
     }
     
@@ -1061,9 +1061,9 @@ export default function App() {
       const createdReq = resData.request;
       const createdStatus = createdReq?.status || 'pending';
 
-      triggerNotification('success', createdStatus === 'approved' 
-        ? `Demande créée et approuvée automatiquement pour "${selectedMedia.title}" !`
-        : `Demande envoyée avec succès pour "${selectedMedia.title}" !`
+      triggerNotification('success', createdStatus === 'approved'
+        ? t('toast.requestApprovedCreated', { title: selectedMedia.title })
+        : t('toast.requestSubmitted', { title: selectedMedia.title })
       );
       
       // Update local state representation immediately
@@ -1101,7 +1101,7 @@ export default function App() {
       }));
     } catch (err: any) {
       console.error(err);
-      triggerNotification('error', err.message || "Erreur lors de l'envoi de la demande.");
+      triggerNotification('error', err.message || t('toast.requestSendError'));
     } finally {
       setIsSubmitingRequest(false);
     }
@@ -1110,7 +1110,7 @@ export default function App() {
   // Admin triggers: Approve Request
   const handleApprove = async (id: string) => {
     if (currentUser && !currentUser.permissions.canApprove) {
-      triggerNotification('error', "Action refusée : Votre profil simulé n'a pas la permission d'approuver des demandes.");
+      triggerNotification('error', t('toast.permNoApprove'));
       return;
     }
     // Optimistically update request status in UI
@@ -1122,14 +1122,14 @@ export default function App() {
         body: JSON.stringify({ status: 'approved' })
       });
       if (res.ok) {
-        triggerNotification('success', "Demande approuvée. Les agents Radarr/Sonarr s'activent !");
+        triggerNotification('success', t('toast.requestApproved'));
         fetchRequests();
         fetchStats();
         fetchLogs();
         fetchDiscover();
       } else {
         const errData = await res.json().catch(() => null);
-        triggerNotification('error', getApiErrorMessage(errData, "Impossible d'approuver cette demande."));
+        triggerNotification('error', getApiErrorMessage(errData, t('toast.requestApproveFailed')));
         fetchRequests();
       }
     } catch (err) {
@@ -1141,7 +1141,7 @@ export default function App() {
   // Admin triggers: Update Status per season for TV shows
   const handleUpdateSeasonStatus = async (reqId: string, seasonNumber: number, newStatus: 'approved' | 'declined' | 'pending') => {
     if (currentUser && !currentUser.permissions.canApprove) {
-      triggerNotification('error', "Action refusée : Votre profil simulé n'a pas la permission de modifier les demandes.");
+      triggerNotification('error', t('toast.permNoModify'));
       return;
     }
     const req = requests.find(r => r.id === reqId);
@@ -1175,19 +1175,19 @@ export default function App() {
         body: JSON.stringify({ seasons: updatedSeasons })
       });
       if (res.ok) {
-        triggerNotification('success', `Saison ${seasonNumber} mise à jour en "${newStatus === 'approved' ? 'Approuvée' : newStatus === 'declined' ? 'Refusée' : 'En attente'}" !`);
+        triggerNotification('success', t('toast.seasonUpdated', { season: seasonNumber, status: newStatus === 'approved' ? t('status.approved') : newStatus === 'declined' ? t('status.declined') : t('status.pending') }));
         fetchRequests();
         fetchStats();
         fetchLogs();
         fetchDiscover();
       } else {
         const errData = await res.json();
-        triggerNotification('error', getApiErrorMessage(errData, "Une erreur s'est produite."));
+        triggerNotification('error', getApiErrorMessage(errData, t('toast.genericError')));
         fetchRequests();
       }
     } catch (err) {
       console.error(err);
-      triggerNotification('error', "Erreur lors de la mise à jour de la saison.");
+      triggerNotification('error', t('toast.seasonUpdateError'));
       fetchRequests();
     }
   };
@@ -1195,7 +1195,7 @@ export default function App() {
   // Admin triggers: Refuser/Supprimer Request
   const handleDelete = async (id: string) => {
     if (currentUser && !currentUser.permissions.canReject) {
-      triggerNotification('error', "Action refusée : Votre profil simulé n'a pas la permission de rejeter/supprimer des demandes.");
+      triggerNotification('error', t('toast.permNoDelete'));
       return;
     }
     if (!requireTwoClickConfirm(`del_req_${id}`, "Cliquez à nouveau sous 5 s pour confirmer la suppression de la demande.")) return;
@@ -1207,14 +1207,14 @@ export default function App() {
         method: 'DELETE'
       });
       if (res.ok) {
-        triggerNotification('success', "Demande rejetée et supprimée de la file.");
+        triggerNotification('success', t('toast.requestDeleted'));
         fetchRequests();
         fetchStats();
         fetchLogs();
         fetchDiscover();
       } else {
         const errData = await res.json().catch(() => null);
-        triggerNotification('error', getApiErrorMessage(errData, "Impossible de supprimer cette demande."));
+        triggerNotification('error', getApiErrorMessage(errData, t('toast.requestDeleteFailed')));
         fetchRequests();
       }
     } catch (err) {
@@ -1233,17 +1233,17 @@ export default function App() {
       const res = await fetch(`/api/requests/${id}/sync`, { method: 'POST' });
       const data = await res.json();
       if (res.ok && data.success) {
-        triggerNotification('success', data.message || "Synchronisation transmise avec succès à l'agent !");
+        triggerNotification('success', data.message || t('toast.syncSent'));
         fetchRequests();
         fetchStats();
         fetchLogs();
       } else {
-        triggerNotification('error', getApiErrorMessage(data, "Échec de la transmission à Sonarr/Radarr."));
+        triggerNotification('error', getApiErrorMessage(data, t('toast.syncFailed')));
         fetchRequests();
         fetchLogs();
       }
     } catch (err: any) {
-      triggerNotification('error', "Erreur réseau lors de la synchronisation.");
+      triggerNotification('error', t('toast.syncNetworkError'));
       fetchRequests();
     } finally {
       setSyncingId(null);
@@ -1260,15 +1260,15 @@ export default function App() {
         body: JSON.stringify(settings)
       });
       if (res.ok) {
-        triggerNotification('success', "Paramètres d'automatisation mis à jour.");
+        triggerNotification('success', t('toast.settingsSaved'));
         fetchSettings();
         fetchLogs();
       } else {
         const errData = await res.json().catch(() => null);
-        triggerNotification('error', getApiErrorMessage(errData, "Une erreur est survenue lors de l'enregistrement."));
+        triggerNotification('error', getApiErrorMessage(errData, t('toast.settingsSaveError')));
       }
     } catch (err) {
-      triggerNotification('error', "Une erreur est survenue lors de l'enregistrement.");
+      triggerNotification('error', t('toast.settingsSaveError'));
     }
   };
 
@@ -1288,12 +1288,12 @@ export default function App() {
         fetchLogs();
       } else {
         setTestStatus(prev => ({ ...prev, [service]: 'error' }));
-        triggerNotification('error', getApiErrorMessage(data, `Échec du test de connexion vers ${service}.`));
+        triggerNotification('error', getApiErrorMessage(data, t('toast.testConnFailed', { service })));
         fetchLogs();
       }
     } catch (err) {
       setTestStatus(prev => ({ ...prev, [service]: 'error' }));
-      triggerNotification('error', "Erreur réseau lors de la communication.");
+      triggerNotification('error', t('toast.commNetworkError'));
     } finally {
       setTimeout(() => {
         setTestStatus(prev => ({ ...prev, [service]: null }));
@@ -1333,8 +1333,9 @@ export default function App() {
 
             <form onSubmit={handleLoginSubmit} className="space-y-4 text-left">
               <div className="space-y-1.5">
-                <label className="text-[10px] uppercase font-bold text-zinc-400 tracking-wider font-mono">{t('login.serverLabel')}</label>
+                <label htmlFor="login-server-url" className="text-[10px] uppercase font-bold text-zinc-400 tracking-wider font-mono">{t('login.serverLabel')}</label>
                 <input
+                  id="login-server-url"
                   type="url"
                   placeholder="ex: http://192.168.1.10:8096"
                   value={loginUrl}
@@ -1345,8 +1346,9 @@ export default function App() {
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-[10px] uppercase font-bold text-zinc-400 tracking-wider font-mono">{t('login.usernameLabel')}</label>
+                <label htmlFor="login-username" className="text-[10px] uppercase font-bold text-zinc-400 tracking-wider font-mono">{t('login.usernameLabel')}</label>
                 <input
+                  id="login-username"
                   type="text"
                   required
                   placeholder={t('login.usernamePlaceholder')}
@@ -1357,8 +1359,9 @@ export default function App() {
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-[10px] uppercase font-bold text-zinc-400 tracking-wider font-mono">{t('login.passwordLabel')}</label>
+                <label htmlFor="login-password" className="text-[10px] uppercase font-bold text-zinc-400 tracking-wider font-mono">{t('login.passwordLabel')}</label>
                 <input
+                  id="login-password"
                   type="password"
                   placeholder={t('login.passwordPlaceholder')}
                   value={loginPass}
@@ -1884,7 +1887,7 @@ export default function App() {
                 </p>
               </div>
 
-              <form onSubmit={handleSearch} className="w-full md:flex-1 min-w-[260px] relative flex items-center mt-2 md:mt-0">
+              <form onSubmit={handleSearch} className="w-full md:flex-1 sm:min-w-[260px] relative flex items-center mt-2 md:mt-0">
                 <div className="relative flex-1">
                   <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none">
                     {isSearching ? <Loader2 size={16} className="animate-spin text-zinc-300" /> : <Search size={16} />}
@@ -2290,11 +2293,11 @@ export default function App() {
                       // Toggle helper
                       const togglePerm = async (permField: keyof UserPermissions) => {
                         if (!canModify) {
-                          triggerNotification('error', "Action refusée : Votre compte n'a pas les droits suffisants.");
+                          triggerNotification('error', t('toast.permInsufficient'));
                           return;
                         }
                         if (isMainAdmin) {
-                          triggerNotification('error', "Action refusée : Les privilèges du Super-Admin sont requis pour tout le système.");
+                          triggerNotification('error', t('toast.permSuperAdmin'));
                           return;
                         }
 
@@ -2306,7 +2309,7 @@ export default function App() {
                             body: JSON.stringify({ permissions: updatedPerms })
                           });
                           if (res.ok) {
-                            triggerNotification('success', "Permissions de l'utilisateur mises à jour.");
+                            triggerNotification('success', t('toast.userPermsUpdated'));
                             fetchUsers();
                             fetchLogs();
                           }
@@ -2473,8 +2476,9 @@ export default function App() {
               <form onSubmit={handleSaveUser} className="space-y-4">
                 {/* Username */}
                 <div className="space-y-1.5">
-                  <label className="text-[10px] uppercase font-bold text-gray-500 font-mono">Nom d'utilisateur</label>
+                  <label htmlFor="user-form-username" className="text-[10px] uppercase font-bold text-zinc-400 font-mono">Nom d'utilisateur</label>
                   <input
+                    id="user-form-username"
                     type="text"
                     required
                     value={userForm.username}
@@ -2486,8 +2490,9 @@ export default function App() {
 
                 {/* Email */}
                 <div className="space-y-1.5">
-                  <label className="text-[10px] uppercase font-bold text-gray-500 font-mono">Adresse Email</label>
+                  <label htmlFor="user-form-email" className="text-[10px] uppercase font-bold text-zinc-400 font-mono">Adresse Email</label>
                   <input
+                    id="user-form-email"
                     type="email"
                     required
                     value={userForm.email}
@@ -2499,8 +2504,9 @@ export default function App() {
 
                 {/* Role */}
                 <div className="space-y-1.5">
-                  <label className="text-[10px] uppercase font-bold text-gray-500 font-mono">Rôle et Permissions de Base</label>
+                  <label htmlFor="user-form-role" className="text-[10px] uppercase font-bold text-zinc-400 font-mono">Rôle et Permissions de Base</label>
                   <select
+                    id="user-form-role"
                     value={userForm.role}
                     onChange={(e) => {
                       const newRole = e.target.value as UserRole;

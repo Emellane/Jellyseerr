@@ -1,4 +1,5 @@
-﻿import React, { useState, useEffect } from 'react';
+﻿import React, { useState, useEffect, useRef } from 'react';
+import { useDialogFocusTrap } from '../hooks/useDialogFocusTrap';
 import { getApiErrorMessage } from '../lib/apiError';
 import { motion, AnimatePresence } from 'motion/react';
 import {
@@ -33,6 +34,8 @@ export default function ManageMediaModal({
   const [loadingAction, setLoadingAction] = useState<'deleteAgent' | 'resetRequest' | null>(null);
   const [confirmAction, setConfirmAction] = useState<'deleteAgent' | 'resetRequest' | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialogFocusTrap(isOpen, dialogRef);
 
   useEffect(() => {
     if (isOpen) {
@@ -178,6 +181,8 @@ export default function ManageMediaModal({
         }}
       >
         <motion.div
+          ref={dialogRef}
+          tabIndex={-1}
           role="dialog"
           aria-modal="true"
           aria-label={media.title}

@@ -1,4 +1,5 @@
-﻿import React, { useState, useEffect, useMemo } from 'react';
+﻿import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { useDialogFocusTrap } from '../hooks/useDialogFocusTrap';
 import { getApiErrorMessage } from '../lib/apiError';
 import {
   X,
@@ -102,6 +103,8 @@ export const InteractiveSearchModal: React.FC<InteractiveSearchModalProps> = ({
   const [protocolFilter, setProtocolFilter] = useState<'all' | 'torrent' | 'usenet'>('all');
   const [sortBy, setSortBy] = useState<SortField>('score');
   const [sortDesc, setSortDesc] = useState(true);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialogFocusTrap(isOpen, dialogRef);
 
   const [grabbingGuid, setGrabbingGuid] = useState<string | null>(null);
   const [grabbedGuids, setGrabbedGuids] = useState<Set<string>>(new Set());
@@ -304,6 +307,8 @@ export const InteractiveSearchModal: React.FC<InteractiveSearchModalProps> = ({
       }}
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-label={title || 'Interactive release search'}

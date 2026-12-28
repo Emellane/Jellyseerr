@@ -415,8 +415,9 @@ export function SettingsView({
 
                 <div className="space-y-3">
                   <div className="space-y-1">
-                    <label className="text-[10px] uppercase font-bold text-zinc-500 font-mono">{t('settings.serverUrl')}</label>
+                    <label htmlFor="settings-radarr-url" className="text-[10px] uppercase font-bold text-zinc-400 font-mono">{t('settings.serverUrl')}</label>
                     <input
+                      id="settings-radarr-url"
                       type="text"
                       value={settings.radarrUrl}
                       onChange={(e) => setSettings({ ...settings, radarrUrl: e.target.value })}
@@ -426,9 +427,10 @@ export function SettingsView({
                     />
                   </div>
                   <div className="space-y-1">
-                    <label className="text-[10px] uppercase font-bold text-zinc-500 font-mono">{t('settings.apiKey')}</label>
+                    <label htmlFor="settings-radarr-key" className="text-[10px] uppercase font-bold text-zinc-400 font-mono">{t('settings.apiKey')}</label>
                     <div className="relative">
                       <input
+                        id="settings-radarr-key"
                         type={showKeys.radarr ? 'text' : 'password'}
                         value={settings.radarrApiKey}
                         onChange={(e) => setSettings({ ...settings, radarrApiKey: e.target.value })}
@@ -439,7 +441,8 @@ export function SettingsView({
                       <button
                         type="button"
                         onClick={() => toggleKeyVisibility('radarr')}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-200 cursor-pointer"
+                        aria-label={showKeys.radarr ? 'Hide Radarr API key' : 'Show Radarr API key'}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-200 cursor-pointer"
                       >
                         {showKeys.radarr ? <EyeOff size={13} /> : <Eye size={13} />}
                       </button>
@@ -488,8 +491,9 @@ export function SettingsView({
 
                 <div className="space-y-3">
                   <div className="space-y-1">
-                    <label className="text-[10px] uppercase font-bold text-zinc-500 font-mono">{t('settings.serverUrl')}</label>
+                    <label htmlFor="settings-sonarr-url" className="text-[10px] uppercase font-bold text-zinc-400 font-mono">{t('settings.serverUrl')}</label>
                     <input
+                      id="settings-sonarr-url"
                       type="text"
                       value={settings.sonarrUrl}
                       onChange={(e) => setSettings({ ...settings, sonarrUrl: e.target.value })}
@@ -499,9 +503,10 @@ export function SettingsView({
                     />
                   </div>
                   <div className="space-y-1">
-                    <label className="text-[10px] uppercase font-bold text-zinc-500 font-mono">{t('settings.apiKey')}</label>
+                    <label htmlFor="settings-sonarr-key" className="text-[10px] uppercase font-bold text-zinc-400 font-mono">{t('settings.apiKey')}</label>
                     <div className="relative">
                       <input
+                        id="settings-sonarr-key"
                         type={showKeys.sonarr ? 'text' : 'password'}
                         value={settings.sonarrApiKey}
                         onChange={(e) => setSettings({ ...settings, sonarrApiKey: e.target.value })}
@@ -512,7 +517,8 @@ export function SettingsView({
                       <button
                         type="button"
                         onClick={() => toggleKeyVisibility('sonarr')}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-200 cursor-pointer"
+                        aria-label={showKeys.sonarr ? 'Hide Sonarr API key' : 'Show Sonarr API key'}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-200 cursor-pointer"
                       >
                         {showKeys.sonarr ? <EyeOff size={13} /> : <Eye size={13} />}
                       </button>
@@ -561,8 +567,9 @@ export function SettingsView({
 
                 <div className="space-y-3">
                   <div className="space-y-1">
-                    <label className="text-[10px] uppercase font-bold text-zinc-500 font-mono">{t('settings.serverAddress')}</label>
+                    <label htmlFor="settings-jellyfin-url" className="text-[10px] uppercase font-bold text-zinc-400 font-mono">{t('settings.serverAddress')}</label>
                     <input
+                      id="settings-jellyfin-url"
                       type="text"
                       value={settings.jellyfinUrl}
                       onChange={(e) => setSettings({ ...settings, jellyfinUrl: e.target.value })}
@@ -572,9 +579,10 @@ export function SettingsView({
                     />
                   </div>
                   <div className="space-y-1">
-                    <label className="text-[10px] uppercase font-bold text-zinc-500 font-mono">{t('settings.apiKeyToken')}</label>
+                    <label htmlFor="settings-jellyfin-key" className="text-[10px] uppercase font-bold text-zinc-400 font-mono">{t('settings.apiKeyToken')}</label>
                     <div className="relative">
                       <input
+                        id="settings-jellyfin-key"
                         type={showKeys.jellyfin ? 'text' : 'password'}
                         value={settings.jellyfinApiKey}
                         onChange={(e) => setSettings({ ...settings, jellyfinApiKey: e.target.value })}
@@ -585,7 +593,8 @@ export function SettingsView({
                       <button
                         type="button"
                         onClick={() => toggleKeyVisibility('jellyfin')}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-200 cursor-pointer"
+                        aria-label={showKeys.jellyfin ? 'Hide Jellyfin API key' : 'Show Jellyfin API key'}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-200 cursor-pointer"
                       >
                         {showKeys.jellyfin ? <EyeOff size={13} /> : <Eye size={13} />}
                       </button>
@@ -680,8 +689,9 @@ export function SettingsView({
             {qbitAuthMode === 'apikey' ? (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <label className="text-[10px] uppercase font-bold text-zinc-500 font-mono">{t('settings.webUiUrl')}</label>
+                  <label htmlFor="settings-qbit-url" className="text-[10px] uppercase font-bold text-zinc-400 font-mono">{t('settings.webUiUrl')}</label>
                   <input
+                    id="settings-qbit-url"
                     type="text"
                     value={settings.qbittorrentUrl || ''}
                     onChange={(e) => setSettings({ ...settings, qbittorrentUrl: e.target.value })}
@@ -691,9 +701,10 @@ export function SettingsView({
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-[10px] uppercase font-bold text-zinc-500 font-mono">{t('settings.qbitApiKeyLabel')}</label>
+                  <label htmlFor="settings-qbit-key" className="text-[10px] uppercase font-bold text-zinc-400 font-mono">{t('settings.qbitApiKeyLabel')}</label>
                   <div className="relative">
                     <input
+                      id="settings-qbit-key"
                       type={showKeys.qbit ? 'text' : 'password'}
                       value={settings.qbittorrentPassword || ''}
                       onChange={(e) => setSettings({ ...settings, qbittorrentUsername: '', qbittorrentPassword: e.target.value })}
@@ -704,7 +715,8 @@ export function SettingsView({
                     <button
                       type="button"
                       onClick={() => toggleKeyVisibility('qbit')}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-200 cursor-pointer"
+                      aria-label={showKeys.qbit ? 'Hide qBittorrent API key' : 'Show qBittorrent API key'}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-200 cursor-pointer"
                     >
                       {showKeys.qbit ? <EyeOff size={13} /> : <Eye size={13} />}
                     </button>
@@ -714,8 +726,9 @@ export function SettingsView({
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                 <div className="space-y-1">
-                  <label className="text-[10px] uppercase font-bold text-zinc-500 font-mono">{t('settings.webUiUrl')}</label>
+                  <label htmlFor="settings-qbit-url-cred" className="text-[10px] uppercase font-bold text-zinc-400 font-mono">{t('settings.webUiUrl')}</label>
                   <input
+                    id="settings-qbit-url-cred"
                     type="text"
                     value={settings.qbittorrentUrl || ''}
                     onChange={(e) => setSettings({ ...settings, qbittorrentUrl: e.target.value })}
@@ -725,8 +738,9 @@ export function SettingsView({
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-[10px] uppercase font-bold text-zinc-500 font-mono">{t('login.usernameLabel')}</label>
+                  <label htmlFor="settings-qbit-user" className="text-[10px] uppercase font-bold text-zinc-400 font-mono">{t('login.usernameLabel')}</label>
                   <input
+                    id="settings-qbit-user"
                     type="text"
                     value={settings.qbittorrentUsername || ''}
                     onChange={(e) => setSettings({ ...settings, qbittorrentUsername: e.target.value })}
@@ -736,9 +750,10 @@ export function SettingsView({
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-[10px] uppercase font-bold text-zinc-500 font-mono">{t('login.passwordLabel')}</label>
+                  <label htmlFor="settings-qbit-pass" className="text-[10px] uppercase font-bold text-zinc-400 font-mono">{t('login.passwordLabel')}</label>
                   <div className="relative">
                     <input
+                      id="settings-qbit-pass"
                       type={showKeys.qbit ? 'text' : 'password'}
                       value={settings.qbittorrentPassword || ''}
                       onChange={(e) => setSettings({ ...settings, qbittorrentPassword: e.target.value })}
@@ -749,7 +764,8 @@ export function SettingsView({
                     <button
                       type="button"
                       onClick={() => toggleKeyVisibility('qbit')}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-200 cursor-pointer"
+                      aria-label={showKeys.qbit ? 'Hide qBittorrent password' : 'Show qBittorrent password'}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-200 cursor-pointer"
                     >
                       {showKeys.qbit ? <EyeOff size={13} /> : <Eye size={13} />}
                     </button>
@@ -792,9 +808,10 @@ export function SettingsView({
             </div>
 
             <div className="max-w-md space-y-1 pt-1">
-              <label className="text-[10px] uppercase font-bold text-zinc-500 font-mono">{t('settings.tmdbKeyLabel')}</label>
+              <label htmlFor="settings-tmdb-key" className="text-[10px] uppercase font-bold text-zinc-400 font-mono">{t('settings.tmdbKeyLabel')}</label>
               <div className="relative">
                 <input
+                  id="settings-tmdb-key"
                   type={showKeys.tmdb ? 'text' : 'password'}
                   value={settings.tmdbApiKey || ''}
                   onChange={(e) => setSettings({ ...settings, tmdbApiKey: e.target.value })}
@@ -804,7 +821,8 @@ export function SettingsView({
                 <button
                   type="button"
                   onClick={() => toggleKeyVisibility('tmdb')}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-200 cursor-pointer"
+                  aria-label={showKeys.tmdb ? 'Hide TMDB API key' : 'Show TMDB API key'}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-200 cursor-pointer"
                 >
                   {showKeys.tmdb ? <EyeOff size={13} /> : <Eye size={13} />}
                 </button>

@@ -270,7 +270,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             className="text-left bg-[#09090b] border border-zinc-800/90 hover:border-zinc-700 p-3.5 rounded-xl flex items-center justify-between transition-colors cursor-pointer"
           >
             <div>
-              <p className="text-[10px] text-zinc-500 font-mono font-bold uppercase tracking-wider">{t('profile.myRequests')}</p>
+              <p className="text-[10px] text-zinc-400 font-mono font-bold uppercase tracking-wider">{t('profile.myRequests')}</p>
               <p className="text-xl font-bold text-white font-mono mt-0.5">{myStats.total}</p>
             </div>
             <div className="h-8 w-8 rounded-lg bg-[#111113] border border-zinc-800 text-zinc-300 flex items-center justify-center">
@@ -284,7 +284,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             className="text-left bg-[#09090b] border border-zinc-800/90 hover:border-zinc-700 p-3.5 rounded-xl flex items-center justify-between transition-colors cursor-pointer"
           >
             <div>
-              <p className="text-[10px] text-zinc-500 font-mono font-bold uppercase tracking-wider">{t('profile.availableRequests')}</p>
+              <p className="text-[10px] text-zinc-400 font-mono font-bold uppercase tracking-wider">{t('profile.availableRequests')}</p>
               <p className="text-xl font-bold text-emerald-400 font-mono mt-0.5">{myStats.available}</p>
             </div>
             <div className="h-8 w-8 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center">
@@ -298,7 +298,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             className="text-left bg-[#09090b] border border-zinc-800/90 hover:border-zinc-700 p-3.5 rounded-xl flex items-center justify-between transition-colors cursor-pointer"
           >
             <div>
-              <p className="text-[10px] text-zinc-500 font-mono font-bold uppercase tracking-wider">{t('profile.inProgressRequests')}</p>
+              <p className="text-[10px] text-zinc-400 font-mono font-bold uppercase tracking-wider">{t('profile.inProgressRequests')}</p>
               <p className="text-xl font-bold text-amber-400 font-mono mt-0.5">{myStats.inProgress}</p>
             </div>
             <div className="h-8 w-8 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-400 flex items-center justify-center">
@@ -312,7 +312,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             className="text-left bg-[#09090b] border border-zinc-800/90 hover:border-zinc-700 p-3.5 rounded-xl flex items-center justify-between transition-colors cursor-pointer"
           >
             <div>
-              <p className="text-[10px] text-zinc-500 font-mono font-bold uppercase tracking-wider">{t('profile.watchlistCount')}</p>
+              <p className="text-[10px] text-zinc-400 font-mono font-bold uppercase tracking-wider">{t('profile.watchlistCount')}</p>
               <p className="text-xl font-bold text-white font-mono mt-0.5">{myStats.watchlist}</p>
             </div>
             <div className="h-8 w-8 rounded-lg bg-[#111113] border border-zinc-800 text-zinc-300 flex items-center justify-center">
@@ -370,7 +370,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             {myRequests.length === 0 ? (
               <div className="py-10 text-center space-y-1.5 border border-dashed border-zinc-800 rounded-xl bg-[#09090b]/50">
                 <p className="text-sm font-semibold text-zinc-200">{t('profile.noRequests')}</p>
-                <p className="text-xs text-zinc-500">{t('profile.noRequestsHint')}</p>
+                <p className="text-xs text-zinc-400">{t('profile.noRequestsHint')}</p>
               </div>
             ) : (
               <div className="space-y-2">
@@ -415,7 +415,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       </div>
                       <div className="min-w-0">
                         <p className="text-xs font-bold text-white truncate">{req.title}</p>
-                        <p className="text-[10px] font-mono text-zinc-500 mt-0.5">
+                        <p className="text-[10px] font-mono text-zinc-400 mt-0.5">
                           {req.type === 'movie' ? t('common.movie') : t('common.series')}
                           {req.requestedAt ? ` · ${new Date(req.requestedAt).toLocaleDateString(locale)}` : ''}
                         </p>
@@ -448,7 +448,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold shrink-0 ${
                       perm.active
                         ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/25'
-                        : 'bg-zinc-900 text-zinc-500 border border-zinc-800'
+                        : 'bg-zinc-900 text-zinc-400 border border-zinc-800'
                     }`}>
                       {perm.active ? t('profile.allowed') : t('profile.restricted')}
                     </span>
@@ -467,7 +467,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             <h2 className="text-sm font-bold text-white flex items-center gap-2">
               <Bookmark size={15} className="text-zinc-400" />
               <span>{t('profile.watchlistTitle')}</span>
-              <span className="text-[11px] font-mono text-zinc-500">({watchlist.length})</span>
+              <span className="text-[11px] font-mono text-zinc-400">({watchlist.length})</span>
             </h2>
             {watchlist.length > 0 && (
               <button
@@ -484,7 +484,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           {watchlist.length === 0 ? (
             <div className="py-12 text-center space-y-1.5 border border-dashed border-zinc-800 rounded-xl bg-[#09090b]/50">
               <p className="text-sm font-semibold text-zinc-200">{t('profile.watchlistEmpty')}</p>
-              <p className="text-xs text-zinc-500">{t('profile.watchlistEmptyHint')}</p>
+              <p className="text-xs text-zinc-400">{t('profile.watchlistEmptyHint')}</p>
             </div>
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
@@ -584,7 +584,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               <p className="text-xs text-zinc-400">{t('profile.defaultQualityDesc')}</p>
               <div className="flex flex-wrap gap-2 pt-1">
                 {loadingProfiles && detectedProfiles.length === 0 ? (
-                  <span className="text-xs font-mono text-zinc-500">Radarr / Sonarr…</span>
+                  <span className="text-xs font-mono text-zinc-400">Radarr / Sonarr…</span>
                 ) : (
                   (detectedProfiles.length > 0
                     ? detectedProfiles
@@ -625,21 +625,21 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             </h2>
             <div className="divide-y divide-zinc-800/70 text-xs">
               <div className="py-2.5 flex items-center justify-between">
-                <span className="text-zinc-500 font-mono uppercase text-[10px] font-bold">{t('profile.accountUsername')}</span>
+                <span className="text-zinc-400 font-mono uppercase text-[10px] font-bold">{t('profile.accountUsername')}</span>
                 <span className="text-white font-semibold">{currentUser.username}</span>
               </div>
               <div className="py-2.5 flex items-center justify-between">
-                <span className="text-zinc-500 font-mono uppercase text-[10px] font-bold">{t('profile.accountEmail')}</span>
+                <span className="text-zinc-400 font-mono uppercase text-[10px] font-bold">{t('profile.accountEmail')}</span>
                 <span className="text-zinc-200 font-mono">{currentUser.email || '—'}</span>
               </div>
               <div className="py-2.5 flex items-center justify-between">
-                <span className="text-zinc-500 font-mono uppercase text-[10px] font-bold">{t('profile.accountRole')}</span>
+                <span className="text-zinc-400 font-mono uppercase text-[10px] font-bold">{t('profile.accountRole')}</span>
                 <span className="text-zinc-200 font-semibold">
                   {currentUser.role === 'admin' ? t('nav.admin') : t('nav.member')}
                 </span>
               </div>
               <div className="py-2.5 flex items-center justify-between">
-                <span className="text-zinc-500 font-mono uppercase text-[10px] font-bold">{t('profile.accountAuth')}</span>
+                <span className="text-zinc-400 font-mono uppercase text-[10px] font-bold">{t('profile.accountAuth')}</span>
                 <span className="text-emerald-400 font-mono">{t('profile.jellyfinAuth')}</span>
               </div>
             </div>

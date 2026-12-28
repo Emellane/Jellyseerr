@@ -1,4 +1,5 @@
-﻿import React, { useState, useEffect, useMemo } from 'react';
+﻿import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { useDialogFocusTrap } from '../hooks/useDialogFocusTrap';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   X,
@@ -68,6 +69,8 @@ export default function RequestModal({
   const [requestAsUserId, setRequestAsUserId] = useState(currentUser?.id || '');
   const [selectedSeasons, setSelectedSeasons] = useState<number[]>([]);
   const [autoRequestNewSeasons, setAutoRequestNewSeasons] = useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialogFocusTrap(isOpen, dialogRef);
 
   const availableQualityProfiles = useMemo(() => {
     const list = isMovie ? detectedServiceProfiles.radarr : detectedServiceProfiles.sonarr;
@@ -182,6 +185,8 @@ export default function RequestModal({
 
         {/* Modal Container */}
         <motion.div
+          ref={dialogRef}
+          tabIndex={-1}
           role="dialog"
           aria-modal="true"
           aria-label={media.title}
@@ -351,8 +356,8 @@ export default function RequestModal({
                 {/* Dossier racine */}
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
-                    <label className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 font-mono flex items-center gap-1.5">
-                      <Folder size={11} className="text-zinc-500" /> Dossier racine
+                    <label htmlFor="req-root-folder" className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 font-mono flex items-center gap-1.5">
+                      <Folder size={11} className="text-zinc-400" /> Dossier racine
                     </label>
                     {selectedFolderInfo?.freeSpaceFormatted && (
                       <span className="text-[10px] font-mono font-bold text-emerald-400 inline-flex items-center gap-1 shrink-0">
@@ -362,6 +367,7 @@ export default function RequestModal({
                     )}
                   </div>
                   <select
+                    id="req-root-folder"
                     value={rootFolder}
                     onChange={(e) => setRootFolder(e.target.value)}
                     className="w-full bg-[#09090b] border border-zinc-800 focus:border-zinc-500 rounded-xl px-3 py-2 text-xs text-zinc-200 outline-none cursor-pointer font-mono truncate"
@@ -376,10 +382,11 @@ export default function RequestModal({
 
                 {/* Profil de qualité */}
                 <div className="space-y-1.5">
-                  <label className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 font-mono flex items-center gap-1.5">
-                    <Sliders size={11} className="text-zinc-500" /> Profil de qualité
+                  <label htmlFor="req-quality-profile" className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 font-mono flex items-center gap-1.5">
+                    <Sliders size={11} className="text-zinc-400" /> Profil de qualité
                   </label>
                   <select
+                    id="req-quality-profile"
                     value={qualityProfile}
                     onChange={(e) => setQualityProfile(e.target.value)}
                     className="w-full bg-[#09090b] border border-zinc-800 focus:border-zinc-500 rounded-xl px-3 py-2 text-xs text-zinc-200 outline-none cursor-pointer"
@@ -394,10 +401,11 @@ export default function RequestModal({
               {/* Demander en tant que */}
               {users && users.length > 0 && (
                 <div className="space-y-1.5">
-                  <label className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 font-mono flex items-center gap-1.5">
-                    <UserIcon size={11} className="text-zinc-500" /> Demander en tant que
+                  <label htmlFor="req-as-user" className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 font-mono flex items-center gap-1.5">
+                    <UserIcon size={11} className="text-zinc-400" /> Demander en tant que
                   </label>
                   <select
+                    id="req-as-user"
                     value={requestAsUserId}
                     onChange={(e) => setRequestAsUserId(e.target.value)}
                     className="w-full bg-[#09090b] border border-zinc-800 focus:border-zinc-500 rounded-xl px-3 py-2 text-xs text-zinc-200 outline-none cursor-pointer"

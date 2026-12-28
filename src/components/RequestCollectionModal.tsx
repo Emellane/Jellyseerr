@@ -1,7 +1,9 @@
-﻿import React, { useState, useEffect } from 'react';
+﻿import React, { useState, useEffect, useRef } from 'react';
+import { useDialogFocusTrap } from '../hooks/useDialogFocusTrap';
 import { motion, AnimatePresence } from 'motion/react';
 import { X, Check, Loader2, Folder, UserCheck, Tag, ShieldCheck, CheckSquare, Square, Layers, Sparkles, HardDrive } from 'lucide-react';
 import { CollectionItem, User, RootFolderInfo } from '../types';
+import { useI18n } from '../i18n';
 
 interface RequestCollectionModalProps {
   isOpen: boolean;
@@ -24,6 +26,7 @@ export const RequestCollectionModal: React.FC<RequestCollectionModalProps> = ({
   currentUser,
   triggerNotification
 }) => {
+  const { t } = useI18n();
   const [selectedMovieIds, setSelectedMovieIds] = useState<number[]>([]);
 
   // Normalize movie folders definition with free space info
@@ -41,6 +44,8 @@ export const RequestCollectionModal: React.FC<RequestCollectionModalProps> = ({
   const [customTags, setCustomTags] = useState<string>('');
   const [showAdvanced, setShowAdvanced] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialogFocusTrap(isOpen, dialogRef);
 
   useEffect(() => {
     if (folderList.length > 0 && (!rootFolder || !folderList.some(f => f.path === rootFolder))) {
@@ -105,7 +110,7 @@ export const RequestCollectionModal: React.FC<RequestCollectionModalProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (selectedMovieIds.length === 0) {
-      triggerNotification('error', 'Veuillez sélectionner au moins un film à demander.');
+      triggerNotification('error', t('toast.collectionSelectOne'));
       return;
     }
 
@@ -170,7 +175,7 @@ export const RequestCollectionModal: React.FC<RequestCollectionModalProps> = ({
       onRequestSubmitted();
       onClose();
     } else {
-      triggerNotification('error', 'Échec de la soumission de la demande groupée.');
+      triggerNotification('error', t('toast.collectionSubmitError'));
     }
   };
 
@@ -190,6 +195,8 @@ export const RequestCollectionModal: React.FC<RequestCollectionModalProps> = ({
 
         {/* Modal Container */}
         <motion.div
+          ref={dialogRef}
+          tabIndex={-1}
           role="dialog"
           aria-modal="true"
           aria-label={collection.name}
@@ -264,7 +271,7 @@ export const RequestCollectionModal: React.FC<RequestCollectionModalProps> = ({
                     onClick={() => !isDisabled && handleToggleMovie(part.tmdbId)}
                     className={`p-3 rounded-xl border flex items-center justify-between gap-3 transition-all ${
                       isDisabled
-                        ? 'bg-[#060812]/50 border-gray-850/50 opacity-60 cursor-not-allowed'
+                        ? 'bg-[#09090b]/50 border-gray-850/50 opacity-60 cursor-not-allowed'
                         : isChecked
                         ? 'bg-zinc-900 border-zinc-700 cursor-pointer shadow-sm'
                         : 'bg-[#09090b] border-zinc-800 hover:border-gray-700 cursor-pointer'
@@ -333,11 +340,11 @@ export const RequestCollectionModal: React.FC<RequestCollectionModalProps> = ({
               </button>
 
               {showAdvanced && (
-                <div className="p-4 border-t border-zinc-800 space-y-4 bg-[#090b18]">
+                <div className="p-4 border-t border-zinc-800 space-y-4 bg-[#09090b]">
                   {/* Root Folder */}
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between">
-                      <label className="text-[10px] uppercase font-bold text-gray-400 font-mono flex items-center gap-1.5">
+                      <label htmlFor="rcm-root-folder" className="text-[10px] uppercase font-bold text-gray-400 font-mono flex items-center gap-1.5">
                         <Folder size={12} className="text-zinc-300" /> Dossier racine de destination
                       </label>
                       {selectedFolderInfo?.freeSpaceFormatted && (
@@ -348,6 +355,7 @@ export const RequestCollectionModal: React.FC<RequestCollectionModalProps> = ({
                       )}
                     </div>
                     <select
+                      id="rcm-root-folder"
                       value={rootFolder}
                       onChange={(e) => setRootFolder(e.target.value)}
                       className="w-full bg-[#09090b] border border-zinc-800 rounded-lg px-3 py-2 text-xs font-mono text-gray-300 focus:outline-none focus:border-zinc-400 cursor-pointer"
@@ -383,10 +391,11 @@ export const RequestCollectionModal: React.FC<RequestCollectionModalProps> = ({
 
                   {/* Tags */}
                   <div className="space-y-1.5">
-                    <label className="text-[10px] uppercase font-bold text-gray-400 font-mono flex items-center gap-1.5">
+                    <label htmlFor="rcm-tags" className="text-[10px] uppercase font-bold text-gray-400 font-mono flex items-center gap-1.5">
                       <Tag size={12} /> Tags à appliquer (séparés par des virgules)
                     </label>
                     <input
+                      id="rcm-tags"
                       type="text"
                       placeholder="ex: marvel, saga, 4k"
                       value={customTags}
@@ -398,10 +407,11 @@ export const RequestCollectionModal: React.FC<RequestCollectionModalProps> = ({
                   {/* Requester User (Admin only) */}
                   {currentUser?.role === 'admin' && users && users.length > 0 && (
                     <div className="space-y-1.5">
-                      <label className="text-[10px] uppercase font-bold text-gray-400 font-mono flex items-center gap-1.5">
+                      <label htmlFor="rcm-user" className="text-[10px] uppercase font-bold text-gray-400 font-mono flex items-center gap-1.5">
                         <UserCheck size={12} /> Utilisateur demandeur
                       </label>
                       <select
+                        id="rcm-user"
                         value={requestedBy}
                         onChange={(e) => setRequestedBy(e.target.value)}
                         className="w-full bg-[#09090b] border border-zinc-800 rounded-lg px-3 py-2 text-xs text-gray-300 focus:outline-none focus:border-zinc-400 cursor-pointer"

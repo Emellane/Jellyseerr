@@ -200,7 +200,7 @@ export const InteractiveReleaseSearch: React.FC<InteractiveReleaseSearchProps> =
               return (
                 <div
                   key={guid || idx}
-                  className="bg-[#0c0e1d] border border-zinc-800 hover:border-zinc-500 rounded-lg p-3 transition-all flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-md"
+                  className="bg-[#111113] border border-zinc-800 hover:border-zinc-500 rounded-lg p-3 transition-all flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-md"
                 >
                   <div className="space-y-1 flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
