@@ -7216,12 +7216,20 @@ app.post("/api/test-connection", requireAdmin, async (req, res) => {
   const body = validateBody(testConnectionSchema, req.body, res);
   if (!body) return;
   const { service } = body;
-  const db = getDB();
+  const settings = getDB().settings;
+  const appendTestLog = (entry: Omit<ActivityLog, "id" | "timestamp">) => {
+    const liveDb = getDB();
+    liveDb.logs.unshift({
+      id: "log_test_" + Date.now(),
+      timestamp: new Date().toISOString(),
+      ...entry,
+    });
+    if (liveDb.logs.length > 150) liveDb.logs = liveDb.logs.slice(0, 150);
+    saveDB(liveDb);
+  };
 
   // Log connection start
-  db.logs.unshift({
-    id: "log_test_" + Date.now(),
-    timestamp: new Date().toISOString(),
+  appendTestLog({
     service: service as any,
     level: "info",
     message: `Test de connexion initié vers l'API de ${service}...`
@@ -7229,7 +7237,7 @@ app.post("/api/test-connection", requireAdmin, async (req, res) => {
 
   try {
     if (service === "Radarr") {
-      const client = createRadarrClient(db.settings);
+      const client = createRadarrClient(settings);
       if (!client) {
         return res.status(400).json({ error: "L'intégration Radarr n'est pas activée ou configurée." });
       }
@@ -7240,19 +7248,16 @@ app.post("/api/test-connection", requireAdmin, async (req, res) => {
       }
 
       const info = statusRes.data;
-      db.logs.unshift({
-        id: "log_test_ok_" + Date.now(),
-        timestamp: new Date().toISOString(),
+      appendTestLog({
         service: "Radarr",
         level: "info",
         message: `Connexion à Radarr vérifiée avec succès. Version de Radarr : ${info?.version || "Inconnue"}`
       });
-      saveDB(db);
       return res.json({ success: true, message: `Connexion à Radarr établie avec succès ! Version : ${info?.version || "Inconnue"}` });
     } 
     
     if (service === "Sonarr") {
-      const client = createSonarrClient(db.settings);
+      const client = createSonarrClient(settings);
       if (!client) {
         return res.status(400).json({ error: "L'intégration Sonarr n'est pas activée ou configurée." });
       }
@@ -7263,19 +7268,16 @@ app.post("/api/test-connection", requireAdmin, async (req, res) => {
       }
 
       const info = statusRes.data;
-      db.logs.unshift({
-        id: "log_test_ok_" + Date.now(),
-        timestamp: new Date().toISOString(),
+      appendTestLog({
         service: "Sonarr",
         level: "info",
         message: `Connexion à Sonarr vérifiée avec succès. Version de Sonarr : ${info?.version || "Inconnue"}`
       });
-      saveDB(db);
       return res.json({ success: true, message: `Connexion à Sonarr établie avec succès ! Version : ${info?.version || "Inconnue"}` });
     }
 
     if (service === "Jellyfin") {
-      const client = createJellyfinClient(db.settings);
+      const client = createJellyfinClient(settings);
       if (!client) {
         return res.status(400).json({ error: "L'intégration Jellyfin n'est pas activée ou configurée." });
       }
@@ -7286,45 +7288,36 @@ app.post("/api/test-connection", requireAdmin, async (req, res) => {
       }
 
       const info = infoRes.data;
-      db.logs.unshift({
-        id: "log_test_ok_" + Date.now(),
-        timestamp: new Date().toISOString(),
+      appendTestLog({
         service: "Jellyfin",
         level: "info",
         message: `Connexion à Jellyfin vérifiée avec succès. Nom du serveur : ${info?.ServerName || "Inconnu"}`
       });
-      saveDB(db);
       return res.json({ success: true, message: `Connexion à Jellyfin établie avec succès ! Nom du serveur : ${info?.ServerName || "Inconnu"}` });
     }
 
     if (service === "qBittorrent") {
-      const client = createQBittorrentClient(db.settings);
+      const client = createQBittorrentClient(settings);
       if (!client) {
         return res.status(400).json({ error: "L'intégration qBittorrent n'est pas activée ou configurée." });
       }
       const version = await client.getVersion();
-      db.logs.unshift({
-        id: "log_test_ok_" + Date.now(),
-        timestamp: new Date().toISOString(),
+      appendTestLog({
         service: "qBittorrent",
         level: "info",
         message: `Connexion à qBittorrent vérifiée avec succès. Version : ${version || "Inconnue"}`
       });
-      saveDB(db);
       return res.json({ success: true, message: `Connexion à qBittorrent établie ! Version : ${version || "Inconnue"}` });
     }
 
     throw new Error("Service non pris en charge.");
 
   } catch (err: any) {
-    db.logs.unshift({
-      id: "log_test_err_" + Date.now(),
-      timestamp: new Date().toISOString(),
+    appendTestLog({
       service: service as any,
       level: "error",
       message: `Échec de connexion vers ${service}. Erreur : ${err.message || err}`
     });
-    saveDB(db);
     return res.status(500).json({ error: `Impossible de se connecter à ${service}. Assurez-vous que l'URL est correcte, que le service est actif et accessible. Détails : ${err.message || err}` });
   }
 });
