@@ -1322,7 +1322,12 @@ async function crossReferenceWithJellyfinAndRequests(items: MediaItem[], setting
       if (results[2].status === "fulfilled") radarrQueue = results[2].value;
       if (results[3].status === "fulfilled") sonarrQueue = results[3].value;
 
-      jellyfinCacheStore.set(cacheKey, { jItems, sqliteMovies, sqliteSeries, radarrMovies, sonarrSeries, radarrQueue, sonarrQueue }, 30000);
+      const hadUpstreamFailure = results.some((r) => r.status === "rejected");
+      jellyfinCacheStore.set(
+        cacheKey,
+        { jItems, sqliteMovies, sqliteSeries, radarrMovies, sonarrSeries, radarrQueue, sonarrQueue },
+        hadUpstreamFailure ? 5000 : 30000
+      );
     } catch (err) {
       console.error("Error fetching integration items during cross-referencing:", err);
     }
@@ -1432,11 +1437,18 @@ async function crossReferenceWithJellyfinAndRequests(items: MediaItem[], setting
       };
     }
 
-    // 2. Check if it exists in db.requests
-    const existingReq = db.requests.find((r: MediaRequest) =>
-      r.mediaId === item.id ||
-      ((r.title || "").toLowerCase() === itemTitleLower && r.type === item.type)
-    );
+    // 2. Check if it exists in db.requests (match by type + TMDB ID first, then mediaId/title)
+    const existingReq = db.requests.find((r: MediaRequest) => {
+      if (r.type !== item.type) return false;
+      const rTmdb = String(r.tmdbId || "").trim();
+      if (/^\d+$/.test(rTmdb) && /^\d+$/.test(cleanNumericId)) {
+        return rTmdb === cleanNumericId;
+      }
+      return (
+        r.mediaId === item.id ||
+        Boolean(itemTitleLower && (r.title || "").trim().toLowerCase() === itemTitleLower)
+      );
+    });
     if (existingReq) {
       return {
         ...item,
@@ -1447,10 +1459,10 @@ async function crossReferenceWithJellyfinAndRequests(items: MediaItem[], setting
 
     // 3. Check if it exists in Radarr (for movies)
     if (item.type === "movie" && radarrMovies.length > 0) {
-      const cleanTmdbId = parseInt(item.id.replace("movie_", ""));
-      const rMovie = radarrMovies.find((m: any) => 
-        (!isNaN(cleanTmdbId) && m.tmdbId === cleanTmdbId) || 
-        (m.title && m.title.toLowerCase() === item.title.toLowerCase())
+      const cleanTmdbId = parseInt(cleanNumericId, 10);
+      const rMovie = radarrMovies.find((m: any) =>
+        (!isNaN(cleanTmdbId) && m.tmdbId === cleanTmdbId) ||
+        Boolean(itemTitleLower && m.title && m.title.trim().toLowerCase() === itemTitleLower)
       );
       if (rMovie) {
         if (rMovie.hasFile) {
@@ -1463,10 +1475,10 @@ async function crossReferenceWithJellyfinAndRequests(items: MediaItem[], setting
 
     // 4. Check if it exists in Sonarr (for series)
     if (item.type === "tv" && sonarrSeries.length > 0) {
-      const cleanTvdbOrTmdbId = parseInt(item.id.replace("tv_", ""));
-      const sSeries = sonarrSeries.find((s: any) => 
-        (!isNaN(cleanTvdbOrTmdbId) && (s.tvdbId === cleanTvdbOrTmdbId || s.tmdbId === cleanTvdbOrTmdbId)) || 
-        (s.title && s.title.toLowerCase() === item.title.toLowerCase())
+      const cleanTvdbOrTmdbId = parseInt(cleanNumericId, 10);
+      const sSeries = sonarrSeries.find((s: any) =>
+        (!isNaN(cleanTvdbOrTmdbId) && (s.tvdbId === cleanTvdbOrTmdbId || s.tmdbId === cleanTvdbOrTmdbId)) ||
+        Boolean(itemTitleLower && s.title && s.title.trim().toLowerCase() === itemTitleLower)
       );
       if (sSeries) {
         const stats = sSeries.statistics || {};

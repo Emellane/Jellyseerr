@@ -952,8 +952,74 @@ export default function App() {
     setIsSearching(false);
   };
 
+  const activeDetailRequestRef = useRef<{ id: string; type: MediaItem['type']; seq: number } | null>(null);
+  const detailRequestSeqRef = useRef(0);
+
+  // Normalize image URL identity so the same artwork in different resolutions matches
+  const normalizeImageIdentity = (url?: string): string => {
+    const trimmed = (url || '').trim();
+    if (!trimmed) return '';
+    const tmdbMatch = trimmed.match(/image\.tmdb\.org\/t\/p\/[^/]+(\/.+?)(?:\?.*)?$/i);
+    if (tmdbMatch) return `tmdb:${tmdbMatch[1].toLowerCase()}`;
+    try {
+      const parsed = new URL(trimmed, window.location.origin);
+      return `${parsed.origin}${parsed.pathname}`.toLowerCase();
+    } catch {
+      return trimmed.split('?')[0].toLowerCase();
+    }
+  };
+
+  // Merge fetched /api/media/details into the currently displayed MediaItem without
+  // overwriting valid images or wiping existing fields with empty values.
+  const mergeMediaDetails = (prev: MediaItem, details: any): MediaItem => {
+    const prevPoster = (prev.posterUrl || '').trim();
+    const prevBackdrop = (prev.backdropUrl || '').trim();
+    const nextPoster = typeof details.posterUrl === 'string' ? details.posterUrl.trim() : '';
+    const nextBackdrop = typeof details.backdropUrl === 'string' ? details.backdropUrl.trim() : '';
+
+    const isBackdropSameAsPoster =
+      Boolean(prevPoster && prevBackdrop) &&
+      normalizeImageIdentity(prevBackdrop) === normalizeImageIdentity(prevPoster);
+
+    // Strip null/undefined/empty-string fields so API blanks never erase existing values
+    const sanitizedDetails: Record<string, any> = {};
+    for (const [key, value] of Object.entries(details)) {
+      if (value === undefined || value === null) continue;
+      if (typeof value === 'string' && value.trim() === '') continue;
+      sanitizedDetails[key] = value;
+    }
+
+    // Never let a stale cached details.status downgrade an already-available status
+    const resolvedStatus =
+      (prev.status === 'available' && details.status !== 'available')
+        ? 'available'
+        : (details.status && details.status !== 'none' ? details.status : prev.status);
+
+    return {
+      ...prev,
+      ...sanitizedDetails,
+      status: resolvedStatus,
+      progress: resolvedStatus === 'available' ? 100 : (details.progress !== undefined ? details.progress : prev.progress),
+      collection: details.collection || prev.collection,
+      title: (details.title && details.title !== "Média simulé" && details.title !== "Média") ? details.title : prev.title,
+      overview: (details.overview && !details.overview.includes("Synopsis de média simulé") && details.overview !== "Synopsis non disponible.") ? details.overview : prev.overview,
+      posterUrl: prevPoster ? prev.posterUrl : (nextPoster || prev.posterUrl),
+      backdropUrl:
+        prevBackdrop && !isBackdropSameAsPoster
+          ? prev.backdropUrl
+          : (nextBackdrop || prev.backdropUrl),
+      cast: (details.cast && details.cast.length > 0 && details.cast[0] !== "Acteur Simulé") ? details.cast : prev.cast,
+      genres: (Array.isArray(details.genres) && details.genres.length > 0) ? details.genres : prev.genres,
+      seasons: (Array.isArray(details.seasons) && details.seasons.length > 0) ? details.seasons : prev.seasons,
+      creator: (details.creator && details.creator !== "Créateur Simulé" && details.creator.trim() !== "") ? details.creator : prev.creator,
+    };
+  };
+
   // Initiate Request workflow modal (Opens detailed view)
   const openRequestModal = async (media: MediaItem) => {
+    const requestSeq = ++detailRequestSeqRef.current;
+    activeDetailRequestRef.current = { id: media.id, type: media.type, seq: requestSeq };
+
     setSelectedMedia(media);
     setIsRequestModalOpen(false);
 
@@ -962,55 +1028,41 @@ export default function App() {
         ? String(media.tmdbId)
         : media.id.replace('movie_', '').replace('tv_', '').replace('jellyfin_', '');
       const details = await cachedFetchJson(`/api/media/details?type=${media.type}&id=${lookupId}&title=${encodeURIComponent(media.originalTitle || media.title)}&lang=${lang}`);
+
+      // Ignore response if another media card was opened in the meantime (check seq, id, and type)
+      const active = activeDetailRequestRef.current;
+      if (!active || active.seq !== requestSeq || active.id !== media.id || active.type !== media.type) {
+        return;
+      }
+
       if (details) {
-
         setSelectedMedia(prev => {
-          if (prev && (prev.id === media.id || (prev.tmdbId && String(prev.tmdbId) === String(details.tmdbId)))) {
-            const isSimulated = details.isSimulated || details.title === "Média simulé" || details.title === "Simulated Media";
+          if (!prev || prev.id !== media.id || prev.type !== media.type) {
+            return prev;
+          }
 
-            const normalize = (str: string) => (str || '').toLowerCase().replace(/[\(\[\)\]:.\-\s]/g, '');
-            const pNorm = normalize(prev.title || '');
-            const dNorm = normalize(details.title || '');
-            const pOrig = normalize(prev.originalTitle || '');
-            const dOrig = normalize(details.originalTitle || '');
-            const sameTmdbId = Boolean(details.tmdbId && (String(details.tmdbId) === String(lookupId) || String(details.tmdbId) === String(prev.tmdbId)));
-            const sameOrigTitle = Boolean(pOrig && dOrig && pOrig === dOrig);
-            const isTitleMatch = sameTmdbId || sameOrigTitle || !pNorm || !dNorm || pNorm === dNorm || pNorm.includes(dNorm) || dNorm.includes(pNorm);
+          const isSimulated = details.isSimulated || details.title === "Média simulé" || details.title === "Simulated Media";
 
-            if (isSimulated || !isTitleMatch) {
-              return {
-                ...prev,
-                collection: details.collection || prev.collection,
-                seasons: (details.seasons && details.seasons.length > 0) ? details.seasons : prev.seasons,
-                status: (details.status && details.status !== 'none') ? details.status : prev.status,
-                progress: details.progress !== undefined ? details.progress : prev.progress
-              };
-            }
+          const normalize = (str: string) => (str || '').toLowerCase().replace(/[\(\[\)\]:.\-\s]/g, '');
+          const pNorm = normalize(prev.title || '');
+          const dNorm = normalize(details.title || '');
+          const pOrig = normalize(prev.originalTitle || '');
+          const dOrig = normalize(details.originalTitle || '');
+          const sameTmdbId = Boolean(details.tmdbId && (String(details.tmdbId) === String(lookupId) || String(details.tmdbId) === String(prev.tmdbId)));
+          const sameOrigTitle = Boolean(pOrig && dOrig && pOrig === dOrig);
+          const isTitleMatch = sameTmdbId || sameOrigTitle || !pNorm || !dNorm || pNorm === dNorm || pNorm.includes(dNorm) || dNorm.includes(pNorm);
 
-            // Never let a stale cached details.status downgrade an already-available status
-            const resolvedStatus =
-              (prev.status === 'available' && details.status !== 'available')
-                ? 'available'
-                : (details.status && details.status !== 'none' ? details.status : prev.status);
-
+          if (isSimulated || !isTitleMatch) {
             return {
               ...prev,
-              ...details,
-              status: resolvedStatus,
-              progress: resolvedStatus === 'available' ? 100 : (details.progress !== undefined ? details.progress : prev.progress),
               collection: details.collection || prev.collection,
-              title: (details.title && details.title !== "Média simulé" && details.title !== "Média") ? details.title : prev.title,
-              overview: (details.overview && !details.overview.includes("Synopsis de média simulé") && details.overview !== "Synopsis non disponible.") ? details.overview : prev.overview,
-              posterUrl: prev.posterUrl || details.posterUrl,
-              backdropUrl:
-                prev.backdropUrl && prev.backdropUrl !== prev.posterUrl
-                  ? prev.backdropUrl
-                  : details.backdropUrl || prev.backdropUrl,
-              cast: (details.cast && details.cast.length > 0 && details.cast[0] !== "Acteur Simulé") ? details.cast : prev.cast,
-              creator: (details.creator && details.creator !== "Créateur Simulé" && details.creator !== "") ? details.creator : prev.creator,
+              seasons: (details.seasons && details.seasons.length > 0) ? details.seasons : prev.seasons,
+              status: (details.status && details.status !== 'none') ? details.status : prev.status,
+              progress: details.progress !== undefined ? details.progress : prev.progress
             };
           }
-          return prev;
+
+          return mergeMediaDetails(prev, details);
         });
       }
     } catch (err) {
