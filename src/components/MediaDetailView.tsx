@@ -360,20 +360,35 @@ export default function MediaDetailView({
   const carouselRef = useRef<HTMLDivElement>(null);
   const loadMoreSentinelRef = useRef<HTMLDivElement>(null);
   const loadingMoreSimilarLockRef = useRef(false);
+  // Invalidates in-flight detail requests whenever the displayed media or language changes,
+  // so a late response for a previous title can never overwrite the current one.
+  const detailRequestVersionRef = useRef(0);
+  const seasonInFlightRef = useRef<Set<string>>(new Set());
 
-  const fetchSeasonEpisodes = async (seasonNumber: number) => {
-    if (!media || episodesCache[seasonNumber] || loadingSeasons[seasonNumber]) return;
+  const fetchSeasonEpisodes = async (seasonNumber: number, targetMedia: MediaItem | null = media, force = false) => {
+    if (!targetMedia) return;
+    if (!force && (episodesCache[seasonNumber] || loadingSeasons[seasonNumber])) return;
+    const requestVersion = detailRequestVersionRef.current;
+    const requestKey = `${requestVersion}:${targetMedia.id}:${seasonNumber}`;
+    if (seasonInFlightRef.current.has(requestKey)) return;
+    seasonInFlightRef.current.add(requestKey);
 
     setLoadingSeasons(prev => ({ ...prev, [seasonNumber]: true }));
     try {
-      const data = await cachedFetchJson(`/api/media/tv/${media.id}/season/${seasonNumber}?title=${encodeURIComponent(media.originalTitle || media.title)}&lang=${lang}`);
+      const data = await cachedFetchJson(`/api/media/tv/${targetMedia.id}/season/${seasonNumber}?title=${encodeURIComponent(targetMedia.originalTitle || targetMedia.title)}&lang=${lang}`);
+      if (detailRequestVersionRef.current !== requestVersion) return;
       if (data) {
         setEpisodesCache(prev => ({ ...prev, [seasonNumber]: data.episodes || [] }));
       }
     } catch (err) {
-      console.error(`Error fetching episodes for season ${seasonNumber}:`, err);
+      if (detailRequestVersionRef.current === requestVersion) {
+        console.error(`Error fetching episodes for season ${seasonNumber}:`, err);
+      }
     } finally {
-      setLoadingSeasons(prev => ({ ...prev, [seasonNumber]: false }));
+      seasonInFlightRef.current.delete(requestKey);
+      if (detailRequestVersionRef.current === requestVersion) {
+        setLoadingSeasons(prev => ({ ...prev, [seasonNumber]: false }));
+      }
     }
   };
 
@@ -444,6 +459,7 @@ export default function MediaDetailView({
 
   const fetchSimilar = async (pageToFetch: number, reset = false) => {
     if (!media) return;
+    const requestVersion = detailRequestVersionRef.current;
     if (reset) {
       setLoadingSimilar(true);
     } else {
@@ -454,6 +470,7 @@ export default function MediaDetailView({
       const resolvedSimilarId = media.tmdbId || media.id;
       const endpoint = `/api/media/similar?type=${media.type}&id=${resolvedSimilarId}&title=${encodeURIComponent(media.originalTitle || media.title)}&page=${pageToFetch}&lang=${lang}`;
       const data = await cachedFetchJson(endpoint);
+      if (detailRequestVersionRef.current !== requestVersion) return;
       if (data?.results) {
         const filtered = data.results.filter((m: MediaItem) => m.id !== media.id);
         
@@ -475,16 +492,22 @@ export default function MediaDetailView({
         }
       }
     } catch (err) {
-      console.error("Failed to fetch similar titles:", err);
+      if (detailRequestVersionRef.current === requestVersion) {
+        console.error("Failed to fetch similar titles:", err);
+      }
     } finally {
-      setLoadingSimilar(false);
-      setLoadingMoreSimilar(false);
+      if (detailRequestVersionRef.current === requestVersion) {
+        setLoadingSimilar(false);
+        setLoadingMoreSimilar(false);
+      }
       loadingMoreSimilarLockRef.current = false;
     }
   };
 
   useEffect(() => {
     if (!media) return;
+    const requestVersion = ++detailRequestVersionRef.current;
+    seasonInFlightRef.current.clear();
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
     setShowFullRecommendations(false);
     // Sync watchlisted state from per-user cache & SQLite backend
@@ -492,8 +515,10 @@ export default function MediaDetailView({
     setIsWatchlisted(isItemInWatchlist(readCachedWatchlist(userId), media));
     if (userId) {
       fetchUserWatchlist(lang, userId).then((items) => {
-        setIsWatchlisted(isItemInWatchlist(items, media));
-      });
+        if (detailRequestVersionRef.current === requestVersion) {
+          setIsWatchlisted(isItemInWatchlist(items, media));
+        }
+      }).catch(() => {});
     }
     setIsBlacklisted(false);
     setExpandedSeasons({});
@@ -506,7 +531,8 @@ export default function MediaDetailView({
     if (media.type === 'tv' && media.seasons && media.seasons.length > 0) {
       const firstSeasonNum = media.seasons[0]?.seasonNumber || 1;
       setExpandedSeasons({ [firstSeasonNum]: true });
-      fetchSeasonEpisodes(firstSeasonNum);
+      // Force the fetch: the state cache in this closure still belongs to the previous media.
+      fetchSeasonEpisodes(firstSeasonNum, media, true);
     }
     
     fetchSimilar(1, true);
