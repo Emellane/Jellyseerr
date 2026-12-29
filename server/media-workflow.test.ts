@@ -2061,6 +2061,127 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
     }
   });
 
+  // Scenario 37: manual POST /api/requests/:id/sync must respect the live request status
+  it("37. manual sync refuses declined requests, keeps available status, and handles concurrent decline/delete", async () => {
+    // A. Declined movie must not be sent to Radarr by a manual sync
+    const decMovie = await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({ tmdbId: 888711, title: "Declined Sync Movie", type: "movie" }),
+    });
+    assert.equal(decMovie.status, 201);
+    const decId = decMovie.json.request.id;
+    await apiFetch(`/api/requests/${decId}`, { method: "PUT", body: JSON.stringify({ status: "declined" }) });
+    const radarrAddsBefore = mockState.radarr.addCalls;
+    const syncDeclined = await apiFetch(`/api/requests/${decId}/sync`, { method: "POST" });
+    assert.equal(syncDeclined.status, 409, "Manual sync of a declined request must be refused");
+    assert.equal(mockState.radarr.addCalls, radarrAddsBefore, "Declined request must NOT be added to Radarr");
+    let list = await apiFetch("/api/requests");
+    assert.equal(
+      list.json.requests.find((r: any) => r.id === decId).status,
+      "declined",
+      "Declined request must stay declined after refused manual sync"
+    );
+
+    // B. Available movie already present in Radarr must not be downgraded to "approved"
+    const availMovie = await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({ tmdbId: 888712, title: "Available Sync Movie", type: "movie" }),
+    });
+    assert.equal(availMovie.status, 201);
+    const availId = availMovie.json.request.id;
+    mockState.radarr.movies = [{ id: 55, tmdbId: 888712, title: "Available Sync Movie", hasFile: true }];
+    const setAvail = await apiFetch(`/api/requests/${availId}`, {
+      method: "PUT",
+      body: JSON.stringify({ status: "available" }),
+    });
+    assert.equal(setAvail.status, 200);
+    const syncAvail = await apiFetch(`/api/requests/${availId}/sync`, { method: "POST" });
+    assert.equal(syncAvail.status, 200);
+    list = await apiFetch("/api/requests");
+    assert.equal(
+      list.json.requests.find((r: any) => r.id === availId).status,
+      "available",
+      "Manual sync must not downgrade an available request to approved"
+    );
+
+    // C. Error TV request retried via /sync and declined while the forward is awaiting must stay declined
+    mockState.sonarr.lookupResults = [];
+    const tv = await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({
+        tmdbId: 888713,
+        title: "Concurrent Sync Series",
+        releaseYear: "2024",
+        type: "tv",
+        seasons: [{ seasonNumber: 1, episodeCount: 8 }],
+      }),
+    });
+    assert.equal(tv.status, 201);
+    const tvId = tv.json.request.id;
+    await apiFetch(`/api/requests/${tvId}`, { method: "PUT", body: JSON.stringify({ status: "approved" }) });
+    const tvError = await waitForRequestStatus(tvId, "error");
+    assert.equal(tvError?.status, "error");
+
+    mockState.sonarr.lookupResults = [
+      { id: 0, tvdbId: 888713, tmdbId: 888713, title: "Concurrent Sync Series", year: 2024, titleSlug: "concurrent-sync-series" },
+    ];
+    mockState.sonarr.failMode = "slow";
+    mockState.sonarr.slowMs = 350;
+    try {
+      const syncPromise = apiFetch(`/api/requests/${tvId}/sync`, { method: "POST" });
+      await new Promise((r) => setTimeout(r, 80));
+      const decline = await apiFetch(`/api/requests/${tvId}`, {
+        method: "PUT",
+        body: JSON.stringify({ status: "declined" }),
+      });
+      assert.equal(decline.status, 200);
+      await syncPromise;
+      list = await apiFetch("/api/requests");
+      assert.equal(
+        list.json.requests.find((r: any) => r.id === tvId).status,
+        "declined",
+        "Concurrent decline during manual sync must not be overwritten"
+      );
+    } finally {
+      mockState.sonarr.failMode = "ok";
+      mockState.sonarr.slowMs = 0;
+      mockState.sonarr.lookupResults = null;
+    }
+
+    // D. Request deleted while manual sync is awaiting upstream must return 404
+    mockState.sonarr.lookupResults = [];
+    const tvDel = await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({
+        tmdbId: 888714,
+        title: "Deleted During Sync Series",
+        releaseYear: "2024",
+        type: "tv",
+        seasons: [{ seasonNumber: 1, episodeCount: 8 }],
+      }),
+    });
+    assert.equal(tvDel.status, 201);
+    const tvDelId = tvDel.json.request.id;
+    await apiFetch(`/api/requests/${tvDelId}`, { method: "PUT", body: JSON.stringify({ status: "approved" }) });
+    const tvDelError = await waitForRequestStatus(tvDelId, "error");
+    assert.equal(tvDelError?.status, "error");
+
+    mockState.sonarr.failMode = "slow";
+    mockState.sonarr.slowMs = 350;
+    try {
+      const syncPromise = apiFetch(`/api/requests/${tvDelId}/sync`, { method: "POST" });
+      await new Promise((r) => setTimeout(r, 80));
+      const del = await apiFetch(`/api/requests/${tvDelId}`, { method: "DELETE" });
+      assert.equal(del.status, 200);
+      const syncRes = await syncPromise;
+      assert.equal(syncRes.status, 404, "Manual sync of a request deleted during the forward must return 404");
+    } finally {
+      mockState.sonarr.failMode = "ok";
+      mockState.sonarr.slowMs = 0;
+      mockState.sonarr.lookupResults = null;
+    }
+  });
+
   // Scenario 38: Background forward callbacks must not overwrite a request declined meanwhile
   it("38. late forward failure never overwrites a request declined while the forward was in flight", async () => {
     mockState.sonarr.lookupResults = [];
@@ -2107,4 +2228,5 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
       mockState.sonarr.lookupResults = null;
     }
   });
+
 });

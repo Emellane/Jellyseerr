@@ -6966,6 +6966,11 @@ app.post("/api/releases/grab", requireAdmin, async (req, res) => {
     return sendApiError(res, 502, "UPSTREAM_ERROR", err.message || "Erreur lors du téléchargement de la release.");
   }
 });
+// Statuses that must never be rewritten by a late/retried forward or sync callback
+function isFinalizedRequestStatus(status: string | undefined): boolean {
+  return status === "declined" || status === "available" || status === "partially_available" || status === "downloading";
+}
+
 app.post("/api/requests/:id/sync", requireAdmin, async (req, res) => {
   const { id } = req.params;
   const db = getDB();
@@ -6974,14 +6979,24 @@ app.post("/api/requests/:id/sync", requireAdmin, async (req, res) => {
   if (!request) {
     return sendApiError(res, 404, "NOT_FOUND", "Demande introuvable.");
   }
+  if (request.status === "declined") {
+    return sendApiError(res, 409, "REQUEST_DECLINED", "Cette demande a été refusée et ne peut pas être synchronisée.");
+  }
 
   try {
     const result = await forwardRequestToAgent(request, db.settings);
     const liveDb = getDB();
     const liveReq = liveDb.requests.find((r: any) => r.id === id);
 
+    if (!liveReq) {
+      return sendApiError(res, 404, "NOT_FOUND", "Demande supprimée pendant la synchronisation.");
+    }
+    // Re-check the live status after the await: a concurrent decline or a background sync
+    // may have finalized the request while the upstream call was in flight.
+    const canTransition = !isFinalizedRequestStatus(liveReq.status);
+
     if (result.success) {
-      if (liveReq) {
+      if (canTransition) {
         liveReq.status = "approved";
         delete liveReq.forwardError;
       }
@@ -6997,7 +7012,7 @@ app.post("/api/requests/:id/sync", requireAdmin, async (req, res) => {
       return res.json({ success: true, message: result.message, request: liveReq });
     } else {
       const errMsg = String(result.error || result.message || "Échec de synchronisation.");
-      if (liveReq) {
+      if (canTransition) {
         liveReq.status = "error";
         liveReq.forwardError = errMsg;
       }
