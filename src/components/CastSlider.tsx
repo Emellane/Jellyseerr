@@ -22,6 +22,9 @@ export const CastSlider: React.FC<CastSliderProps> = ({ mediaId, mediaType, onSe
     let isMounted = true;
     const fetchCredits = async () => {
       setLoading(true);
+      // Never show the previous title's cast/crew while the new credits load or if they fail.
+      setCast([]);
+      setCrew([]);
       try {
         const cleanId = String(mediaId).replace("movie_", "").replace("tv_", "").replace("jellyfin_", "");
         const data = await cachedFetchJson(`/api/media/credits?type=${mediaType}&id=${cleanId}&lang=${lang}`);
