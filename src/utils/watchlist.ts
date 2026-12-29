@@ -111,9 +111,13 @@ export async function addToUserWatchlist(item: MediaItem, lang: string, userId?:
       }
     }
   } catch {
-    // keep optimistic cache
+    // fall through to rollback
   }
-  return optimistic;
+  // Server refused or unreachable: restore the pre-optimistic cache so the UI
+  // never shows an item as saved when it is not persisted server-side.
+  writeCachedWatchlist(current, userId);
+  window.dispatchEvent(new Event(WATCHLIST_UPDATED_EVENT));
+  return current;
 }
 
 export async function removeFromUserWatchlist(item: MediaItem, userId?: string): Promise<MediaItem[]> {
@@ -124,13 +128,18 @@ export async function removeFromUserWatchlist(item: MediaItem, userId?: string):
 
   const targetId = item.tmdbId ? String(item.tmdbId) : item.id;
   try {
-    await fetch(`/api/watchlist/${encodeURIComponent(targetId)}?type=${item.type}`, {
+    const res = await fetch(`/api/watchlist/${encodeURIComponent(targetId)}?type=${item.type}`, {
       method: 'DELETE',
     });
+    if (res.ok) return optimistic;
   } catch {
-    // ignore
+    // fall through to rollback
   }
-  return optimistic;
+  // Server refused or unreachable: restore the removed item instead of hiding
+  // it locally while it stays persisted server-side.
+  writeCachedWatchlist(current, userId);
+  window.dispatchEvent(new Event(WATCHLIST_UPDATED_EVENT));
+  return current;
 }
 
 export async function clearUserWatchlist(userId?: string): Promise<boolean> {
