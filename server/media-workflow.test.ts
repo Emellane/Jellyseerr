@@ -2450,4 +2450,47 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
     await apiFetch(`/api/requests/${tvReqId}`, { method: "DELETE" });
     await apiFetch(`/api/requests/${movieReqId}`, { method: "DELETE" });
   });
+
+  // Scenario 43: malformed percent-encoding in a cookie must never crash a request with 500
+  it("43. malformed cookies are treated as unauthenticated instead of throwing a 500", async () => {
+    const anonymousCases: Array<{ cookie: string; path: string; expected: number }> = [
+      { cookie: "js_session=%E0%A4%A", path: "/api/auth/me", expected: 401 },
+      { cookie: "js_session=%E0%A4%A", path: "/api/requests", expected: 401 },
+      { cookie: "js_session=%ZZ", path: "/api/media/movies?availableOnly=true", expected: 401 },
+    ];
+    for (const entry of anonymousCases) {
+      const res = await fetch(`${baseUrl}${entry.path}`, {
+        headers: { Cookie: entry.cookie },
+      });
+      await res.text();
+      assert.equal(
+        res.status,
+        entry.expected,
+        `Malformed cookie on GET ${entry.path} must be rejected as unauthenticated (${entry.expected}), not ${res.status}`
+      );
+    }
+
+    // Login sends its own Set-Cookie: a malformed incoming cookie must not block authentication
+    const loginWithBadCookie = await fetch(`${baseUrl}/api/auth/login`, {
+      method: "POST",
+      headers: { Cookie: "js_session=%", "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "UserB", password: "password" }),
+    });
+    await loginWithBadCookie.text();
+    assert.equal(loginWithBadCookie.status, 200, "Malformed cookie must not break login");
+
+    // A malformed unrelated cookie must not invalidate an otherwise valid session
+    const withBrokenNeighbour = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: { Cookie: `broken=%E0%A4%A; ${sessionCookie}` },
+    });
+    await withBrokenNeighbour.text();
+    assert.equal(withBrokenNeighbour.status, 200, "Malformed unrelated cookie must not break a valid session");
+
+    // A malformed value for the session cookie next to a valid one must not crash either (last wins or rejected, never 500)
+    const duplicateSession = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: { Cookie: `js_session=%E0%A4%A; ${sessionCookie}` },
+    });
+    await duplicateSession.text();
+    assert.ok(duplicateSession.status < 500, `Duplicate/malformed session cookie must not yield a server error (got ${duplicateSession.status})`);
+  });
 });

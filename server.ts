@@ -235,7 +235,15 @@ function parseCookies(cookieHeader: string | undefined): Record<string, string> 
     if (idx === -1) continue;
     const key = part.slice(0, idx).trim();
     const val = part.slice(idx + 1).trim();
-    if (key) out[key] = decodeURIComponent(val);
+    if (key) {
+      // A malformed percent-encoding (e.g. "%E0%A4%A") must never crash the request:
+      // keep the raw value so token verification / handlers can treat it as invalid.
+      try {
+        out[key] = decodeURIComponent(val);
+      } catch {
+        out[key] = val;
+      }
+    }
   }
   return out;
 }
