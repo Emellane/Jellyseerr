@@ -41,21 +41,38 @@ function writeCachedWatchlist(items: MediaItem[], userId?: string): void {
 export async function fetchUserWatchlist(lang: string, userId?: string): Promise<MediaItem[]> {
   // One-time migration from legacy browser-only localStorage to per-user SQLite
   if (userId) {
+    let legacyItems: MediaItem[] = [];
     try {
       const legacyRaw = localStorage.getItem(LEGACY_KEY);
       if (legacyRaw) {
-        const legacyItems = JSON.parse(legacyRaw);
-        if (Array.isArray(legacyItems) && legacyItems.length > 0) {
-          await fetch(`/api/watchlist?lang=${lang}`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ items: legacyItems }),
-          });
+        const parsed = JSON.parse(legacyRaw);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          legacyItems = parsed as MediaItem[];
+        } else {
+          localStorage.removeItem(LEGACY_KEY);
         }
-        localStorage.removeItem(LEGACY_KEY);
       }
     } catch {
-      // ignore migration error and proceed to GET
+      // Invalid legacy payload: keep it untouched for manual recovery
+    }
+
+    if (legacyItems.length > 0) {
+      try {
+        // Server schema caps one bulk import at 100 items; upsert is idempotent,
+        // so retrying the whole legacy list on the next load is safe.
+        for (let i = 0; i < legacyItems.length; i += 100) {
+          const res = await fetch(`/api/watchlist?lang=${lang}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ items: legacyItems.slice(i, i + 100) }),
+          });
+          if (!res.ok) return legacyItems;
+        }
+        // Only drop the legacy copy once every batch was persisted server-side.
+        localStorage.removeItem(LEGACY_KEY);
+      } catch {
+        return legacyItems;
+      }
     }
   }
 
