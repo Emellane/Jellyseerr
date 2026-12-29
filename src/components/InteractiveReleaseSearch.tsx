@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect } from 'react';
+﻿import React, { useState, useEffect, useRef } from 'react';
 import { getApiErrorMessage } from '../lib/apiError';
 import { Search, Download, Loader2, RefreshCw, Check, AlertCircle, ShieldAlert } from 'lucide-react';
 import { DownloadItem } from './DownloadsView';
@@ -27,11 +27,14 @@ export const InteractiveReleaseSearch: React.FC<InteractiveReleaseSearchProps> =
   const [error, setError] = useState<string | null>(null);
   const [grabbingGuid, setGrabbingGuid] = useState<string | null>(null);
   const [grabSuccessGuid, setGrabSuccessGuid] = useState<string | null>(null);
+  const requestIdRef = useRef(0);
+  const grabTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const service = item.type === 'movie' ? 'radarr' : 'sonarr';
   const currentScore = item.customFormatScore || 0;
 
   const performSearch = async () => {
+    const requestId = ++requestIdRef.current;
     setIsLoading(true);
     setError(null);
     try {
@@ -56,6 +59,8 @@ export const InteractiveReleaseSearch: React.FC<InteractiveReleaseSearchProps> =
 
       const res = await fetch(url);
       const data = await res.json();
+      // Drop responses that belong to a previous item or an older search.
+      if (requestId !== requestIdRef.current) return;
 
       if (res.ok && data.success) {
         setReleases(data.releases || []);
@@ -63,16 +68,31 @@ export const InteractiveReleaseSearch: React.FC<InteractiveReleaseSearchProps> =
         setError(getApiErrorMessage(data, 'Impossible d\'interroger les indexeurs.'));
       }
     } catch (err: any) {
+      if (requestId !== requestIdRef.current) return;
       setError('Erreur de connexion lors de la recherche interactive.');
     } finally {
-      setIsLoading(false);
-      setHasSearched(true);
+      if (requestId === requestIdRef.current) {
+        setIsLoading(false);
+        setHasSearched(true);
+      }
     }
   };
 
   useEffect(() => {
     // Auto-trigger search once upon mount for blocked items
+    setReleases([]);
+    setHasSearched(false);
+    setGrabSuccessGuid(null);
+    setError(null);
     performSearch();
+    return () => {
+      // Invalidate the in-flight search and pending grab refresh when the item changes/unmounts.
+      requestIdRef.current += 1;
+      if (grabTimerRef.current !== null) {
+        clearTimeout(grabTimerRef.current);
+        grabTimerRef.current = null;
+      }
+    };
   }, [item.id]);
 
   const handleGrabRelease = async (release: any) => {
@@ -91,7 +111,11 @@ export const InteractiveReleaseSearch: React.FC<InteractiveReleaseSearchProps> =
       if (res.ok && data.success) {
         setGrabSuccessGuid(guid);
         if (onReleaseGrabbed) {
-          setTimeout(onReleaseGrabbed, 1500);
+          if (grabTimerRef.current !== null) clearTimeout(grabTimerRef.current);
+          grabTimerRef.current = setTimeout(() => {
+            grabTimerRef.current = null;
+            onReleaseGrabbed();
+          }, 1500);
         }
       } else {
         setError(getApiErrorMessage(data, 'Erreur lors de l\'envoi de la release.'));

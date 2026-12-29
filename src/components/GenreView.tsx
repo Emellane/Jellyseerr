@@ -122,6 +122,8 @@ export const GenreView: React.FC<GenreViewProps> = ({
       if (signal?.aborted) return;
       if (res.ok) {
         const data = await res.json();
+        // The query may have changed/was aborted while the JSON body was being read.
+        if (signal?.aborted) return;
         const newResults: MediaItem[] = data.results || [];
 
         if (isInitial) {

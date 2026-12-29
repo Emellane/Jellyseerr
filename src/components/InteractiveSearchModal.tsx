@@ -106,6 +106,8 @@ export const InteractiveSearchModal: React.FC<InteractiveSearchModalProps> = ({
   const [sortBy, setSortBy] = useState<SortField>('score');
   const [sortDesc, setSortDesc] = useState(true);
   const dialogRef = useRef<HTMLDivElement>(null);
+  const requestIdRef = useRef(0);
+  const grabTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useDialogFocusTrap(isOpen, dialogRef);
 
   const [grabbingGuid, setGrabbingGuid] = useState<string | null>(null);
@@ -138,6 +140,7 @@ export const InteractiveSearchModal: React.FC<InteractiveSearchModalProps> = ({
   }, [isOpen, onClose, selectedRejectionRelease]);
 
   const fetchReleases = async (forceRefresh = false) => {
+    const requestId = ++requestIdRef.current;
     setIsLoading(true);
     setError(null);
     setGrabError(null);
@@ -153,6 +156,9 @@ export const InteractiveSearchModal: React.FC<InteractiveSearchModalProps> = ({
 
       const res = await fetch(url);
       const data = await res.json();
+      // Ignore a response that arrived after the modal closed, the media changed
+      // or a newer search was started: it belongs to another title/request.
+      if (requestId !== requestIdRef.current) return;
 
       if (res.ok && data.success) {
         setReleases(data.releases || []);
@@ -161,9 +167,10 @@ export const InteractiveSearchModal: React.FC<InteractiveSearchModalProps> = ({
         setError(getApiErrorMessage(data, "Impossible d'interroger les indexeurs."));
       }
     } catch {
+      if (requestId !== requestIdRef.current) return;
       setError('Erreur réseau lors de la recherche des releases.');
     } finally {
-      setIsLoading(false);
+      if (requestId === requestIdRef.current) setIsLoading(false);
     }
   };
 
@@ -175,6 +182,14 @@ export const InteractiveSearchModal: React.FC<InteractiveSearchModalProps> = ({
       setSelectedRejectionRelease(null);
       fetchReleases(false);
     }
+    return () => {
+      // Invalidate any in-flight search when closing, switching media or unmounting.
+      requestIdRef.current += 1;
+      if (grabTimerRef.current !== null) {
+        clearTimeout(grabTimerRef.current);
+        grabTimerRef.current = null;
+      }
+    };
   }, [isOpen, title, seasonNumber, episodeNumber]);
 
   const hasUsenet = useMemo(
@@ -281,7 +296,11 @@ export const InteractiveSearchModal: React.FC<InteractiveSearchModalProps> = ({
       if (res.ok && data.success) {
         setGrabbedGuids((prev) => new Set(prev).add(guid));
         if (onGrabSuccess) {
-          setTimeout(onGrabSuccess, 1200);
+          if (grabTimerRef.current !== null) clearTimeout(grabTimerRef.current);
+          grabTimerRef.current = setTimeout(() => {
+            grabTimerRef.current = null;
+            onGrabSuccess();
+          }, 1200);
         }
       } else {
         setGrabError(getApiErrorMessage(data, "Échec de l'envoi de la release."));
