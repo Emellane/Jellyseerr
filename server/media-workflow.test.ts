@@ -38,6 +38,7 @@ interface MockState {
     postCalls: Array<Record<string, any>>;
     putCalls: Array<Record<string, any>>;
     commandCalls: Array<Record<string, any>>;
+    lookupResults: Array<Record<string, any>> | null;
   };
 }
 
@@ -125,7 +126,7 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
   const mockState: MockState = {
     jellyfin: { failMode: "ok", slowMs: 0, items: [] },
     radarr: { failMode: "ok", slowMs: 0, movies: [], queue: [], addCalls: 0 },
-    sonarr: { failMode: "ok", slowMs: 0, series: [], queue: [], addCalls: 0, postCalls: [], putCalls: [], commandCalls: [] },
+    sonarr: { failMode: "ok", slowMs: 0, series: [], queue: [], addCalls: 0, postCalls: [], putCalls: [], commandCalls: [], lookupResults: null },
   };
 
   async function apiFetch(pathname: string, init: RequestInit = {}) {
@@ -173,6 +174,7 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
     mockState.sonarr.postCalls = [];
     mockState.sonarr.putCalls = [];
     mockState.sonarr.commandCalls = [];
+    mockState.sonarr.lookupResults = null;
     await clearServerCache();
   }
 
@@ -294,6 +296,9 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
         return sendJson(res, 201, { id: 1, ...body });
       }
       if (url.pathname === "/api/v3/series/lookup") {
+        if (mockState.sonarr.lookupResults !== null) {
+          return sendJson(res, 200, mockState.sonarr.lookupResults);
+        }
         const term = url.searchParams.get("term") || "";
         return sendJson(res, 200, [{ tvdbId: 777001, tmdbId: 777001, title: term || "Mock Series", year: 2024 }]);
       }
@@ -1533,5 +1538,104 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
     assert.equal(declined.status, 200);
     assert.equal(declined.json.request.seasons.find((s: any) => s.seasonNumber === 1).status, "available");
     assert.equal(declined.json.request.seasons.find((s: any) => s.seasonNumber === 2).status, "declined");
+  });
+
+  // Scenario 26: Uncertain Sonarr lookup must NOT add a different series
+  it("26. refuses to add a wrong series when Sonarr lookup match is uncertain (e.g. Looney Tunes Show vs Looney Tunes)", async () => {
+    mockState.sonarr.lookupResults = [
+      { id: 0, tvdbId: 72514, tmdbId: 0, title: "Looney Tunes", year: 1929, titleSlug: "looney-tunes" },
+    ];
+
+    const created = await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({
+        tmdbId: 32605,
+        title: "Looney Tunes Show",
+        type: "tv",
+        seasons: [{ seasonNumber: 1, episodeCount: 26 }],
+      }),
+    });
+    assert.equal(created.status, 201);
+    const reqId = created.json.request.id;
+
+    const approved = await apiFetch(`/api/requests/${reqId}`, {
+      method: "PUT",
+      body: JSON.stringify({ status: "approved" }),
+    });
+    assert.equal(approved.status, 200);
+
+    await new Promise((r) => setTimeout(r, 400));
+    const wrongPost = mockState.sonarr.postCalls.some(
+      (b) => b.title === "Looney Tunes" || Number(b.tvdbId) === 72514 || b.title === "Looney Tunes Show"
+    );
+    assert.equal(wrongPost, false, "Must NOT POST a mismatched series to Sonarr");
+
+    const logsRes = await apiFetch("/api/logs");
+    const logs = Array.isArray(logsRes.json?.logs) ? logsRes.json.logs : Array.isArray(logsRes.json) ? logsRes.json : [];
+    assert.ok(
+      logs.some((l: any) => typeof l.message === "string" && l.message.includes("Correspondance Sonarr incertaine")),
+      "Must log uncertain Sonarr match error"
+    );
+  });
+
+  // Scenario 27: approvedBy / approvedAt are server-populated only
+  it("27. populates approvedBy and approvedAt server-side only and ignores client-spoofed values", async () => {
+    const spoofed = { userId: "spoof-id", userName: "SpoofedAdmin" };
+    const spoofedAt = "2020-01-01T00:00:00.000Z";
+
+    // A. Pending POST ignores spoofed approvedBy/approvedAt
+    const created = await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({
+        tmdbId: 999801,
+        title: "Audit Approval Series",
+        type: "tv",
+        seasons: [{ seasonNumber: 1, episodeCount: 6 }],
+        approvedBy: spoofed,
+        approvedAt: spoofedAt,
+      }),
+    });
+    assert.equal(created.status, 201);
+    assert.equal(created.json.request.status, "pending");
+    assert.equal(created.json.request.approvedBy, undefined);
+    assert.equal(created.json.request.approvedAt, undefined);
+    assert.equal(created.json.request.seasons[0].approvedBy, undefined);
+    assert.equal(created.json.request.seasons[0].approvedAt, undefined);
+
+    // B. Admin PUT approval stamps real session user & ISO timestamp, ignoring spoofed payload
+    const reqId = created.json.request.id;
+    const approved = await apiFetch(`/api/requests/${reqId}`, {
+      method: "PUT",
+      body: JSON.stringify({ status: "approved", approvedBy: spoofed, approvedAt: spoofedAt }),
+    });
+    assert.equal(approved.status, 200);
+    assert.equal(approved.json.request.status, "approved");
+    assert.ok(approved.json.request.approvedBy, "approvedBy must be set on approval");
+    assert.notEqual(approved.json.request.approvedBy.userId, spoofed.userId);
+    assert.equal(approved.json.request.approvedBy.userName, "TestAdmin");
+    assert.ok(approved.json.request.approvedAt && approved.json.request.approvedAt !== spoofedAt);
+    assert.equal(approved.json.request.seasons[0].approvedBy.userName, "TestAdmin");
+    assert.ok(approved.json.request.seasons[0].approvedAt);
+
+    // C. Auto-approve stamps system Auto-Approve
+    await apiFetch("/api/settings", { method: "POST", body: JSON.stringify({ autoApproveMovies: true }) });
+    try {
+      const autoReq = await apiFetch("/api/requests", {
+        method: "POST",
+        body: JSON.stringify({
+          tmdbId: 999802,
+          title: "AutoApprove Trace Movie",
+          type: "movie",
+          approvedBy: spoofed,
+          approvedAt: spoofedAt,
+        }),
+      });
+      assert.equal(autoReq.status, 201);
+      assert.equal(autoReq.json.request.status, "approved");
+      assert.deepEqual(autoReq.json.request.approvedBy, { userId: "system", userName: "Auto-Approve" });
+      assert.ok(autoReq.json.request.approvedAt && autoReq.json.request.approvedAt !== spoofedAt);
+    } finally {
+      await apiFetch("/api/settings", { method: "POST", body: JSON.stringify({ autoApproveMovies: false }) });
+    }
   });
 });

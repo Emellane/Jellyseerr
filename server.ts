@@ -5,7 +5,7 @@ import fs from "fs";
 import { Readable } from "node:stream";
 import { AsyncLocalStorage } from "node:async_hooks";
 import crypto from "node:crypto";
-import { MediaItem, MediaRequest, AppSettings, ActivityLog, User } from "./src/types";
+import { MediaItem, MediaRequest, AppSettings, ActivityLog, User, RequestedByObj } from "./src/types";
 import {
   createJellyfinClient,
   createRadarrClient,
@@ -4999,12 +4999,15 @@ async function forwardRequestToAgent(request: MediaRequest, settings: AppSetting
       };
 
       // 0. Check existing Sonarr library first to avoid duplicate adds
+      const normalizeSeriesTitle = (t?: string) => (t || "").trim().toLowerCase().replace(/\s+/g, " ");
+      const reqTitleNorm = normalizeSeriesTitle(request.title);
+      const reqYear = (request.releaseYear || (request.releaseDate ? request.releaseDate.slice(0, 4) : "")).trim();
       try {
         const existingRes = await sonarrClient.getSeries();
         if (existingRes.ok && Array.isArray(existingRes.data)) {
           const alreadyInSonarr = existingRes.data.find((s: any) =>
-            (!isNaN(mediaIdNum) && (s.tmdbId === mediaIdNum || s.tvdbId === mediaIdNum)) ||
-            (request.title && s.title && s.title.trim().toLowerCase() === request.title.trim().toLowerCase())
+            (!isNaN(mediaIdNum) && Number(s.tmdbId) > 0 && Number(s.tmdbId) === mediaIdNum) ||
+            (reqTitleNorm && normalizeSeriesTitle(s.title) === reqTitleNorm)
           );
           if (alreadyInSonarr) {
             await monitorAndSearchExisting(alreadyInSonarr);
@@ -5034,24 +5037,44 @@ async function forwardRequestToAgent(request: MediaRequest, settings: AppSetting
         }
       }
 
-      // 2. Perform Lookup in Sonarr using multiple strategies
+      // 2. Perform Lookup in Sonarr using reliable identifiers only (never confuse TMDB ID with TVDB ID)
       let seriesData: any = null;
       const lookupTerms: string[] = [];
       if (realTvdbId) lookupTerms.push(`tvdb:${realTvdbId}`);
       if (!isNaN(mediaIdNum)) lookupTerms.push(`tmdb:${mediaIdNum}`);
-      if (!isNaN(mediaIdNum)) lookupTerms.push(`tvdb:${mediaIdNum}`);
       if (request.title) lookupTerms.push(request.title);
 
       for (const term of lookupTerms) {
         try {
           const lookupRes = await sonarrClient.lookupSeries(term);
           if (lookupRes.ok && Array.isArray(lookupRes.data) && lookupRes.data.length > 0) {
-            seriesData = lookupRes.data.find((s: any) => 
-              (realTvdbId && s.tvdbId === realTvdbId) || 
-              (s.title && s.title.toLowerCase() === request.title.toLowerCase())
-            ) || lookupRes.data[0];
+            const candidates = lookupRes.data;
+            let matched: any = null;
 
-            if (seriesData) {
+            if (realTvdbId) {
+              matched = candidates.find((s: any) => Number(s.tvdbId) === Number(realTvdbId)) || null;
+            }
+            if (!matched && !isNaN(mediaIdNum)) {
+              matched = candidates.find((s: any) => Number(s.tmdbId) > 0 && Number(s.tmdbId) === mediaIdNum) || null;
+            }
+            if (!matched && reqTitleNorm) {
+              const exactTitleMatches = candidates.filter(
+                (s: any) => normalizeSeriesTitle(s.title) === reqTitleNorm
+              );
+              if (exactTitleMatches.length === 1) {
+                matched = exactTitleMatches[0];
+              } else if (exactTitleMatches.length > 1 && reqYear) {
+                const yearMatches = exactTitleMatches.filter(
+                  (s: any) => String(s.year || "") === reqYear
+                );
+                if (yearMatches.length === 1) {
+                  matched = yearMatches[0];
+                }
+              }
+            }
+
+            if (matched) {
+              seriesData = matched;
               console.log(`Found series match in Sonarr lookup: "${seriesData.title}" (TVDB ID: ${seriesData.tvdbId}, titleSlug: ${seriesData.titleSlug})`);
               break;
             }
@@ -5059,6 +5082,12 @@ async function forwardRequestToAgent(request: MediaRequest, settings: AppSetting
         } catch (lookupErr) {
           console.warn(`Sonarr lookup for term "${term}" failed:`, lookupErr);
         }
+      }
+
+      if (!seriesData) {
+        const msg = `Correspondance Sonarr incertaine pour "${request.title}". Aucune série ajoutée automatiquement.`;
+        console.warn(`[Sonarr Lookup] ${msg}`);
+        return { success: false, message: msg };
       }
 
       // 3. If series is ALREADY added in Sonarr
@@ -5076,7 +5105,7 @@ async function forwardRequestToAgent(request: MediaRequest, settings: AppSetting
       try {
         const addRes = await sonarrClient.addSeries({
           title: request.title,
-          tvdbId: realTvdbId || (!isNaN(mediaIdNum) ? mediaIdNum : 0),
+          tvdbId: realTvdbId || Number(seriesData.tvdbId) || 0,
           qualityProfileId: resolvedQualityProfileId,
           rootFolderPath: resolvedRootFolder,
           posterUrl: request.posterUrl,
@@ -5494,9 +5523,13 @@ app.post("/api/requests", requireAuth, (req, res) => {
       ? { userId: resolvedRequestedBy, userName: resolvedRequestedBy }
       : resolvedRequestedBy;
 
-  // Apply auto-approval logic based on active Settings (never trust client-supplied status)
+  // Apply auto-approval logic based on active Settings (never trust client-supplied status/approvedBy/approvedAt)
   const isAutoApproved = type === "movie" ? Boolean(db.settings.autoApproveMovies) : Boolean(db.settings.autoApproveTV);
   const status = isAutoApproved ? "approved" : "pending";
+  const autoApprovedAt = isAutoApproved ? new Date().toISOString() : undefined;
+  const autoApprovedBy: RequestedByObj | undefined = isAutoApproved
+    ? { userId: "system", userName: "Auto-Approve" }
+    : undefined;
 
   // Guard against duplicate active requests (match mediaId OR type + numeric TMDB ID)
   const alreadyRequested = db.requests.find((r: MediaRequest) => {
@@ -5527,6 +5560,7 @@ app.post("/api/requests", requireAuth, (req, res) => {
             status,
             episodeCount: s.episodeCount || 0,
             requestedBy: resolvedRequestedByObj,
+            ...(isAutoApproved ? { approvedBy: autoApprovedBy, approvedAt: autoApprovedAt } : {}),
           })),
         ].sort((a, b) => a.seasonNumber - b.seasonNumber);
         alreadyRequested.seasons = mergedSeasons;
@@ -5536,6 +5570,10 @@ app.post("/api/requests", requireAuth, (req, res) => {
         if (!isAutoApproved) {
           alreadyRequested.status = "pending";
         } else {
+          if (alreadyRequested.status !== "approved") {
+            alreadyRequested.approvedBy = autoApprovedBy;
+            alreadyRequested.approvedAt = autoApprovedAt;
+          }
           alreadyRequested.status = "approved";
           forwardRequestToAgent(alreadyRequested, db.settings).catch((err: any) => {
             console.error(`Auto-approve season merge forward failed for "${alreadyRequested.title}":`, err?.message || err);
@@ -5565,6 +5603,7 @@ app.post("/api/requests", requireAuth, (req, res) => {
     progress: 0,
     requestedBy: resolvedRequestedBy,
     requestedAt: new Date().toISOString(),
+    ...(isAutoApproved ? { approvedBy: autoApprovedBy, approvedAt: autoApprovedAt } : {}),
     createdAt: new Date().toISOString(),
     qualityProfile: qualityProfile || "HD-1080p",
     rootFolder: rootFolder || (type === "movie" ? "/media/movies" : "/media/tv"),
@@ -5574,6 +5613,7 @@ app.post("/api/requests", requireAuth, (req, res) => {
       status,
       episodeCount: s.episodeCount || 0,
       requestedBy: resolvedRequestedByObj,
+      ...(isAutoApproved ? { approvedBy: autoApprovedBy, approvedAt: autoApprovedAt } : {}),
     })) : undefined,
     autoRequestNewSeasons: type === "tv" ? !!autoRequestNewSeasons : undefined
   };
@@ -5648,6 +5688,9 @@ app.put("/api/requests/:id", requireAdmin, (req, res) => {
 
   const request = db.requests[requestIndex];
   const oldStatus = request.status;
+  const sessionUser = (req as any).sessionUser as SessionPayload;
+  const approver: RequestedByObj = { userId: sessionUser.id, userName: sessionUser.username };
+  const approvedTimestamp = new Date().toISOString();
 
   if (status) request.status = status;
   if (progress !== undefined) request.progress = progress;
@@ -5660,9 +5703,19 @@ app.put("/api/requests/:id", requireAdmin, (req, res) => {
     );
     request.seasons = seasons.map((s: any) => {
       const existing = prevSeasonsByNum.get(Number(s.seasonNumber));
-      return existing?.requestedBy && !s.requestedBy
+      const base = existing?.requestedBy && !s.requestedBy
         ? { ...s, requestedBy: existing.requestedBy }
-        : s;
+        : { ...s };
+      if (base.status === "approved" && existing?.status !== "approved") {
+        base.approvedBy = approver;
+        base.approvedAt = approvedTimestamp;
+      } else {
+        if (existing?.approvedBy) base.approvedBy = existing.approvedBy;
+        else delete base.approvedBy;
+        if (existing?.approvedAt) base.approvedAt = existing.approvedAt;
+        else delete base.approvedAt;
+      }
+      return base;
     });
     // Update overall request status based on seasons statuses
     const allApproved = request.seasons.every((s: any) => s.status === "approved" || s.status === "available");
@@ -5682,12 +5735,20 @@ app.put("/api/requests/:id", requireAdmin, (req, res) => {
   } else if ((status === "approved" || status === "declined") && request.type === "tv" && Array.isArray(request.seasons)) {
     // Only update pending seasons — never modify seasons already approved, declined, or available
     request.seasons = request.seasons.map((s: any) =>
-      s.status === "pending" ? { ...s, status } : s
+      s.status === "pending"
+        ? status === "approved"
+          ? { ...s, status, approvedBy: approver, approvedAt: approvedTimestamp }
+          : { ...s, status }
+        : s
     );
   }
 
   // Log administrative triggers & forward whenever effective status transitions to approved
   const nextStatus = request.status;
+  if (nextStatus === "approved" && oldStatus !== "approved") {
+    request.approvedBy = approver;
+    request.approvedAt = approvedTimestamp;
+  }
   if (nextStatus && nextStatus !== oldStatus) {
     db.logs.unshift({
       id: "log_admin_" + Date.now(),

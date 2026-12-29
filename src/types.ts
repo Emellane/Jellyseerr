@@ -50,6 +50,8 @@ export interface RequestedSeason {
   status: 'pending' | 'requested' | 'approved' | 'declined' | 'available' | 'partially_available';
   episodeCount: number;
   requestedBy?: RequestedByObj;
+  approvedBy?: RequestedByObj;
+  approvedAt?: string;
 }
 
 export interface MediaRequest {
@@ -67,6 +69,8 @@ export interface MediaRequest {
   progress: number; // 0-100
   requestedBy: string | RequestedByObj; // Support both string and object
   requestedAt: string; // ISO string
+  approvedBy?: RequestedByObj;
+  approvedAt?: string;
   createdAt?: string; // ISO string
   qualityProfile: string;
   rootFolder: string;
