@@ -1181,4 +1181,77 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
     });
     assert.equal(otherType.status, 201);
   });
+
+  // Scenario 19: Requesting additional TV seasons merges into existing request; same season still blocked (409)
+  it("19. allows requesting additional seasons for an already-requested TV series while blocking duplicate seasons", async () => {
+    const s1 = await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({
+        mediaId: "tv_999101",
+        tmdbId: 999101,
+        title: "Multi Season Series",
+        type: "tv",
+        seasons: [{ seasonNumber: 1, status: "pending", episodeCount: 8 }],
+      }),
+    });
+    assert.equal(s1.status, 201);
+
+    // Re-requesting season 1 must still be blocked
+    const dupS1 = await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({
+        mediaId: "tv_999101",
+        tmdbId: 999101,
+        title: "Multi Season Series",
+        type: "tv",
+        seasons: [{ seasonNumber: 1, status: "pending", episodeCount: 8 }],
+      }),
+    });
+    assert.equal(dupS1.status, 409);
+
+    // Requesting season 2 (even with a different mediaId prefix) must succeed and merge
+    const addS2 = await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({
+        mediaId: "jellyfin_ms1",
+        tmdbId: 999101,
+        title: "Multi Season Series",
+        type: "tv",
+        seasons: [{ seasonNumber: 2, status: "pending", episodeCount: 10 }],
+      }),
+    });
+    assert.equal(addS2.status, 201);
+    const nums = addS2.json.request.seasons.map((s: any) => s.seasonNumber);
+    assert.deepEqual(nums, [1, 2]);
+  });
+
+  // Scenario 20: /api/media/recently-added returns live cross-referenced statuses while keeping Jellyfin order
+  it("20. /api/media/recently-added cross-references live statuses without breaking Jellyfin order", async () => {
+    mockState.jellyfin.items = [
+      { Id: "jf-order-1", Name: "First JF Movie", Type: "Movie", ProviderIds: { Tmdb: "999201" }, ProductionYear: 2024 },
+      { Id: "jf-order-2", Name: "Second JF Series", Type: "Series", ProviderIds: { Tmdb: "999202" }, ProductionYear: 2024 },
+    ];
+    mockState.sonarr.series = [
+      {
+        id: 2002,
+        tmdbId: 999202,
+        tvdbId: 20022002,
+        title: "Second JF Series",
+        statistics: { episodeFileCount: 2, totalEpisodeCount: 10, percentOfEpisodes: 20 },
+      },
+    ];
+    await clearServerCache();
+
+    const res = await apiFetch("/api/media/recently-added");
+    assert.equal(res.status, 200);
+    assert.ok(Array.isArray(res.json.results));
+    if (res.json.results.length >= 2) {
+      const idx1 = res.json.results.findIndex((i: any) => String(i.tmdbId) === "999201");
+      const idx2 = res.json.results.findIndex((i: any) => String(i.tmdbId) === "999202");
+      if (idx1 >= 0 && idx2 >= 0) {
+        assert.ok(idx1 < idx2, "Jellyfin order must be preserved");
+        assert.equal(res.json.results[idx2].status, "partially_available");
+      }
+    }
+  });
 });

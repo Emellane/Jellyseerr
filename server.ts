@@ -1790,16 +1790,17 @@ app.get("/api/media/recently-added", async (_req, res) => {
 
     // Versioned cache key guarantees FR and EN ALWAYS serve the exact same items in the exact same order
     const versionedKey = `recently_added_${reqLang}_v${recentlyAddedVersion}`;
-    const cached = jellyfinCacheStore.get(versionedKey);
-    if (cached) {
-      return res.json({ results: cached });
+    let baseResults = jellyfinCacheStore.get(versionedKey);
+    if (!baseResults) {
+      baseResults = reqLang === "en"
+        ? await localizeMediaListFromTMDB(recentlyAddedSnapshot, db.settings)
+        : recentlyAddedSnapshot;
+      jellyfinCacheStore.set(versionedKey, baseResults, 5 * 60 * 1000);
     }
 
-    const results = reqLang === "en"
-      ? await localizeMediaListFromTMDB(recentlyAddedSnapshot, db.settings)
-      : recentlyAddedSnapshot;
-    jellyfinCacheStore.set(versionedKey, results, 5 * 60 * 1000);
-    return res.json({ results });
+    // Always cross-reference live statuses while preserving exact Jellyfin order
+    const crossReferenced = await crossReferenceWithJellyfinAndRequests(baseResults, db.settings, db);
+    return res.json({ results: crossReferenced });
   } catch (err) {
     console.error("Error in /api/media/recently-added:", err);
     res.json({ results: [] });
@@ -5452,6 +5453,40 @@ app.post("/api/requests", requireAuth, (req, res) => {
     return /^\d+$/.test(existingTmdb) && /^\d+$/.test(cleanTmdbId) && existingTmdb === cleanTmdbId;
   });
   if (alreadyRequested) {
+    // Allow requesting additional TV seasons not already in the existing request
+    if (type === "tv") {
+      const existingNums = new Set<number>([
+        ...(Array.isArray(alreadyRequested.seasonsSelected) ? alreadyRequested.seasonsSelected : []),
+        ...(Array.isArray(alreadyRequested.seasons) ? alreadyRequested.seasons.map((s: any) => s.seasonNumber) : []),
+      ]);
+      const incomingSeasonObjs: Array<{ seasonNumber: number; status?: string; episodeCount?: number }> =
+        Array.isArray(seasons) && seasons.length > 0
+          ? seasons
+          : Array.isArray(seasonsSelected)
+          ? seasonsSelected.map((n: number) => ({ seasonNumber: n }))
+          : [];
+      const newSeasons = incomingSeasonObjs.filter((s) => !existingNums.has(s.seasonNumber));
+      if (newSeasons.length > 0) {
+        const isAutoApproved = Boolean(db.settings.autoApproveTV);
+        const seasonStatus = isAutoApproved ? "approved" : "pending";
+        const mergedSeasons = [
+          ...(Array.isArray(alreadyRequested.seasons) ? alreadyRequested.seasons : []),
+          ...newSeasons.map((s) => ({
+            seasonNumber: s.seasonNumber,
+            status: s.status || seasonStatus,
+            episodeCount: s.episodeCount || 0,
+          })),
+        ].sort((a, b) => a.seasonNumber - b.seasonNumber);
+        alreadyRequested.seasons = mergedSeasons;
+        alreadyRequested.seasonsSelected = mergedSeasons.map((s) => s.seasonNumber);
+        if (!isAutoApproved && alreadyRequested.status !== "declined") {
+          alreadyRequested.status = "pending";
+        }
+        saveDB(db);
+        invalidateDiscoverCache();
+        return res.status(201).json({ request: alreadyRequested, mergedSeasons: newSeasons.map((s) => s.seasonNumber) });
+      }
+    }
     return sendApiError(res, 409, "REQUEST_CONFLICT", "Ce média fait déjà l'objet d'une demande active.");
   }
 
