@@ -407,3 +407,40 @@ describe("updateAndRescheduleJob cron validation", () => {
     }
   });
 });
+
+describe("requestWithTimeout retry policy", () => {
+  it("does not replay non-idempotent requests by default but still retries idempotent ones", async () => {
+    const hits: Record<string, number> = {};
+    const server = http.createServer((req, res) => {
+      const key = `${req.method} ${req.url}`;
+      hits[key] = (hits[key] || 0) + 1;
+      if (hits[key] === 1) {
+        res.writeHead(500, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: "transient" }));
+        return;
+      }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: true }));
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    assert.ok(address && typeof address === "object");
+    const base = `http://127.0.0.1:${address.port}`;
+
+    try {
+      const postRes = await requestWithTimeout(`${base}/post`, { method: "POST", body: { a: 1 } });
+      assert.equal(postRes.ok, false);
+      assert.equal(hits["POST /post"], 1, "POST must not be replayed after a 5xx");
+
+      const getRes = await requestWithTimeout(`${base}/get`);
+      assert.equal(getRes.ok, true);
+      assert.equal(hits["GET /get"], 2, "GET should still retry after a 5xx");
+
+      const explicitPost = await requestWithTimeout(`${base}/post-explicit`, { method: "POST", body: {}, retries: 1 });
+      assert.equal(explicitPost.ok, true);
+      assert.equal(hits["POST /post-explicit"], 2, "explicit retries must remain honored");
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+});

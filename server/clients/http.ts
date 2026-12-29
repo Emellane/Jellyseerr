@@ -20,8 +20,12 @@ export async function requestWithTimeout<T = any>(
     method = "GET",
     body,
     timeoutMs = 8000,
-    retries = 1,
   } = options;
+  // Only retry methods that are safe to replay. Replaying POST (add movie/series,
+  // trigger command) can duplicate side effects, and a retried DELETE can return
+  // 404 after the first attempt already succeeded. Callers may still opt in explicitly.
+  const idempotentMethod = ["GET", "HEAD", "OPTIONS", "PUT"].includes(method.toUpperCase());
+  const retries = options.retries ?? (idempotentMethod ? 1 : 0);
 
   let attempt = 0;
   let lastError: string = "Unknown error";
