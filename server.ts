@@ -2195,6 +2195,7 @@ app.get("/api/jellyfin/image/:itemId", async (req, res) => {
       const maxWidth = isBackdrop ? 1280 : 360;
       const upstream = await fetch(`${baseUrl}/Items/${itemId}/Images/${imgType}?maxWidth=${maxWidth}&quality=80`, {
         headers: buildJellyfinHeaders(apiKey),
+        signal: AbortSignal.timeout(5000),
       });
       if (upstream.ok) {
         const contentType = upstream.headers.get("content-type") || "image/jpeg";
