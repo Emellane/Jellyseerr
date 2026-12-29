@@ -122,10 +122,11 @@ export default function RequestModal({
   }, [folderList, rootFolder]);
 
   useEffect(() => {
-    if (currentUser?.id && !requestAsUserId) {
-      setRequestAsUserId(currentUser.id);
+    // Always default to the signed-in account when the modal opens or the user changes.
+    if (isOpen) {
+      setRequestAsUserId(currentUser?.id || '');
     }
-  }, [currentUser?.id, requestAsUserId]);
+  }, [isOpen, currentUser?.id]);
 
   // Escape key closes modal
   useEffect(() => {
@@ -398,8 +399,8 @@ export default function RequestModal({
                 </div>
               </div>
 
-              {/* Demander en tant que */}
-              {users && users.length > 0 && (
+              {/* Demander en tant que (admin only: the server ignores requestedBy for other roles) */}
+              {currentUser?.role === 'admin' && users && users.length > 0 && (
                 <div className="space-y-1.5">
                   <label htmlFor="req-as-user" className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 font-mono flex items-center gap-1.5">
                     <UserIcon size={11} className="text-zinc-400" /> {t('requestModal.requestAs')}

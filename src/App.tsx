@@ -275,6 +275,13 @@ export default function App() {
     fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
     localStorage.removeItem('jellyseerr_user');
     setCurrentUser(null);
+    // Clear session-scoped data so the next login never sees the previous account's
+    // password or user directory.
+    setLoginPass('');
+    setLoginError('');
+    setUsers([]);
+    setSelectedMedia(null);
+    setIsRequestModalOpen(false);
     triggerNotification('success', t('toast.loggedOut'));
   };
 
