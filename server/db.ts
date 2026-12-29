@@ -676,8 +676,9 @@ function buildAvailableOrderBy(sort: string): string {
 }
 
 /**
- * Indexed SQL pagination for available movies (uses idx_movies_status directly).
- * Avoids scanning and mapping all rows when no genre filter is active.
+ * Deduplicated pagination for available movies (same movie can exist as a
+ * jellyfin_* row and a radarr_* row). Deduplicate before slicing so duplicates
+ * never show up twice and the total/page boundaries stay accurate.
  */
 export function dbGetAvailableMoviesPage(
   db: any,
@@ -685,15 +686,13 @@ export function dbGetAvailableMoviesPage(
   offset = 0,
   sort = "popular"
 ): { items: MediaItem[]; total: number } {
-  const countRow = queryOne(db, "SELECT COUNT(*) AS cnt FROM movies WHERE status = 'available'");
-  const total = Number(countRow?.cnt || 0);
   const orderBy = buildAvailableOrderBy(sort);
   const rows = queryAll(
     db,
-    `SELECT * FROM movies WHERE status = 'available' ORDER BY ${orderBy} LIMIT ? OFFSET ?`,
-    [limit, offset]
+    `SELECT * FROM movies WHERE status = 'available' ORDER BY ${orderBy}`
   );
-  return { items: rows.map(mapMovieRow), total };
+  const deduped = deduplicateMediaItems(rows.map(mapMovieRow));
+  return { items: deduped.slice(offset, offset + limit), total: deduped.length };
 }
 
 export function dbGetMovies(db: any, limit = 50, offset = 0, search = ""): MediaItem[] {
@@ -779,7 +778,8 @@ function mapSeriesRow(r: any): MediaItem & { seasons?: any[] } {
 }
 
 /**
- * Indexed SQL pagination for available / partially available series (uses idx_series_status).
+ * Deduplicated pagination for available / partially available series (same
+ * series can exist as a jellyfin_* row and a sonarr_* row).
  */
 export function dbGetAvailableSeriesPage(
   db: any,
@@ -787,18 +787,13 @@ export function dbGetAvailableSeriesPage(
   offset = 0,
   sort = "popular"
 ): { items: (MediaItem & { seasons?: any[] })[]; total: number } {
-  const countRow = queryOne(
-    db,
-    "SELECT COUNT(*) AS cnt FROM series WHERE status IN ('available', 'partially_available')"
-  );
-  const total = Number(countRow?.cnt || 0);
   const orderBy = buildAvailableOrderBy(sort);
   const rows = queryAll(
     db,
-    `SELECT * FROM series WHERE status IN ('available', 'partially_available') ORDER BY ${orderBy} LIMIT ? OFFSET ?`,
-    [limit, offset]
+    `SELECT * FROM series WHERE status IN ('available', 'partially_available') ORDER BY ${orderBy}`
   );
-  return { items: rows.map(mapSeriesRow), total };
+  const deduped = deduplicateMediaItems(rows.map(mapSeriesRow));
+  return { items: deduped.slice(offset, offset + limit), total: deduped.length };
 }
 
 export function dbGetSeries(db: any, limit = 50, offset = 0, search = ""): (MediaItem & { seasons?: any[] })[] {
