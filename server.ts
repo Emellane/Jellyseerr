@@ -7698,13 +7698,24 @@ async function startServer() {
   setJobSettingsGetter(() => getDB().settings);
   setJobActionCallbacks({
     syncRequestsAvailability: async () => {
-      const db = getDB();
-      const modified = await syncRequestsWithAgents(db);
+      const initialDb = getDB();
+      const snapshotDb = {
+        ...initialDb,
+        requests: (initialDb.requests || []).map((r: MediaRequest) => ({ ...r })),
+      };
+      const beforeMap = new Map<string, MediaRequest["status"]>(
+        snapshotDb.requests.map((r: MediaRequest) => [r.id, r.status])
+      );
+      const modified = await syncRequestsWithAgents(snapshotDb);
+      const liveDb = getDB();
       if (modified) {
-        saveDB(db);
-        invalidateDiscoverCache();
+        const { liveChanged } = applySyncedRequestDiffs(snapshotDb.requests, beforeMap, liveDb);
+        if (liveChanged) {
+          saveDB(liveDb);
+          invalidateDiscoverCache();
+        }
       }
-      return db.requests.filter((r: MediaRequest) => r.status === "available").length;
+      return (liveDb.requests || []).filter((r: MediaRequest) => r.status === "available").length;
     },
     cleanImageCache: () => {
       jellyfinCacheStore.clear();
