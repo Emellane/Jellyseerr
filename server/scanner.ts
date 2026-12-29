@@ -11,6 +11,7 @@ import {
   JellyfinLibrary
 } from "./db.js";
 import { AppSettings } from "../src/types.js";
+import { nextEntityId } from "./api.js";
 import {
   createJellyfinClient,
   createRadarrClient,
@@ -113,7 +114,7 @@ export async function runLibraryScan(settings: AppSettings): Promise<void> {
 
   const now = new Date().toISOString();
   dbAddLog(db, {
-    id: "log_scan_" + Date.now(),
+    id: nextEntityId("log_scan_"),
     timestamp: now,
     service: "Jellyfin",
     level: "info",
@@ -419,7 +420,7 @@ export async function runLibraryScan(settings: AppSettings): Promise<void> {
     });
 
     dbAddLog(db, {
-      id: "log_scan_ok_" + Date.now(),
+      id: nextEntityId("log_scan_ok_"),
       timestamp: completedAt,
       service: "System",
       level: "info",
@@ -434,7 +435,7 @@ export async function runLibraryScan(settings: AppSettings): Promise<void> {
       currentStep: `Erreur lors de l'analyse : ${err.message || err}`
     });
     dbAddLog(db, {
-      id: "log_scan_err_" + Date.now(),
+      id: nextEntityId("log_scan_err_"),
       timestamp: new Date().toISOString(),
       service: "System",
       level: "error",

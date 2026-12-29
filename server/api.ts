@@ -4,6 +4,16 @@ import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
 import type { AppSettings } from "../src/types";
 
+// Entity ids used to be `<prefix><Date.now()>`. Two entities created in the same
+// millisecond (e.g. two requests or log entries) collided and shared an id,
+// overwriting or targeting the wrong row. Append a monotonic counter to keep
+// ids unique while preserving the readable prefix and timestamp.
+let entityIdCounter = 0;
+export function nextEntityId(prefix: string, now: number = Date.now()): string {
+  entityIdCounter = (entityIdCounter + 1) % 0x1000000;
+  return `${prefix}${now}_${entityIdCounter.toString(36)}`;
+}
+
 export const SECRET_MASK = "••••••••";
 const SECRET_FIELDS: Array<keyof AppSettings> = [
   "radarrApiKey",

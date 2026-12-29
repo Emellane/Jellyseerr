@@ -20,6 +20,7 @@ import {
   shouldReplaceJellyfinApiKey,
   classifyJellyfinAuthError,
   pruneExpiringMap,
+  nextEntityId,
 } from "./api";
 import type { AppSettings } from "../src/types";
 
@@ -529,5 +530,18 @@ describe("pruneExpiringMap", () => {
 
     pruneExpiringMap(map, 1_000, 10, now);
     assert.equal(map.size, 2, "entries within ttl are kept when under the cap");
+  });
+});
+
+describe("nextEntityId", () => {
+  it("never collides for entities created in the same millisecond", () => {
+    const now = 1_700_000_000_000;
+    const ids = Array.from({ length: 50 }, () => nextEntityId("log_", now));
+    assert.equal(new Set(ids).size, ids.length);
+    for (const id of ids) {
+      assert.ok(id.startsWith(`log_${now}_`), `unexpected id format: ${id}`);
+    }
+    assert.ok(nextEntityId("req_", now).startsWith(`req_${now}_`));
+    assert.ok(nextEntityId("user_", now).startsWith(`user_${now}_`));
   });
 });

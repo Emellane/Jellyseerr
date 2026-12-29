@@ -94,6 +94,7 @@ import {
   shouldReplaceJellyfinApiKey,
   classifyJellyfinAuthError,
   pruneExpiringMap,
+  nextEntityId,
 } from "./server/api";
 import { matchesMovieIdentity, matchesSeriesIdentity } from "./server/media-match";
 
@@ -5817,7 +5818,7 @@ app.post("/api/requests", requireAuth, (req, res) => {
                 liveReq.status = "error";
                 liveReq.forwardError = String(result.error || result.message || "Échec de l'envoi.");
                 liveDb.logs.unshift({
-                  id: "log_forward_err_" + Date.now(),
+                  id: nextEntityId("log_forward_err_"),
                   timestamp: new Date().toISOString(),
                   service: alreadyRequested.type === "movie" ? "Radarr" : "Sonarr",
                   level: "error",
@@ -5850,7 +5851,7 @@ app.post("/api/requests", requireAuth, (req, res) => {
   const releaseYearStr = releaseYear !== undefined ? String(releaseYear) : undefined;
 
   const newRequest: MediaRequest = {
-    id: "req_" + Date.now(),
+    id: nextEntityId("req_"),
     mediaId: cleanMediaId,
     tmdbId: tmdbId !== undefined ? String(tmdbId) : cleanMediaId.replace("movie_", "").replace("tv_", ""),
     title: title || cleanMediaId,
@@ -5882,7 +5883,7 @@ app.post("/api/requests", requireAuth, (req, res) => {
 
   // System status logs
   db.logs.unshift({
-    id: "log_" + Date.now(),
+    id: nextEntityId("log_"),
     timestamp: new Date().toISOString(),
     service: "Jellyseerr",
     level: "info",
@@ -5891,7 +5892,7 @@ app.post("/api/requests", requireAuth, (req, res) => {
 
   if (isAutoApproved) {
     db.logs.unshift({
-      id: "log_auto_" + Date.now(),
+      id: nextEntityId("log_auto_"),
       timestamp: new Date().toISOString(),
       service: "System",
       level: "info",
@@ -5907,7 +5908,7 @@ app.post("/api/requests", requireAuth, (req, res) => {
           delete liveReq.forwardError;
           if (liveReq.status === "error") liveReq.status = "approved";
           liveDb.logs.unshift({
-            id: "log_forward_ok_" + Date.now(),
+            id: nextEntityId("log_forward_ok_"),
             timestamp: new Date().toISOString(),
             service: newRequest.type === "movie" ? "Radarr" : "Sonarr",
             level: "info",
@@ -5917,7 +5918,7 @@ app.post("/api/requests", requireAuth, (req, res) => {
           liveReq.status = "error";
           liveReq.forwardError = String(result.error || result.message || "Échec de l'envoi.");
           liveDb.logs.unshift({
-            id: "log_forward_err_" + Date.now(),
+            id: nextEntityId("log_forward_err_"),
             timestamp: new Date().toISOString(),
             service: newRequest.type === "movie" ? "Radarr" : "Sonarr",
             level: "error",
@@ -6027,7 +6028,7 @@ app.put("/api/requests/:id", requireAdmin, (req, res) => {
   }
   if (nextStatus && nextStatus !== oldStatus) {
     db.logs.unshift({
-      id: "log_admin_" + Date.now(),
+      id: nextEntityId("log_admin_"),
       timestamp: new Date().toISOString(),
       service: "Jellyseerr",
       level: "info",
@@ -6044,7 +6045,7 @@ app.put("/api/requests/:id", requireAdmin, (req, res) => {
             delete liveReq.forwardError;
             if (liveReq.status === "error") liveReq.status = "approved";
             liveDb.logs.unshift({
-              id: "log_forward_ok_" + Date.now(),
+              id: nextEntityId("log_forward_ok_"),
               timestamp: new Date().toISOString(),
               service: request.type === "movie" ? "Radarr" : "Sonarr",
               level: "info",
@@ -6054,7 +6055,7 @@ app.put("/api/requests/:id", requireAdmin, (req, res) => {
             liveReq.status = "error";
             liveReq.forwardError = String(result.error || result.message || "Échec de l'envoi.");
             liveDb.logs.unshift({
-              id: "log_forward_err_" + Date.now(),
+              id: nextEntityId("log_forward_err_"),
               timestamp: new Date().toISOString(),
               service: request.type === "movie" ? "Radarr" : "Sonarr",
               level: "error",
@@ -6112,7 +6113,7 @@ app.delete("/api/requests/:id", requireAuth, (req, res) => {
   db.requests = db.requests.filter((r: MediaRequest) => r.id !== id);
 
   db.logs.unshift({
-    id: "log_del_" + Date.now(),
+    id: nextEntityId("log_del_"),
     timestamp: new Date().toISOString(),
     service: "Jellyseerr",
     level: "warn",
@@ -6299,7 +6300,7 @@ app.post("/api/media/manage/delete-agent", requireAdmin, async (req, res) => {
   }
 
   liveDb.logs.unshift({
-    id: "log_agent_del_" + Date.now(),
+    id: nextEntityId("log_agent_del_"),
     timestamp: new Date().toISOString(),
     service: serviceName,
     level: "warn",
@@ -6352,7 +6353,7 @@ app.post("/api/media/manage/reset-request", requireAdmin, (req, res) => {
   db.requests = db.requests.filter((r: MediaRequest) => r.id !== reqMatch.id);
 
   db.logs.unshift({
-    id: "log_reset_" + Date.now(),
+    id: nextEntityId("log_reset_"),
     timestamp: new Date().toISOString(),
     service: "Jellyseerr",
     level: "info",
@@ -6665,7 +6666,7 @@ app.get("/api/downloads", requireAdmin, async (req, res) => {
     if (qbitClient && lastQbitConnectedState !== qbitConnected) {
       lastQbitConnectedState = qbitConnected;
       db.logs.unshift({
-        id: "log_qbit_conn_" + Date.now(),
+        id: nextEntityId("log_qbit_conn_"),
         timestamp: new Date().toISOString(),
         service: "qBittorrent",
         level: qbitConnected ? "info" : "warn",
@@ -6850,7 +6851,7 @@ app.post("/api/downloads/qbit/:action", requireAdmin, async (req, res) => {
     if (!ok) {
       const liveDb = getDB();
       liveDb.logs.unshift({
-        id: "log_qbit_err_" + Date.now(),
+        id: nextEntityId("log_qbit_err_"),
         timestamp: new Date().toISOString(),
         service: "qBittorrent",
         level: "error",
@@ -6863,7 +6864,7 @@ app.post("/api/downloads/qbit/:action", requireAdmin, async (req, res) => {
     const actionLabel = action === "pause" ? "mis en pause" : action === "resume" ? "repris" : deleteFiles ? "supprimé (+ fichiers)" : "supprimé";
     const liveDb = getDB();
     liveDb.logs.unshift({
-      id: "log_qbit_act_" + Date.now(),
+      id: nextEntityId("log_qbit_act_"),
       timestamp: new Date().toISOString(),
       service: "qBittorrent",
       level: "info",
@@ -6875,7 +6876,7 @@ app.post("/api/downloads/qbit/:action", requireAdmin, async (req, res) => {
   } catch (err: any) {
     const liveDb = getDB();
     liveDb.logs.unshift({
-      id: "log_qbit_exc_" + Date.now(),
+      id: nextEntityId("log_qbit_exc_"),
       timestamp: new Date().toISOString(),
       service: "qBittorrent",
       level: "error",
@@ -7091,7 +7092,7 @@ app.post("/api/releases/grab", requireAdmin, async (req, res) => {
     }
 
     db.logs.unshift({
-      id: "log_grab_" + Date.now(),
+      id: nextEntityId("log_grab_"),
       timestamp: new Date().toISOString(),
       service: service === "radarr" ? "Radarr" : "Sonarr",
       level: "info",
@@ -7140,7 +7141,7 @@ app.post("/api/requests/:id/sync", requireAdmin, async (req, res) => {
         delete liveReq.forwardError;
       }
       liveDb.logs.unshift({
-        id: "log_sync_ok_" + Date.now(),
+        id: nextEntityId("log_sync_ok_"),
         timestamp: new Date().toISOString(),
         service: request.type === "movie" ? "Radarr" : "Sonarr",
         level: "info",
@@ -7156,7 +7157,7 @@ app.post("/api/requests/:id/sync", requireAdmin, async (req, res) => {
         liveReq.forwardError = errMsg;
       }
       liveDb.logs.unshift({
-        id: "log_sync_err_" + Date.now(),
+        id: nextEntityId("log_sync_err_"),
         timestamp: new Date().toISOString(),
         service: request.type === "movie" ? "Radarr" : "Sonarr",
         level: "error",
@@ -7196,7 +7197,7 @@ app.post("/api/settings", requireAdmin, (req, res) => {
   db.settings = mergeSettingsSafely(db.settings, patch);
 
   db.logs.unshift({
-    id: "log_set_" + Date.now(),
+    id: nextEntityId("log_set_"),
     timestamp: new Date().toISOString(),
     service: "Jellyseerr",
     level: "info",
@@ -7347,7 +7348,7 @@ app.post("/api/auth/login", authLoginRateLimiter, async (req, res) => {
       db.settings.jellyfinApiKey = accessToken;
       cachedJellyfinUserId = null;
       db.logs.unshift({
-        id: "log_jf_key_refresh_" + Date.now(),
+        id: nextEntityId("log_jf_key_refresh_"),
         timestamp: new Date().toISOString(),
         service: "Jellyfin",
         level: "warn",
@@ -7359,7 +7360,7 @@ app.post("/api/auth/login", authLoginRateLimiter, async (req, res) => {
 
     // Log connection
     db.logs.unshift({
-      id: "log_login_" + Date.now(),
+      id: nextEntityId("log_login_"),
       timestamp: new Date().toISOString(),
       service: "Jellyfin",
       level: "info",
@@ -7422,7 +7423,7 @@ app.post("/api/test-connection", requireAdmin, async (req, res) => {
   const appendTestLog = (entry: Omit<ActivityLog, "id" | "timestamp">) => {
     const liveDb = getDB();
     liveDb.logs.unshift({
-      id: "log_test_" + Date.now(),
+      id: nextEntityId("log_test_"),
       timestamp: new Date().toISOString(),
       ...entry,
     });
@@ -7768,7 +7769,7 @@ app.post("/api/users", requireAdmin, (req, res) => {
     : { canRequest: true, canApprove: false, canReject: false, canManageSettings: false };
 
   const newUser: User = {
-    id: "user_" + Date.now(),
+    id: nextEntityId("user_"),
     username,
     email: email.toLowerCase(),
     role,
@@ -7778,7 +7779,7 @@ app.post("/api/users", requireAdmin, (req, res) => {
   db.users.push(newUser);
 
   db.logs.unshift({
-    id: "log_user_" + Date.now(),
+    id: nextEntityId("log_user_"),
     timestamp: new Date().toISOString(),
     service: "System",
     level: "info",
@@ -7832,7 +7833,7 @@ app.put("/api/users/:id", requireAdmin, (req, res) => {
   if (permissions) user.permissions = { ...user.permissions, ...permissions };
 
   db.logs.unshift({
-    id: "log_user_upd_" + Date.now(),
+    id: nextEntityId("log_user_upd_"),
     timestamp: new Date().toISOString(),
     service: "System",
     level: "info",
@@ -7863,7 +7864,7 @@ app.delete("/api/users/:id", requireAdmin, (req, res) => {
   db.users = db.users.filter((u: User) => u.id !== id);
 
   db.logs.unshift({
-    id: "log_user_del_" + Date.now(),
+    id: nextEntityId("log_user_del_"),
     timestamp: new Date().toISOString(),
     service: "System",
     level: "warn",
