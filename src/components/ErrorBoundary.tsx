@@ -10,6 +10,26 @@ interface ErrorBoundaryState {
   errorMessage: string;
 }
 
+const CHUNK_RELOAD_KEY = 'jellyseerr_chunk_reload_at';
+
+function isChunkLoadError(message: string): boolean {
+  return /Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module/i.test(
+    message
+  );
+}
+
+function tryAutoReloadForStaleChunk(): boolean {
+  try {
+    const last = Number(sessionStorage.getItem(CHUNK_RELOAD_KEY) || '0');
+    if (Date.now() - last < 15000) return false;
+    sessionStorage.setItem(CHUNK_RELOAD_KEY, String(Date.now()));
+    window.location.reload();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   declare props: Readonly<ErrorBoundaryProps>;
   state: ErrorBoundaryState = { hasError: false, errorMessage: '' };
@@ -26,6 +46,10 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
+    const message = error?.message || '';
+    if (isChunkLoadError(message) && tryAutoReloadForStaleChunk()) {
+      return;
+    }
     console.error('ErrorBoundary caught an unhandled React error:', error, info.componentStack);
   }
 
