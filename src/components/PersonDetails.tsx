@@ -47,6 +47,10 @@ export const PersonDetails: React.FC<PersonDetailsProps> = ({
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
     let isMounted = true;
     const fetchPerson = async () => {
+      // Drop the previously displayed person so a failed fetch for another
+      // personId never keeps showing the old actor's details and filmography.
+      setPerson(null);
+      setAppearances([]);
       setLoading(true);
       setLoadingCredits(true);
       try {
