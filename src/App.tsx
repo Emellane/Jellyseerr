@@ -1314,12 +1314,12 @@ export default function App() {
   };
 
   // Admin triggers: Refuser/Supprimer Request
+  // Confirmation is handled inline by RequestsView (trash button -> Confirmer).
   const handleDelete = async (id: string) => {
-    if (currentUser && !currentUser.permissions.canReject) {
+    if (currentUser && !currentUser.permissions?.canReject) {
       triggerNotification('error', t('toast.permNoDelete'));
       return;
     }
-    if (!requireTwoClickConfirm(`del_req_${id}`, "Cliquez à nouveau sous 5 s pour confirmer la suppression de la demande.")) return;
 
     setRequests(prev => prev.filter(r => r.id !== id));
 
