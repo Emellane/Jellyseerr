@@ -2493,4 +2493,36 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
     await duplicateSession.text();
     assert.ok(duplicateSession.status < 500, `Duplicate/malformed session cookie must not yield a server error (got ${duplicateSession.status})`);
   });
+
+  // Scenario 44: real Radarr/Sonarr import errors must stay visible as errors in downloads
+  it("44. queue items with a real invalid-video import error are not rewritten as imported", async () => {
+    mockState.radarr.queue = [
+      {
+        id: 43,
+        movieId: 430,
+        title: "Failed.Import.2024.1080p.WEB-DL.x264-GRP",
+        status: "completed",
+        trackedDownloadStatus: "error",
+        trackedDownloadState: "importBlocked",
+        size: 1000,
+        sizeleft: 0,
+        errorMessage: "Invalid video file: no eligible video files found in the download folder",
+        movie: { id: 430, tmdbId: 930043, title: "Failed Import Movie" },
+      },
+    ];
+    await clearServerCache();
+
+    const dl = await apiFetch("/api/downloads");
+    assert.equal(dl.status, 200);
+    const item = (dl.json.downloads || []).find((d: any) => d.id === "movie_q_43");
+    assert.ok(item, "A failed import must remain visible in downloads instead of being marked imported");
+    assert.equal(item.stateCategory, "error");
+    assert.ok(
+      String(item.errorMessage || "").includes("Invalid video file"),
+      "The original import error must be kept"
+    );
+
+    mockState.radarr.queue = [];
+    await clearServerCache();
+  });
 });

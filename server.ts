@@ -6444,7 +6444,10 @@ function sanitizeReleaseQueueRecord(q: any) {
     const releaseTitle = q.title || q.name || "Release";
     const resolved = parseAndValidateReleaseVideo(releaseTitle);
 
-    if (resolved.isValid) {
+    // Only clear the error when the release name itself carries a real known video extension.
+    // The .mkv default for extension-less release folder names is a guess, not evidence that the
+    // import succeeded: rewriting real "invalid video file" failures as imported hides them.
+    if (resolved.isValid && !resolved.autoFormattedContainer) {
       // Clear misleading error and mark auto-imported
       q.trackedDownloadStatus = 'ok';
       q.trackedDownloadState = 'imported';
