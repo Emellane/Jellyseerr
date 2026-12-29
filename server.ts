@@ -92,6 +92,7 @@ import {
   shouldReplaceJellyfinApiKey,
   classifyJellyfinAuthError,
 } from "./server/api";
+import { matchesMovieIdentity, matchesSeriesIdentity } from "./server/media-match";
 
 const app = express();
 const PORT = Number(process.env.PORT || process.env.VITE_PORT || 3000);
@@ -1402,33 +1403,39 @@ async function crossReferenceWithJellyfinAndRequests(items: MediaItem[], setting
   return items.map(item => {
     const cleanNumericId = String(item.tmdbId || item.id || "").replace(/^(movie_|tv_|jellyfin_|radarr_|sonarr_)/, "");
     const itemTitleLower = String(item.title || "").trim().toLowerCase();
+    const itemIdentity = {
+      tmdbId: cleanNumericId,
+      title: item.title,
+      originalTitle: (item as any).originalTitle,
+      releaseDate: item.releaseDate,
+      year: (item as any).year,
+    };
+    const matchesItemIdentity = (candidate: any) =>
+      item.type === "movie"
+        ? matchesMovieIdentity(itemIdentity, {
+            tmdbId: candidate?.tmdbId,
+            title: candidate?.title,
+            releaseDate: candidate?.releaseDate,
+            year: candidate?.year,
+          })
+        : matchesSeriesIdentity(itemIdentity, {
+            tmdbId: candidate?.tmdbId,
+            tvdbId: candidate?.tvdbId,
+            title: candidate?.title,
+            releaseDate: candidate?.releaseDate,
+            year: candidate?.year,
+            alternateTitles: candidate?.alternateTitles,
+          });
 
-    // 1. Check if it is truly AVAILABLE in Jellyfin / SQLite indexed library (by ID, TMDB ID, OR title + type)
+    // 1. Check if it is truly AVAILABLE in Jellyfin / SQLite indexed library
     const inLocalCatalog = allLocalItems.find(j => {
       if (j.type !== item.type) return false;
       if (j.id && item.id && j.id === item.id) return true;
-      const jTmdb = String((j as any).tmdbId || "").trim();
-      const hasBothNumericTmdb = /^\d+$/.test(jTmdb) && /^\d+$/.test(cleanNumericId);
-      if (hasBothNumericTmdb) return jTmdb === cleanNumericId;
-      return j.title && itemTitleLower && j.title.trim().toLowerCase() === itemTitleLower;
+      return matchesItemIdentity(j);
     });
     if (inLocalCatalog && (inLocalCatalog as any).status === "available") {
       if (item.type === "tv" && sonarrSeries.length > 0) {
-        const cleanIdNum = parseInt(cleanNumericId, 10);
-        const sMatch = sonarrSeries.find((s: any) => {
-          if (!isNaN(cleanIdNum) && s.tmdbId) {
-            return s.tmdbId === cleanIdNum;
-          }
-          if (!isNaN(cleanIdNum) && s.tvdbId === cleanIdNum) return true;
-          const sTitleLower = (s.title || "").toLowerCase();
-          const altMatch = Array.isArray(s.alternateTitles) && s.alternateTitles.some((a: any) => (a.title || "").toLowerCase() === itemTitleLower);
-          const origLower = String((item as any).originalTitle || "").toLowerCase();
-          return Boolean(
-            (sTitleLower && itemTitleLower && sTitleLower === itemTitleLower) ||
-            (sTitleLower && origLower && sTitleLower === origLower) ||
-            altMatch
-          );
-        });
+        const sMatch = sonarrSeries.find((s: any) => matchesItemIdentity(s));
         if (sMatch?.statistics) {
           const stats = sMatch.statistics;
           const isFull = stats.totalEpisodeCount > 0
@@ -1455,31 +1462,18 @@ async function crossReferenceWithJellyfinAndRequests(items: MediaItem[], setting
     // Helper: match request in db.requests by type + TMDB ID first, then mediaId/title
     const existingReq = db.requests.find((r: MediaRequest) => {
       if (r.type !== item.type) return false;
-      const rTmdb = String(r.tmdbId || "").trim();
-      if (/^\d+$/.test(rTmdb) && /^\d+$/.test(cleanNumericId)) {
-        return rTmdb === cleanNumericId;
-      }
-      return (
-        r.mediaId === item.id ||
-        Boolean(itemTitleLower && (r.title || "").trim().toLowerCase() === itemTitleLower)
-      );
+      if (r.mediaId && item.id && r.mediaId === item.id) return true;
+      return matchesItemIdentity(r);
     });
 
     // Helper: match Radarr movie / Sonarr series once
-    const cleanNumericInt = parseInt(cleanNumericId, 10);
     const rMovie =
       item.type === "movie" && radarrMovies.length > 0
-        ? radarrMovies.find((m: any) =>
-            (!isNaN(cleanNumericInt) && m.tmdbId === cleanNumericInt) ||
-            Boolean(itemTitleLower && m.title && m.title.trim().toLowerCase() === itemTitleLower)
-          )
+        ? radarrMovies.find((m: any) => matchesItemIdentity(m)) ?? null
         : null;
     const sSeries =
       item.type === "tv" && sonarrSeries.length > 0
-        ? sonarrSeries.find((s: any) =>
-            (!isNaN(cleanNumericInt) && (s.tvdbId === cleanNumericInt || s.tmdbId === cleanNumericInt)) ||
-            Boolean(itemTitleLower && s.title && s.title.trim().toLowerCase() === itemTitleLower)
-          )
+        ? sonarrSeries.find((s: any) => matchesItemIdentity(s)) ?? null
         : null;
     const sonarrStats = sSeries?.statistics || {};
     const sonarrTotalEp = Number(sonarrStats.totalEpisodeCount || 0);
@@ -1508,9 +1502,13 @@ async function crossReferenceWithJellyfinAndRequests(items: MediaItem[], setting
     // Priority 3: active download or error in Radarr/Sonarr queue
     if (item.type === "movie" && radarrQueue.length > 0) {
       const qMatch = radarrQueue.find((q: any) =>
-        (!isNaN(cleanNumericInt) && q.movie?.tmdbId === cleanNumericInt) ||
-        (q.movie?.title && q.movie.title.toLowerCase() === itemTitleLower) ||
-        (q.title && q.title.toLowerCase().includes(itemTitleLower))
+        Boolean(q.movie) &&
+        matchesItemIdentity({
+          tmdbId: q.movie.tmdbId,
+          title: q.movie.title,
+          year: q.movie.year,
+          releaseDate: q.movie.releaseDate,
+        })
       );
       if (qMatch && ((qMatch.sizeleft ?? 1) > 0 || isQueueItemErrored(qMatch))) {
         const size = qMatch.size || 0;
@@ -1526,9 +1524,15 @@ async function crossReferenceWithJellyfinAndRequests(items: MediaItem[], setting
 
     if (item.type === "tv" && sonarrQueue.length > 0) {
       const qMatch = sonarrQueue.find((q: any) =>
-        (!isNaN(cleanNumericInt) && (q.series?.tvdbId === cleanNumericInt || q.series?.tmdbId === cleanNumericInt)) ||
-        (q.series?.title && q.series.title.toLowerCase() === itemTitleLower) ||
-        (q.title && q.title.toLowerCase().includes(itemTitleLower))
+        Boolean(q.series) &&
+        matchesItemIdentity({
+          tmdbId: q.series.tmdbId,
+          tvdbId: q.series.tvdbId,
+          title: q.series.title,
+          year: q.series.year,
+          releaseDate: q.series.releaseDate,
+          alternateTitles: q.series.alternateTitles,
+        })
       );
       if (qMatch && ((qMatch.sizeleft ?? 1) > 0 || isQueueItemErrored(qMatch))) {
         const size = qMatch.size || 0;
@@ -4926,8 +4930,10 @@ async function forwardRequestToAgent(request: MediaRequest, settings: AppSetting
         const existingRes = await radarrClient.getMovies();
         if (existingRes.ok && Array.isArray(existingRes.data)) {
           const alreadyInRadarr = existingRes.data.find((m: any) =>
-            (!isNaN(tmdbId) && m.tmdbId === tmdbId) ||
-            (request.title && m.title && m.title.trim().toLowerCase() === request.title.trim().toLowerCase())
+            matchesMovieIdentity(
+              { tmdbId: tmdbIdStr, title: request.title, releaseYear: request.releaseYear, releaseDate: request.releaseDate },
+              m
+            )
           );
           if (alreadyInRadarr) {
             console.log(`Movie ${request.title} already exists in Radarr database with ID ${alreadyInRadarr.id}`);
@@ -4955,7 +4961,18 @@ async function forwardRequestToAgent(request: MediaRequest, settings: AppSetting
         try {
           const lookupRes = await radarrClient.lookupMovie(request.title);
           if (lookupRes.ok && Array.isArray(lookupRes.data) && lookupRes.data.length > 0) {
-            movieData = lookupRes.data[0];
+            const requestIdentity = {
+              tmdbId: tmdbIdStr,
+              title: request.title,
+              releaseYear: request.releaseYear,
+              releaseDate: request.releaseDate,
+            };
+            const titleMatches = lookupRes.data.filter((m: any) => matchesMovieIdentity(requestIdentity, m));
+            if (titleMatches.length === 1) {
+              movieData = titleMatches[0];
+            } else if (titleMatches.length > 1) {
+              console.warn(`Radarr title lookup for "${request.title}" is ambiguous (${titleMatches.length} matches); refusing to guess.`);
+            }
           }
         } catch (err) {
           console.warn(`Radarr title lookup failed:`, err);
@@ -5058,8 +5075,10 @@ async function forwardRequestToAgent(request: MediaRequest, settings: AppSetting
         const existingRes = await sonarrClient.getSeries();
         if (existingRes.ok && Array.isArray(existingRes.data)) {
           const alreadyInSonarr = existingRes.data.find((s: any) =>
-            (!isNaN(mediaIdNum) && Number(s.tmdbId) > 0 && Number(s.tmdbId) === mediaIdNum) ||
-            (reqTitleNorm && normalizeSeriesTitle(s.title) === reqTitleNorm)
+            matchesSeriesIdentity(
+              { tmdbId: mediaIdNum, title: request.title, releaseYear: request.releaseYear, releaseDate: request.releaseDate },
+              s
+            )
           );
           if (alreadyInSonarr) {
             await monitorAndSearchExisting(alreadyInSonarr);
@@ -5212,12 +5231,11 @@ async function syncRequestsWithAgents(db: any): Promise<boolean> {
             if (req.status === "declined") return req;
 
             const rawTmdb = req.tmdbId || (req.mediaId || "").replace(/^movie_/, "");
-            const tmdbId = parseInt(String(rawTmdb), 10);
-            const normReqTitle = (req.title || "").toLowerCase().trim();
-            const rMovie = radarrMovies.find(
-              (m: any) =>
-                (!isNaN(tmdbId) && m.tmdbId === tmdbId) ||
-                (normReqTitle && m.title && m.title.toLowerCase().trim() === normReqTitle)
+            const rMovie = radarrMovies.find((m: any) =>
+              matchesMovieIdentity(
+                { tmdbId: rawTmdb, title: req.title, releaseYear: req.releaseYear, releaseDate: req.releaseDate },
+                m
+              )
             );
             
             if (rMovie) {
@@ -5281,16 +5299,12 @@ async function syncRequestsWithAgents(db: any): Promise<boolean> {
             if (req.status === "declined") return req;
 
             const rawId = String(req.tmdbId || (req.mediaId || "").replace(/^tv_/, "")).trim();
-            const idNum = parseInt(rawId, 10);
-            const normReqTitle = (req.title || "").toLowerCase().trim();
-            const sSeries = sonarrSeries.find((s: any) => {
-              if (!isNaN(idNum) && Number(s.tmdbId) > 0) {
-                return Number(s.tmdbId) === idNum;
-              }
-              const sTitleLower = (s.title || "").toLowerCase().trim();
-              const altMatch = Array.isArray(s.alternateTitles) && s.alternateTitles.some((a: any) => (a.title || "").toLowerCase().trim() === normReqTitle);
-              return Boolean((normReqTitle && sTitleLower === normReqTitle) || altMatch);
-            });
+            const sSeries = sonarrSeries.find((s: any) =>
+              matchesSeriesIdentity(
+                { tmdbId: rawId, title: req.title, releaseYear: req.releaseYear, releaseDate: req.releaseDate },
+                s
+              )
+            );
 
             if (sSeries) {
               sonarrAuthoritativeReqIds.add(req.id);
@@ -5357,15 +5371,15 @@ async function syncRequestsWithAgents(db: any): Promise<boolean> {
       if (req.status === "declined") return req;
       if (req.type === "tv" && sonarrAuthoritativeReqIds.has(req.id)) return req;
       const rawTmdb = String(req.tmdbId || (req.mediaId || "").replace(/^(movie_|tv_)/, "")).trim();
-      const normTitle = (req.title || "").toLowerCase().trim();
       const catalog = req.type === "movie" ? jfMovies : jfSeries;
+      const catalogIdentity = { tmdbId: rawTmdb, title: req.title, releaseYear: req.releaseYear, releaseDate: req.releaseDate };
 
-      const matched = catalog.find(
-        (m: any) =>
-          (rawTmdb && /^\d+$/.test(rawTmdb) && String(m.tmdbId) === rawTmdb) ||
-          (req.mediaId && m.id === req.mediaId) ||
-          (normTitle && m.title && m.title.toLowerCase().trim() === normTitle)
-      );
+      const matched = catalog.find((m: any) => {
+        if (req.mediaId && m.id === req.mediaId) return true;
+        return req.type === "movie"
+          ? matchesMovieIdentity(catalogIdentity, { tmdbId: m.tmdbId, title: m.title, releaseDate: m.releaseDate, year: (m as any).year })
+          : matchesSeriesIdentity(catalogIdentity, { tmdbId: m.tmdbId, title: m.title, releaseDate: m.releaseDate, year: (m as any).year });
+      });
 
       if (matched) {
         const isTrulyAvailable =

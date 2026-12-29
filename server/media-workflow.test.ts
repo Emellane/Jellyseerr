@@ -250,6 +250,10 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
         mockState.radarr.movies.push(added);
         return sendJson(res, 201, added);
       }
+      if (url.pathname === "/api/v3/movie/lookup/tmdb") {
+        const tmdbId = Number(url.searchParams.get("tmdbId") || 0);
+        return sendJson(res, 200, { tmdbId, title: `Movie ${tmdbId}`, year: 2024 });
+      }
       if (url.pathname === "/api/v3/movie/lookup") {
         const term = url.searchParams.get("term") || "";
         const m = term.match(/tmdb:(\d+)/);
@@ -2286,4 +2290,123 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
 
     await apiFetch(`/api/requests/${reqId}`, { method: "DELETE" });
   });
+
+  // Scenario 41: same-title works with different IDs or years must never be matched by title alone
+  it("41. homonymous movies and series with different IDs/years are never treated as available or already added", async () => {
+    // A. Radarr holds an unrelated same-title movie with a different TMDB ID and a file.
+    mockState.radarr.movies = [{ id: 9871, tmdbId: 889002, title: "Homonym Movie", year: 1984, hasFile: true }];
+    await clearServerCache();
+    const movieCreate = await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({ tmdbId: 889001, title: "Homonym Movie", releaseYear: "2021", type: "movie" }),
+    });
+    assert.equal(movieCreate.status, 201);
+    const movieId = movieCreate.json.request.id;
+
+    // Sync must not mark the 2021 request available because of the 1984 movie.
+    const syncAfterCreate = await apiFetch("/api/requests/sync", { method: "POST" });
+    assert.equal(syncAfterCreate.status, 200);
+    const movieAfterSync = (syncAfterCreate.json.requests || []).find((r: any) => r.id === movieId);
+    assert.ok(movieAfterSync, "Movie request must still exist after sync");
+    assert.notEqual(movieAfterSync.status, "available", "Same-title movie with another TMDB ID must not mark the request available");
+    assert.notEqual(movieAfterSync.progress, 100);
+
+    // The cross-referenced listing must not report it available either.
+    const listBeforeApprove = await apiFetch("/api/requests");
+    const movieListed = (listBeforeApprove.json.requests || []).find((r: any) => r.id === movieId);
+    assert.ok(movieListed);
+    assert.notEqual(movieListed.status, "available", "Requests listing must not use the same-title Radarr movie");
+
+    // Approving must add the requested TMDB ID to Radarr instead of reusing the homonym entry.
+    const approve = await apiFetch(`/api/requests/${movieId}`, {
+      method: "PUT",
+      body: JSON.stringify({ status: "approved" }),
+    });
+    assert.equal(approve.status, 200);
+    const addDeadline = Date.now() + 2000;
+    while (Date.now() < addDeadline && !mockState.radarr.movies.some((m: any) => Number(m.tmdbId) === 889001)) {
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    assert.ok(
+      mockState.radarr.movies.some((m: any) => Number(m.tmdbId) === 889001),
+      "Forwarding must add TMDB 889001 to Radarr instead of treating the same-title TMDB 889002 entry as already present"
+    );
+
+    // B. Sonarr has a complete same-title series with a different TMDB ID.
+    mockState.sonarr.series = [
+      {
+        id: 9872,
+        tmdbId: 889004,
+        tvdbId: 9872,
+        title: "Homonym Series",
+        statistics: { episodeFileCount: 10, totalEpisodeCount: 10, percentOfEpisodes: 100 },
+      },
+    ];
+    await clearServerCache();
+    const tvCreate = await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({
+        tmdbId: 889003,
+        title: "Homonym Series",
+        releaseYear: "2024",
+        type: "tv",
+        seasons: [{ seasonNumber: 1, episodeCount: 10 }],
+      }),
+    });
+    assert.equal(tvCreate.status, 201);
+    const tvId = tvCreate.json.request.id;
+    const tvSync = await apiFetch("/api/requests/sync", { method: "POST" });
+    assert.equal(tvSync.status, 200);
+    const tvAfterSync = (tvSync.json.requests || []).find((r: any) => r.id === tvId);
+    assert.ok(tvAfterSync);
+    assert.notEqual(tvAfterSync.status, "available", "Same-title series with another TMDB ID must not mark the request available");
+
+    const tvList = await apiFetch("/api/requests");
+    const tvListed = (tvList.json.requests || []).find((r: any) => r.id === tvId);
+    assert.ok(tvListed);
+    assert.notEqual(tvListed.status, "available", "Requests listing must not use the same-title Sonarr series");
+    assert.notEqual(tvListed.status, "partially_available");
+
+    // C. Sonarr has a complete same-title series with unknown TMDB ID but a different year.
+    mockState.sonarr.series = [
+      {
+        id: 9873,
+        tmdbId: 0,
+        tvdbId: 9873,
+        title: "Year Shift Series",
+        year: 1999,
+        statistics: { episodeFileCount: 10, totalEpisodeCount: 10, percentOfEpisodes: 100 },
+      },
+    ];
+    await clearServerCache();
+    const shiftCreate = await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({
+        tmdbId: 889005,
+        title: "Year Shift Series",
+        releaseYear: "2024",
+        type: "tv",
+        seasons: [{ seasonNumber: 1, episodeCount: 10 }],
+      }),
+    });
+    assert.equal(shiftCreate.status, 201);
+    const shiftId = shiftCreate.json.request.id;
+    const shiftSync = await apiFetch("/api/requests/sync", { method: "POST" });
+    assert.equal(shiftSync.status, 200);
+    const shiftAfterSync = (shiftSync.json.requests || []).find((r: any) => r.id === shiftId);
+    assert.ok(shiftAfterSync);
+    assert.notEqual(shiftAfterSync.status, "available", "Same-title series from another year must not mark the request available");
+
+    const locShift = await apiFetch("/api/media/localize", {
+      method: "POST",
+      body: JSON.stringify({
+        items: [{ id: "tv_889005", tmdbId: "889005", title: "Year Shift Series", releaseDate: "2024-01-01", type: "tv", status: "none" }],
+      }),
+    });
+    assert.equal(locShift.status, 200);
+    const locShiftItem = (locShift.json.items || [])[0];
+    assert.notEqual(locShiftItem.status, "available", "Same-title series from another year must not report available in localize");
+    assert.notEqual(locShiftItem.status, "partially_available");
+  });
+
 });
