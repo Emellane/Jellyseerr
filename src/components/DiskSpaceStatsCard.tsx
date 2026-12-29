@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   HardDrive,
   RefreshCw,
@@ -35,16 +35,115 @@ function formatBytes(bytes?: number): string {
   return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
 }
 
-/** Extract physical volume identifier (e.g. "D:", "H:", or POSIX mount root) to prevent double-counting. */
+/** Extract physical volume identifier (e.g. "D:", "H:") to prevent double-counting.
+ *  POSIX paths cannot be mapped to a mount point from the path alone: "/mnt/disk1/movies"
+ *  and "/mnt/disk2/tv" are different volumes even though they share "/mnt". Keep the
+ *  normalized path as key; POSIX entries are merged later only when their filesystem
+ *  reports identical capacity/free bytes. */
 function getVolumeKey(folderPath: string): string {
   const trimmed = (folderPath || '').trim();
   const winDrive = trimmed.match(/^([A-Za-z]:)[\\/]/);
   if (winDrive) return winDrive[1].toUpperCase();
   const uncMatch = trimmed.match(/^(\\\\[^\\]+\\[^\\]+)/);
   if (uncMatch) return uncMatch[1].toLowerCase();
-  const parts = trimmed.split('/').filter(Boolean);
-  if (parts.length > 0) return `/${parts[0]}`;
+  if (trimmed.startsWith('/')) {
+    const normalized = trimmed.replace(/\/+/g, '/');
+    return normalized.length > 1 ? normalized.replace(/\/+$/, '') : normalized;
+  }
   return trimmed || 'default';
+}
+
+export interface DiskVolumeEntry {
+  key: string;
+  freeSpace?: number;
+  totalSpace?: number;
+  freeSpaceFormatted: string;
+  radarrPaths: string[];
+  sonarrPaths: string[];
+}
+
+export interface DiskVolumeSummary {
+  volumes: DiskVolumeEntry[];
+  totalUniqueFreeBytes?: number;
+  uniqueMovieFreeBytes?: number;
+  uniqueTvFreeBytes?: number;
+}
+
+export function aggregateDiskVolumes(
+  movieFolders: RootFolderInfo[],
+  tvFolders: RootFolderInfo[]
+): DiskVolumeSummary {
+  const map = new Map<string, DiskVolumeEntry>();
+  const finiteNumber = (value?: number): number | undefined =>
+    typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+
+  // Two POSIX paths share a volume only when the filesystem reports the same free/total bytes.
+  const samePosixVolume = (entry: DiskVolumeEntry, folder: RootFolderInfo): boolean => {
+    if (!entry.key.startsWith('/')) return false;
+    const fs = finiteNumber(folder.freeSpace);
+    if (fs === undefined || entry.freeSpace !== fs) return false;
+    return entry.totalSpace === finiteNumber(folder.totalSpace);
+  };
+
+  const addFolder = (folder: RootFolderInfo, kind: 'radarr' | 'sonarr') => {
+    const key = getVolumeKey(folder.path);
+    const fs = finiteNumber(folder.freeSpace);
+    const ts = finiteNumber(folder.totalSpace);
+    let existing = map.get(key);
+    if (!existing) {
+      for (const candidate of map.values()) {
+        if (samePosixVolume(candidate, folder)) {
+          existing = candidate;
+          break;
+        }
+      }
+    }
+    if (!existing) {
+      existing = {
+        key,
+        freeSpace: fs,
+        totalSpace: ts,
+        freeSpaceFormatted: folder.freeSpaceFormatted || '',
+        radarrPaths: [],
+        sonarrPaths: [],
+      };
+      map.set(key, existing);
+    } else {
+      // Keep the real zero: a full disk (0 B free) is valid data, not "unknown".
+      if (existing.freeSpace === undefined) existing.freeSpace = fs;
+      else if (fs !== undefined && fs > existing.freeSpace) existing.freeSpace = fs;
+      if (existing.totalSpace === undefined && ts !== undefined) existing.totalSpace = ts;
+      if (!existing.freeSpaceFormatted && folder.freeSpaceFormatted) {
+        existing.freeSpaceFormatted = folder.freeSpaceFormatted;
+      }
+    }
+    if (kind === 'radarr') {
+      if (!existing.radarrPaths.includes(folder.path)) existing.radarrPaths.push(folder.path);
+    } else {
+      if (!existing.sonarrPaths.includes(folder.path)) existing.sonarrPaths.push(folder.path);
+    }
+  };
+
+  movieFolders.forEach((f) => addFolder(f, 'radarr'));
+  tvFolders.forEach((f) => addFolder(f, 'sonarr'));
+
+  const list = Array.from(map.values()).sort(
+    (a, b) => (b.freeSpace ?? -1) - (a.freeSpace ?? -1)
+  );
+  const sumKnown = (entries: DiskVolumeEntry[]): number | undefined => {
+    const known = entries.filter((v) => v.freeSpace !== undefined);
+    if (known.length === 0) return undefined;
+    return known.reduce((acc, v) => acc + (v.freeSpace as number), 0);
+  };
+  const movieVols = list.filter((v) => v.radarrPaths.length > 0);
+  const tvVols = list.filter((v) => v.sonarrPaths.length > 0);
+
+  return {
+    volumes: list,
+    totalUniqueFreeBytes: sumKnown(list),
+    uniqueMovieFreeBytes: sumKnown(movieVols),
+    uniqueTvFreeBytes: sumKnown(tvVols),
+  };
 }
 
 interface DiskSpaceStatsCardProps {
@@ -86,53 +185,14 @@ export const DiskSpaceStatsCard: React.FC<DiskSpaceStatsCardProps> = ({
   const movieFolders = data?.movieRootFolders || [];
   const tvFolders = data?.tvRootFolders || [];
 
-  // Deduplicate by physical volume so shared drives (e.g. multiple folders on D:\) are never summed twice
-  const { volumes, totalUniqueFreeBytes, uniqueMovieFreeBytes, uniqueTvFreeBytes } = useMemo(() => {
-    type VolumeEntry = {
-      key: string;
-      freeSpace: number;
-      radarrPaths: string[];
-      sonarrPaths: string[];
-    };
-    const map = new Map<string, VolumeEntry>();
-
-    const addFolder = (folder: RootFolderInfo, kind: 'radarr' | 'sonarr') => {
-      const key = getVolumeKey(folder.path);
-      const existing = map.get(key) || {
-        key,
-        freeSpace: folder.freeSpace || 0,
-        radarrPaths: [],
-        sonarrPaths: [],
-      };
-      if ((folder.freeSpace || 0) > existing.freeSpace) {
-        existing.freeSpace = folder.freeSpace || 0;
-      }
-      if (kind === 'radarr') {
-        if (!existing.radarrPaths.includes(folder.path)) existing.radarrPaths.push(folder.path);
-      } else {
-        if (!existing.sonarrPaths.includes(folder.path)) existing.sonarrPaths.push(folder.path);
-      }
-      map.set(key, existing);
-    };
-
-    movieFolders.forEach((f) => addFolder(f, 'radarr'));
-    tvFolders.forEach((f) => addFolder(f, 'sonarr'));
-
-    const list = Array.from(map.values()).sort((a, b) => b.freeSpace - a.freeSpace);
-    const total = list.reduce((acc, v) => acc + v.freeSpace, 0);
-    const movieVols = list.filter((v) => v.radarrPaths.length > 0);
-    const tvVols = list.filter((v) => v.sonarrPaths.length > 0);
-
-    return {
-      volumes: list,
-      totalUniqueFreeBytes: total,
-      uniqueMovieFreeBytes: movieVols.reduce((acc, v) => acc + v.freeSpace, 0),
-      uniqueTvFreeBytes: tvVols.reduce((acc, v) => acc + v.freeSpace, 0),
-    };
-  }, [movieFolders, tvFolders]);
+  // Deduplicate by physical volume so shared drives (e.g. multiple folders on D:\\ are never summed twice
+  const { volumes, totalUniqueFreeBytes, uniqueMovieFreeBytes, uniqueTvFreeBytes } = useMemo(
+    () => aggregateDiskVolumes(movieFolders, tvFolders),
+    [movieFolders, tvFolders]
+  );
 
   const getSpaceHealth = (bytes?: number) => {
-    if (!bytes) {
+    if (bytes === undefined || bytes === null || !Number.isFinite(bytes) || bytes < 0) {
       return {
         badge: 'text-zinc-400 bg-[#09090b] border-zinc-800',
         dot: 'bg-zinc-500',
@@ -330,8 +390,8 @@ export const DiskSpaceStatsCard: React.FC<DiskSpaceStatsCardProps> = ({
               {volumes.map((vol) => {
                 const health = getSpaceHealth(vol.freeSpace);
                 const sharePct =
-                  totalUniqueFreeBytes > 0
-                    ? Math.max(4, Math.min(100, Math.round((vol.freeSpace / totalUniqueFreeBytes) * 100)))
+                  vol.freeSpace !== undefined && (totalUniqueFreeBytes ?? 0) > 0
+                    ? Math.max(4, Math.min(100, Math.round((vol.freeSpace / (totalUniqueFreeBytes as number)) * 100)))
                     : 0;
                 return (
                   <div
@@ -354,7 +414,9 @@ export const DiskSpaceStatsCard: React.FC<DiskSpaceStatsCardProps> = ({
                         </div>
                       </div>
                       <span className={`px-2.5 py-1 rounded-lg text-xs font-mono font-bold border shrink-0 ${health.badge}`}>
-                        {formatBytes(vol.freeSpace)} {t('settings.storageFree')}
+                        {vol.freeSpace !== undefined
+                          ? `${formatBytes(vol.freeSpace)} ${t('settings.storageFree')}`
+                          : vol.freeSpaceFormatted || '—'}
                       </span>
                     </div>
 
