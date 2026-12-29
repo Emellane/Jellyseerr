@@ -1001,8 +1001,11 @@ export default function App() {
               collection: details.collection || prev.collection,
               title: (details.title && details.title !== "Média simulé" && details.title !== "Média") ? details.title : prev.title,
               overview: (details.overview && !details.overview.includes("Synopsis de média simulé") && details.overview !== "Synopsis non disponible.") ? details.overview : prev.overview,
-              posterUrl: details.posterUrl || prev.posterUrl,
-              backdropUrl: details.backdropUrl || prev.backdropUrl,
+              posterUrl: prev.posterUrl || details.posterUrl,
+              backdropUrl:
+                prev.backdropUrl && prev.backdropUrl !== prev.posterUrl
+                  ? prev.backdropUrl
+                  : details.backdropUrl || prev.backdropUrl,
               cast: (details.cast && details.cast.length > 0 && details.cast[0] !== "Acteur Simulé") ? details.cast : prev.cast,
               creator: (details.creator && details.creator !== "Créateur Simulé" && details.creator !== "") ? details.creator : prev.creator,
             };
