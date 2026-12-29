@@ -224,8 +224,10 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
 
   const handleOpenDetails = (item: DownloadItem) => {
     if (!onSelectMedia) return;
+    // Queue items already carry a "<type>_q_<id>" prefix; do not duplicate it (movie_movie_q_...).
+    const mediaItemId = item.id.startsWith(`${item.type}_`) ? item.id : `${item.type}_${item.id}`;
     onSelectMedia({
-      id: item.type === 'movie' ? `movie_${item.id}` : `tv_${item.id}`,
+      id: mediaItemId,
       title: item.title,
       type: item.type,
       overview: item.subtitle || '',
