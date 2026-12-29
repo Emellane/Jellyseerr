@@ -252,6 +252,11 @@ export function WebVideoPlayer({
     }
   }, [isOpen, seasonNumber, episodeNumber]);
 
+  // Reset the HEVC fallback on every episode change (including internal next-episode switches)
+  useEffect(() => {
+    setHevcFallback(false);
+  }, [targetSeason, targetEpisode]);
+
   // Fetch Jellyfin playback metadata
   useEffect(() => {
     if (!isOpen) return;
