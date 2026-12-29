@@ -154,15 +154,17 @@ export class JellyfinClient {
   /**
    * Section 2.C.1: Fetch episode count per season for a specific TV series
    */
-  async getEpisodesForSeries(seriesTitle: string): Promise<Record<number, number>> {
+  async getEpisodesForSeries(seriesTitle: string, tmdbId?: string | number): Promise<Record<number, number>> {
     try {
-      // 1. Search for series item
+      // 1. Search for series item. Ask for several candidates with their provider ids:
+      // distinct series can share a title (remakes, same-named shows from another country),
+      // so the title alone must not decide which series' episodes are counted.
       const searchParams = new URLSearchParams({
         searchTerm: seriesTitle,
         includeItemTypes: "Series",
         recursive: "true",
-        fields: "Id",
-        limit: "1"
+        fields: "ProviderIds",
+        limit: "50"
       });
       const searchUrl = this.apiKey ? `${this.url}/Items?${searchParams.toString()}&api_key=${this.apiKey}` : `${this.url}/Items?${searchParams.toString()}`;
       
@@ -171,11 +173,25 @@ export class JellyfinClient {
         timeoutMs: 6000
       });
 
-      if (!searchRes.ok || !searchRes.data?.Items?.[0]) {
+      const candidates: any[] = Array.isArray(searchRes.data?.Items) ? searchRes.data.Items : [];
+      if (!searchRes.ok || candidates.length === 0) {
         return {};
       }
 
-      const seriesId = searchRes.data.Items[0].Id;
+      const wantedTmdb = String(tmdbId ?? "").trim();
+      const matched = wantedTmdb
+        ? candidates.find((item) => {
+            const providerIds = item?.ProviderIds || {};
+            const key = Object.keys(providerIds).find((k) => k.toLowerCase() === "tmdb");
+            return key !== undefined && String(providerIds[key]).trim() === wantedTmdb;
+          })
+        : undefined;
+      // Fall back to the first result when the caller has no TMDB id or Jellyfin has no
+      // matching provider id (series scraped without TMDB metadata).
+      const seriesId = (matched || candidates[0])?.Id;
+      if (!seriesId) {
+        return {};
+      }
 
       // 2. Fetch episodes under series
       const epParams = new URLSearchParams({

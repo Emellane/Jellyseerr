@@ -514,6 +514,71 @@ describe("Jellyfin getLibraries", () => {
   });
 });
 
+describe("Jellyfin getEpisodesForSeries", () => {
+  const startMockJellyfin = async () => {
+    const series = [
+      { Id: "office-uk", Name: "The Office", Type: "Series", ProviderIds: { Tmdb: "52693" } },
+      { Id: "office-us", Name: "The Office", Type: "Series", ProviderIds: { Tmdb: "2316" } },
+    ];
+    const episodesByParent: Record<string, any[]> = {
+      "office-uk": Array.from({ length: 6 }, (_, i) => ({ Id: `uk-s1-${i}`, ParentIndexNumber: 1 })),
+      "office-us": Array.from({ length: 20 }, (_, i) => ({ Id: `us-s1-${i}`, ParentIndexNumber: 1 })),
+    };
+    const server = http.createServer((req, res) => {
+      const url = new URL(req.url || "/", "http://127.0.0.1");
+      const send = (body: any) => {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(body));
+      };
+      if (url.pathname !== "/Items") {
+        res.writeHead(404);
+        return res.end();
+      }
+      if ((url.searchParams.get("includeItemTypes") || "") === "Series") {
+        const limit = Number(url.searchParams.get("limit") || "100");
+        const term = (url.searchParams.get("searchTerm") || "").toLowerCase();
+        // Jellyfin only returns ProviderIds when they are requested in `fields`.
+        const fields = url.searchParams.get("fields") || "";
+        const items = series
+          .filter((s) => s.Name.toLowerCase().includes(term))
+          .slice(0, limit)
+          .map((s) => (fields.includes("ProviderIds") ? s : { Id: s.Id, Name: s.Name, Type: s.Type }));
+        return send({ Items: items });
+      }
+      return send({ Items: episodesByParent[url.searchParams.get("parentId") || ""] || [] });
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+    const addr = server.address() as any;
+    const client = createJellyfinClient({
+      jellyfinUrl: `http://127.0.0.1:${addr.port}`,
+      jellyfinApiKey: "test-key",
+      jellyfinEnabled: true,
+    } as any);
+    assert.ok(client, "client should be created");
+    return { server, client: client! };
+  };
+
+  it("selects the series matching the requested TMDB id when several share the title", async () => {
+    const { server, client } = await startMockJellyfin();
+    try {
+      const counts = await client.getEpisodesForSeries("The Office", "2316");
+      assert.deepEqual(counts, { 1: 20 }, "must count the episodes of the TMDB 2316 series, not the first same-named series");
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it("falls back to the first result when no candidate carries the requested TMDB id", async () => {
+    const { server, client } = await startMockJellyfin();
+    try {
+      assert.deepEqual(await client.getEpisodesForSeries("The Office", "999999"), { 1: 6 });
+      assert.deepEqual(await client.getEpisodesForSeries("The Office"), { 1: 6 });
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+});
+
 describe("pruneExpiringMap", () => {
   it("evicts expired entries and caps the map to the newest entries", () => {
     const now = 10_000;

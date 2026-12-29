@@ -3459,14 +3459,17 @@ app.get("/api/media/search", async (req, res) => {
 });
 
 // Helper function to fetch real episodes from Jellyfin for a series (cached 2 min)
-async function fetchJellyfinEpisodesForSeries(settings: AppSettings, seriesTitle: string): Promise<Record<number, number>> {
-  const cacheKey = `jf_eps_${seriesTitle.trim().toLowerCase()}`;
+async function fetchJellyfinEpisodesForSeries(settings: AppSettings, seriesTitle: string, tmdbId?: string | number): Promise<Record<number, number>> {
+  const tmdbKey = tmdbId !== undefined && tmdbId !== null ? String(tmdbId).trim() : "";
+  const cacheKey = tmdbKey
+    ? `jf_eps_${tmdbKey}_${seriesTitle.trim().toLowerCase()}`
+    : `jf_eps_${seriesTitle.trim().toLowerCase()}`;
   const cached = jellyfinCacheStore.get(cacheKey);
   if (cached) return cached;
 
   const client = createJellyfinClient(settings);
   if (!client) return {};
-  const counts = await client.getEpisodesForSeries(seriesTitle);
+  const counts = await client.getEpisodesForSeries(seriesTitle, tmdbKey || undefined);
   jellyfinCacheStore.set(cacheKey, counts, 120000);
   return counts;
 }
@@ -3832,7 +3835,7 @@ app.get("/api/media/details", async (req, res) => {
         return [] as any[];
       }),
       needSeasons && inJellyfin
-        ? fetchJellyfinEpisodesForSeries(db.settings, title).catch((err) => {
+        ? fetchJellyfinEpisodesForSeries(db.settings, title, detailsData?.id ? String(detailsData.id) : cleanId).catch((err) => {
             console.error("Failed to query Jellyfin episodes count:", err);
             return {} as Record<number, number>;
           })
