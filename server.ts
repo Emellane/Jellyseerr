@@ -3637,8 +3637,16 @@ app.get("/api/media/details", async (req, res) => {
       }
     } catch (err: any) {
       console.warn(`Error or title mismatch fetching TMDB details for ${mediaId}:`, err.message || err);
-      const fallbackItem = getSearchMediaCacheList().find((item: MediaItem) => item.id === mediaId || item.id === id || (queryTitle && item.title.toLowerCase() === queryTitle.toLowerCase())) ||
-        (db.requests || []).find((r: MediaRequest) => r.mediaId === mediaId || r.mediaId === id || (queryTitle && r.title.toLowerCase() === queryTitle.toLowerCase()));
+      const fallbackItem = getSearchMediaCacheList().find((item: MediaItem) =>
+        item.id === mediaId ||
+        item.id === id ||
+        (item.type === type && queryTitle && item.title.toLowerCase() === queryTitle.toLowerCase())
+      ) ||
+        (db.requests || []).find((r: MediaRequest) =>
+          r.mediaId === mediaId ||
+          r.mediaId === id ||
+          (r.type === type && queryTitle && r.title.toLowerCase() === queryTitle.toLowerCase())
+        );
 
       if (fallbackItem) {
         detailsData = {
@@ -3694,9 +3702,16 @@ app.get("/api/media/details", async (req, res) => {
     : "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=1200";
   const genres = (detailsData.genres || []).map((g: any) => g.name);
 
-  const existingReq = db.requests.find((r: MediaRequest) =>
-    r.mediaId === mediaId || (r.title || "").toLowerCase() === (title || "").toLowerCase()
-  );
+  // Match only requests of the same media type, and prefer TMDB ID over title so a movie
+  // and a TV show sharing a title or numeric ID never leak their status into each other.
+  const existingTmdbId = detailsData?.id ? String(detailsData.id) : cleanId;
+  const existingReq = db.requests.find((r: MediaRequest) => {
+    if (r.type !== type) return false;
+    if (r.mediaId === mediaId) return true;
+    const rTmdb = String(r.tmdbId || "").trim();
+    if (/^\d+$/.test(rTmdb) && /^\d+$/.test(existingTmdbId)) return rTmdb === existingTmdbId;
+    return (r.title || "").toLowerCase() === (title || "").toLowerCase();
+  });
   
   let status = "none";
   let progress = 0;

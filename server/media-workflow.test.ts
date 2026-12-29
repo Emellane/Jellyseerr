@@ -2409,4 +2409,45 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
     assert.notEqual(locShiftItem.status, "partially_available");
   });
 
+
+  // Scenario 42: /api/media/details must keep movie and TV requests with identical title/TMDB ID independent
+  it("42. media details keeps movie and TV requests with the same title and TMDB ID independent", async () => {
+    const tmdbId = 999999999993;
+    const title = "Twin Details Media Zzz";
+    const movieRes = await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({ tmdbId, title, type: "movie" }),
+    });
+    assert.equal(movieRes.status, 201);
+    const movieReqId = movieRes.json.request.id;
+    await apiFetch(`/api/requests/${movieReqId}`, {
+      method: "PUT",
+      body: JSON.stringify({ status: "declined" }),
+    });
+
+    // Created after the movie request so it comes first in db.requests (unshift order)
+    const tvRes = await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({
+        tmdbId,
+        title,
+        releaseYear: "2024",
+        type: "tv",
+        seasons: [{ seasonNumber: 1, episodeCount: 8 }],
+      }),
+    });
+    assert.equal(tvRes.status, 201);
+    const tvReqId = tvRes.json.request.id;
+
+    const movieDetails = await apiFetch(`/api/media/details?type=movie&id=${tmdbId}&title=${encodeURIComponent(title)}`);
+    assert.equal(movieDetails.status, 200);
+    assert.equal(movieDetails.json.status, "declined", "Movie details must report the movie request status, not the TV one");
+
+    const tvDetails = await apiFetch(`/api/media/details?type=tv&id=${tmdbId}&title=${encodeURIComponent(title)}`);
+    assert.equal(tvDetails.status, 200);
+    assert.equal(tvDetails.json.status, "pending", "TV details must report the TV request status, not the movie one");
+
+    await apiFetch(`/api/requests/${tvReqId}`, { method: "DELETE" });
+    await apiFetch(`/api/requests/${movieReqId}`, { method: "DELETE" });
+  });
 });
