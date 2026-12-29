@@ -436,8 +436,11 @@ export default function App() {
     }
   };
 
-  const fetchDownloads = async () => {
-    setIsDownloadsLoading(true);
+  const lastDownloadsPollRef = useRef<number>(0);
+
+  const fetchDownloads = async (silent = false) => {
+    lastDownloadsPollRef.current = Date.now();
+    if (!silent) setIsDownloadsLoading(true);
     try {
       const res = await fetch('/api/downloads?t=' + Date.now(), { cache: 'no-store' });
       if (res.ok) {
@@ -448,7 +451,7 @@ export default function App() {
     } catch (err) {
       console.error("Failed to fetch downloads queue:", err);
     } finally {
-      setIsDownloadsLoading(false);
+      if (!silent) setIsDownloadsLoading(false);
     }
   };
 
@@ -776,6 +779,9 @@ export default function App() {
     fetchRequests();
     fetchStats();
     fetchSettings();
+    if (isAdmin) {
+      fetchDownloads(true);
+    }
     if (!isAdmin && ADMIN_ONLY_TABS.has(activeTab)) {
       setActiveTab('discover');
     }
@@ -812,7 +818,13 @@ export default function App() {
       if (document.hidden) return;
       fetchRequests(lang);
       fetchStats();
-      if (isAdmin && activeTab === 'downloads') fetchDownloads();
+      if (isAdmin) {
+        const now = Date.now();
+        const shouldPollDownloads = activeTab === 'downloads' || now - lastDownloadsPollRef.current >= 15000;
+        if (shouldPollDownloads) {
+          fetchDownloads(true);
+        }
+      }
       if (isAdmin && activeTab === 'logs') fetchLogs();
       if (isAdmin && (activeTab === 'settings' || scanState.status === 'Running')) fetchScanStatus();
     };
