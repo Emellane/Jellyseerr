@@ -28,6 +28,7 @@ import { AppSettings } from '../types';
 import { DiskSpaceStatsCard } from './DiskSpaceStatsCard';
 import { PageSuspenseSkeleton } from './Skeleton';
 import { useI18n } from '../i18n';
+import { getApiErrorMessage } from '../lib/apiError';
 
 const CacheSettingsView = lazy(() =>
   import('./CacheSettingsView').then((m) => ({ default: m.CacheSettingsView }))
@@ -103,19 +104,25 @@ export function SettingsView({
   );
   const [isSyncingAvail, setIsSyncingAvail] = useState(false);
   const [availResult, setAvailResult] = useState<{ updatedCount: number; availableCount: number; totalRequests: number } | null>(null);
+  const [availError, setAvailError] = useState<string | null>(null);
 
   const handleSyncAvailabilityNow = async () => {
     setIsSyncingAvail(true);
+    setAvailError(null);
     try {
       const res = await fetch('/api/requests/sync', { method: 'POST' });
-      const data = await res.json();
-      if (res.ok && data.success) {
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
         setAvailResult({
           updatedCount: data.updatedCount ?? 0,
           availableCount: data.availableCount ?? 0,
           totalRequests: data.totalRequests ?? 0,
         });
+      } else {
+        setAvailError(getApiErrorMessage(data, 'La synchronisation de la disponibilité a échoué.'));
       }
+    } catch {
+      setAvailError('Impossible de joindre le serveur pour synchroniser la disponibilité.');
     } finally {
       setIsSyncingAvail(false);
     }
@@ -937,7 +944,11 @@ export function SettingsView({
               </div>
 
               <div className="bg-[#09090b] border border-zinc-800 rounded-xl py-2.5 px-3.5 flex items-center justify-between gap-2 text-[11px] font-mono">
-                {availResult ? (
+                {availError ? (
+                  <span role="alert" className="text-rose-400 font-semibold">
+                    {availError}
+                  </span>
+                ) : availResult ? (
                   <>
                     <span className="text-emerald-400 font-semibold">
                       {availResult.availableCount} / {availResult.totalRequests} {t('status.available').toLowerCase()}
