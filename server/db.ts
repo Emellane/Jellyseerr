@@ -104,16 +104,23 @@ export function safeJsonParse<T>(raw: unknown, fallback: T): T {
   }
 }
 
+let sqliteTmpCounter = 0;
+
 function writeSQLiteFileAtomic(db = dbInstance) {
   if (!db) return;
+  const tmpFile = `${DB_FILE}.${process.pid}.${++sqliteTmpCounter}.tmp`;
   try {
     const data = db.export();
     const buffer = Buffer.from(data);
-    const tmpFile = `${DB_FILE}.tmp`;
     fs.writeFileSync(tmpFile, buffer);
     fs.renameSync(tmpFile, DB_FILE);
     hasPendingSave = false;
   } catch (err) {
+    try {
+      if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
+    } catch {
+      // ignore cleanup error
+    }
     console.error("Error writing SQLite file to disk:", err);
   }
 }
