@@ -21,9 +21,18 @@
   background: #3f3f46;
 }
 
+:root {
+  color-scheme: dark;
+}
+
 body {
   background-color: #09090b;
   color: #fafafa;
+}
+
+select option {
+  background-color: #111113;
+  color: #f4f4f5;
 }
 
 /* Hide scrollbars for carousel rows */
