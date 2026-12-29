@@ -7,6 +7,13 @@ export const BACKDROP_SIZES = '(max-width: 640px) 400px, (max-width: 1024px) 780
 
 const TMDB_SIZE_RE = /\/t\/p\/(w\d+|original)\//;
 
+// Default stock poster used as a visual fallback when a media item has no artwork yet.
+const PLACEHOLDER_POSTER_RE = /images\.unsplash\.com\/photo-1536440136628-849c177e76a1/i;
+
+export function isPlaceholderPosterUrl(url?: string | null): boolean {
+  return Boolean(url && PLACEHOLDER_POSTER_RE.test(url));
+}
+
 export function getTmdbPosterSrc(url?: string, preferred: 'w154' | 'w185' | 'w342' | 'w500' = 'w342'): string {
   if (!url) return '';
   if (url.includes('image.tmdb.org/t/p/')) {

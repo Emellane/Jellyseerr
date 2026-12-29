@@ -49,7 +49,7 @@ import {
 } from 'lucide-react';
 import { MediaItem, MediaRequest, AppSettings, ActivityLog, DashboardStats, User as UserType, UserRole, UserPermissions } from './types';
 import { useI18n } from './i18n';
-import { getTmdbPosterSrc, getTmdbPosterSrcSet, POSTER_SIZES, prefetchPosters } from './utils/imagePerf';
+import { getTmdbPosterSrc, getTmdbPosterSrcSet, POSTER_SIZES, prefetchPosters, isPlaceholderPosterUrl } from './utils/imagePerf';
 import { cachedFetchJson, invalidateClientCache } from './utils/clientCache';
 import DiscoverView from './components/DiscoverView';
 import { PageSuspenseSkeleton } from './components/Skeleton';
@@ -980,8 +980,11 @@ export default function App() {
   // Merge fetched /api/media/details into the currently displayed MediaItem without
   // overwriting valid images or wiping existing fields with empty values.
   const mergeMediaDetails = (prev: MediaItem, details: any): MediaItem => {
-    const prevPoster = (prev.posterUrl || '').trim();
-    const prevBackdrop = (prev.backdropUrl || '').trim();
+    const prevPosterRaw = (prev.posterUrl || '').trim();
+    const prevBackdropRaw = (prev.backdropUrl || '').trim();
+    // A stock placeholder must never block the real artwork returned by the details endpoint.
+    const prevPoster = isPlaceholderPosterUrl(prevPosterRaw) ? '' : prevPosterRaw;
+    const prevBackdrop = isPlaceholderPosterUrl(prevBackdropRaw) ? '' : prevBackdropRaw;
     const nextPoster = typeof details.posterUrl === 'string' ? details.posterUrl.trim() : '';
     const nextBackdrop = typeof details.backdropUrl === 'string' ? details.backdropUrl.trim() : '';
 
