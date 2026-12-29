@@ -78,6 +78,7 @@ export interface MediaRequest {
   seasons?: RequestedSeason[]; // Detail of requested seasons
   autoRequestNewSeasons?: boolean;
   needsApproval?: boolean;
+  forwardError?: string;
 }
 
 export interface RootFolderInfo {

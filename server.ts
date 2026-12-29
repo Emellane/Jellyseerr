@@ -5057,19 +5057,14 @@ async function forwardRequestToAgent(request: MediaRequest, settings: AppSetting
             if (!matched && !isNaN(mediaIdNum)) {
               matched = candidates.find((s: any) => Number(s.tmdbId) > 0 && Number(s.tmdbId) === mediaIdNum) || null;
             }
-            if (!matched && reqTitleNorm) {
-              const exactTitleMatches = candidates.filter(
-                (s: any) => normalizeSeriesTitle(s.title) === reqTitleNorm
+            if (!matched && reqTitleNorm && reqYear) {
+              const exactTitleYearMatches = candidates.filter(
+                (s: any) =>
+                  normalizeSeriesTitle(s.title) === reqTitleNorm &&
+                  String(s.year || "").trim() === reqYear
               );
-              if (exactTitleMatches.length === 1) {
-                matched = exactTitleMatches[0];
-              } else if (exactTitleMatches.length > 1 && reqYear) {
-                const yearMatches = exactTitleMatches.filter(
-                  (s: any) => String(s.year || "") === reqYear
-                );
-                if (yearMatches.length === 1) {
-                  matched = yearMatches[0];
-                }
+              if (exactTitleYearMatches.length === 1) {
+                matched = exactTitleYearMatches[0];
               }
             }
 
@@ -5575,7 +5570,36 @@ app.post("/api/requests", requireAuth, (req, res) => {
             alreadyRequested.approvedAt = autoApprovedAt;
           }
           alreadyRequested.status = "approved";
-          forwardRequestToAgent(alreadyRequested, db.settings).catch((err: any) => {
+          forwardRequestToAgent(alreadyRequested, db.settings).then(result => {
+            const liveDb = getDB();
+            const liveReq = liveDb.requests.find((r: any) => r.id === alreadyRequested.id);
+            if (liveReq) {
+              if (result.success) {
+                delete liveReq.forwardError;
+                if (liveReq.status === "error") liveReq.status = "approved";
+              } else {
+                liveReq.status = "error";
+                liveReq.forwardError = String(result.error || result.message || "Échec de l'envoi.");
+                liveDb.logs.unshift({
+                  id: "log_forward_err_" + Date.now(),
+                  timestamp: new Date().toISOString(),
+                  service: alreadyRequested.type === "movie" ? "Radarr" : "Sonarr",
+                  level: "error",
+                  message: `Échec de transmission de la demande "${alreadyRequested.title}" : ${liveReq.forwardError}`
+                });
+              }
+              saveDB(liveDb);
+              invalidateDiscoverCache();
+            }
+          }).catch((err: any) => {
+            const liveDb = getDB();
+            const liveReq = liveDb.requests.find((r: any) => r.id === alreadyRequested.id);
+            if (liveReq) {
+              liveReq.status = "error";
+              liveReq.forwardError = String(err?.message || err || "Échec de l'envoi.");
+              saveDB(liveDb);
+              invalidateDiscoverCache();
+            }
             console.error(`Auto-approve season merge forward failed for "${alreadyRequested.title}":`, err?.message || err);
           });
         }
@@ -5644,6 +5668,8 @@ app.post("/api/requests", requireAuth, (req, res) => {
       const liveReq = liveDb.requests.find((r: any) => r.id === newRequest.id);
       if (liveReq) {
         if (result.success) {
+          delete liveReq.forwardError;
+          if (liveReq.status === "error") liveReq.status = "approved";
           liveDb.logs.unshift({
             id: "log_forward_ok_" + Date.now(),
             timestamp: new Date().toISOString(),
@@ -5652,17 +5678,28 @@ app.post("/api/requests", requireAuth, (req, res) => {
             message: `Demande pour "${newRequest.title}" transmise à ${newRequest.type === "movie" ? "Radarr" : "Sonarr"} avec succès.`
           });
         } else {
+          liveReq.status = "error";
+          liveReq.forwardError = String(result.error || result.message || "Échec de l'envoi.");
           liveDb.logs.unshift({
             id: "log_forward_err_" + Date.now(),
             timestamp: new Date().toISOString(),
             service: newRequest.type === "movie" ? "Radarr" : "Sonarr",
             level: "error",
-            message: `Échec de transmission de la demande "${newRequest.title}" vers ${newRequest.type === "movie" ? "Radarr" : "Sonarr"} : ${result.error || result.message}`
+            message: `Échec de transmission de la demande "${newRequest.title}" vers ${newRequest.type === "movie" ? "Radarr" : "Sonarr"} : ${liveReq.forwardError}`
           });
         }
         saveDB(liveDb);
+        invalidateDiscoverCache();
       }
     }).catch((err: any) => {
+      const liveDb = getDB();
+      const liveReq = liveDb.requests.find((r: any) => r.id === newRequest.id);
+      if (liveReq) {
+        liveReq.status = "error";
+        liveReq.forwardError = String(err?.message || err || "Échec de l'envoi.");
+        saveDB(liveDb);
+        invalidateDiscoverCache();
+      }
       console.error(`Auto-approve forwardRequestToAgent failed for "${newRequest.title}":`, err?.message || err);
     });
   }
@@ -5765,6 +5802,8 @@ app.put("/api/requests/:id", requireAdmin, (req, res) => {
         const liveReq = liveDb.requests.find((r: any) => r.id === request.id);
         if (liveReq) {
           if (result.success) {
+            delete liveReq.forwardError;
+            if (liveReq.status === "error") liveReq.status = "approved";
             liveDb.logs.unshift({
               id: "log_forward_ok_" + Date.now(),
               timestamp: new Date().toISOString(),
@@ -5773,17 +5812,28 @@ app.put("/api/requests/:id", requireAdmin, (req, res) => {
               message: `Demande manuelle pour "${request.title}" transmise à ${request.type === "movie" ? "Radarr" : "Sonarr"} avec succès.`
             });
           } else {
+            liveReq.status = "error";
+            liveReq.forwardError = String(result.error || result.message || "Échec de l'envoi.");
             liveDb.logs.unshift({
               id: "log_forward_err_" + Date.now(),
               timestamp: new Date().toISOString(),
               service: request.type === "movie" ? "Radarr" : "Sonarr",
               level: "error",
-              message: `Échec de transmission de la demande manuelle "${request.title}" : ${result.error || result.message}`
+              message: `Échec de transmission de la demande manuelle "${request.title}" : ${liveReq.forwardError}`
             });
           }
           saveDB(liveDb);
+          invalidateDiscoverCache();
         }
       }).catch((err: any) => {
+        const liveDb = getDB();
+        const liveReq = liveDb.requests.find((r: any) => r.id === request.id);
+        if (liveReq) {
+          liveReq.status = "error";
+          liveReq.forwardError = String(err?.message || err || "Échec de l'envoi.");
+          saveDB(liveDb);
+          invalidateDiscoverCache();
+        }
         console.error(`Manual approve forwardRequestToAgent failed for "${request.title}":`, err?.message || err);
       });
     }
@@ -6684,6 +6734,7 @@ app.post("/api/requests/:id/sync", requireAdmin, async (req, res) => {
     if (result.success) {
       if (liveReq) {
         liveReq.status = "approved";
+        delete liveReq.forwardError;
       }
       liveDb.logs.unshift({
         id: "log_sync_ok_" + Date.now(),
@@ -6696,15 +6747,21 @@ app.post("/api/requests/:id/sync", requireAdmin, async (req, res) => {
       invalidateDiscoverCache();
       return res.json({ success: true, message: result.message, request: liveReq });
     } else {
+      const errMsg = String(result.error || result.message || "Échec de synchronisation.");
+      if (liveReq) {
+        liveReq.status = "error";
+        liveReq.forwardError = errMsg;
+      }
       liveDb.logs.unshift({
         id: "log_sync_err_" + Date.now(),
         timestamp: new Date().toISOString(),
         service: request.type === "movie" ? "Radarr" : "Sonarr",
         level: "error",
-        message: `Échec de synchronisation manuelle pour "${request.title}" : ${result.error || result.message}`
+        message: `Échec de synchronisation manuelle pour "${request.title}" : ${errMsg}`
       });
       saveDB(liveDb);
-      return sendApiError(res, 400, "AGENT_SYNC_FAILED", result.error || result.message || "Échec de synchronisation.");
+      invalidateDiscoverCache();
+      return sendApiError(res, 400, "AGENT_SYNC_FAILED", errMsg);
     }
   } catch (err: any) {
     return sendApiError(res, 500, "INTERNAL_ERROR", err?.message || "Erreur interne lors de la synchronisation.");

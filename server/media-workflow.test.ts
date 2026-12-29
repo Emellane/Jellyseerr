@@ -1576,6 +1576,14 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
       logs.some((l: any) => typeof l.message === "string" && l.message.includes("Correspondance Sonarr incertaine")),
       "Must log uncertain Sonarr match error"
     );
+
+    const listRes = await apiFetch("/api/requests");
+    const reqItem = listRes.json.requests.find((r: any) => r.id === reqId);
+    assert.equal(reqItem.status, "error", "Failed forward must mark request status as 'error'");
+    assert.ok(
+      typeof reqItem.forwardError === "string" && reqItem.forwardError.includes("Correspondance Sonarr incertaine"),
+      "Admin must see clear forwardError message"
+    );
   });
 
   // Scenario 27: approvedBy / approvedAt are server-populated only
@@ -1637,5 +1645,85 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
     } finally {
       await apiFetch("/api/settings", { method: "POST", body: JSON.stringify({ autoApproveMovies: false }) });
     }
+  });
+
+  // Scenario 28: Same title, different year (remake/reboot), single result, no matching ID
+  it("28. rejects single Sonarr result with identical title when year differs and no ID matches", async () => {
+    mockState.sonarr.lookupResults = [
+      { id: 0, tvdbId: 71173, tmdbId: 0, title: "Battlestar Galactica", year: 1978, titleSlug: "battlestar-galactica-1978" },
+    ];
+
+    const created = await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({
+        tmdbId: 1972,
+        title: "Battlestar Galactica",
+        releaseDate: "2004-10-18",
+        releaseYear: "2004",
+        type: "tv",
+        seasons: [{ seasonNumber: 1, episodeCount: 13 }],
+      }),
+    });
+    assert.equal(created.status, 201);
+    const reqId = created.json.request.id;
+
+    await apiFetch(`/api/requests/${reqId}`, {
+      method: "PUT",
+      body: JSON.stringify({ status: "approved" }),
+    });
+
+    await new Promise((r) => setTimeout(r, 400));
+    const wrongPost = mockState.sonarr.postCalls.some(
+      (b) => Number(b.tvdbId) === 71173 || b.title === "Battlestar Galactica"
+    );
+    assert.equal(wrongPost, false, "Must NOT add 1978 series for a 2004 reboot request");
+
+    const listRes = await apiFetch("/api/requests");
+    const reqItem = listRes.json.requests.find((r: any) => r.id === reqId);
+    assert.equal(reqItem.status, "error");
+    assert.ok(reqItem.forwardError && reqItem.forwardError.includes("Correspondance Sonarr incertaine"));
+  });
+
+  // Scenario 29: Failed send due to Sonarr failure/uncertain match can be retried via /sync
+  it("29. marks request as error when Sonarr fails and clears error on successful retry via POST /api/requests/:id/sync", async () => {
+    // First lookup fails / uncertain
+    mockState.sonarr.lookupResults = [];
+
+    const created = await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({
+        tmdbId: 999901,
+        title: "Retryable Series",
+        releaseYear: "2024",
+        type: "tv",
+        seasons: [{ seasonNumber: 1, episodeCount: 8 }],
+      }),
+    });
+    assert.equal(created.status, 201);
+    const reqId = created.json.request.id;
+
+    await apiFetch(`/api/requests/${reqId}`, {
+      method: "PUT",
+      body: JSON.stringify({ status: "approved" }),
+    });
+
+    await new Promise((r) => setTimeout(r, 400));
+    let listRes = await apiFetch("/api/requests");
+    let reqItem = listRes.json.requests.find((r: any) => r.id === reqId);
+    assert.equal(reqItem.status, "error", "Failed forward must show status 'error'");
+    assert.ok(reqItem.forwardError, "Failed forward must provide forwardError");
+
+    // Now Sonarr returns the exact matching series and admin retries via /sync
+    mockState.sonarr.lookupResults = [
+      { id: 0, tvdbId: 999901, tmdbId: 999901, title: "Retryable Series", year: 2024, titleSlug: "retryable-series" },
+    ];
+    const retryRes = await apiFetch(`/api/requests/${reqId}/sync`, { method: "POST" });
+    assert.equal(retryRes.status, 200);
+    assert.equal(retryRes.json.success, true);
+
+    listRes = await apiFetch("/api/requests");
+    reqItem = listRes.json.requests.find((r: any) => r.id === reqId);
+    assert.equal(reqItem.status, "approved", "Successful retry must clear 'error' back to 'approved'");
+    assert.equal(reqItem.forwardError, undefined, "Successful retry must clear forwardError");
   });
 });

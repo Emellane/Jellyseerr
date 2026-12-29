@@ -763,6 +763,28 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
                       </div>
                     </div>
 
+                    {/* Inline Forward Error Banner */}
+                    {req.forwardError && (
+                      <div
+                        role="alert"
+                        className="flex items-center justify-between gap-2 rounded-lg bg-rose-500/10 border border-rose-500/30 px-2.5 py-1.5 text-[11px] text-rose-200"
+                      >
+                        <span className="truncate" title={req.forwardError}>
+                          {req.forwardError}
+                        </span>
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => onSync(req.id)}
+                            disabled={syncingId === req.id}
+                            className="shrink-0 px-2 py-0.5 rounded bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-100 font-semibold cursor-pointer disabled:opacity-50"
+                          >
+                            Réessayer
+                          </button>
+                        )}
+                      </div>
+                    )}
+
                     {/* Inline Downloading Progress Bar */}
                     {req.status === 'downloading' && typeof req.progress === 'number' && req.progress > 0 && (
                       <div className="pt-1">
