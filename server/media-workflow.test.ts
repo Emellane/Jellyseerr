@@ -28,8 +28,11 @@ interface MockState {
     movies: Array<Record<string, any>>;
     queue: Array<Record<string, any>>;
     addCalls: number;
+    postCalls: Array<Record<string, any>>;
     deleteCalls: string[];
     deleteFail: boolean;
+    lookupByTmdb: Record<string, any>;
+    titleLookupResults: Array<Record<string, any>> | null;
   };
   sonarr: {
     failMode: "ok" | "500" | "slow";
@@ -129,7 +132,7 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
 
   const mockState: MockState = {
     jellyfin: { failMode: "ok", slowMs: 0, items: [] },
-    radarr: { failMode: "ok", slowMs: 0, movies: [], queue: [], addCalls: 0, deleteCalls: [], deleteFail: false },
+    radarr: { failMode: "ok", slowMs: 0, movies: [], queue: [], addCalls: 0, postCalls: [], deleteCalls: [], deleteFail: false, lookupByTmdb: {}, titleLookupResults: null },
     sonarr: { failMode: "ok", slowMs: 0, series: [], queue: [], addCalls: 0, postCalls: [], putCalls: [], commandCalls: [], deleteCalls: [], deleteFail: false, lookupResults: null },
   };
 
@@ -182,8 +185,11 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
     mockState.radarr.movies = [];
     mockState.radarr.queue = [];
     mockState.radarr.addCalls = 0;
+    mockState.radarr.postCalls = [];
     mockState.radarr.deleteCalls = [];
     mockState.radarr.deleteFail = false;
+    mockState.radarr.lookupByTmdb = {};
+    mockState.radarr.titleLookupResults = null;
     mockState.sonarr.failMode = "ok";
     mockState.sonarr.slowMs = 0;
     mockState.sonarr.series = [];
@@ -193,7 +199,6 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
     mockState.sonarr.putCalls = [];
     mockState.sonarr.commandCalls = [];
     mockState.sonarr.deleteCalls = [];
-    mockState.sonarr.deleteFail = false;
     mockState.sonarr.lookupResults = null;
     await clearServerCache();
   }
@@ -252,6 +257,7 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
       if (url.pathname === "/api/v3/movie" && req.method === "POST") {
         mockState.radarr.addCalls++;
         const body = await readJsonBody(req);
+        mockState.radarr.postCalls.push(body);
         const added = { id: Math.floor(Math.random() * 10000) + 1, ...body, hasFile: false };
         mockState.radarr.movies.push(added);
         return sendJson(res, 201, added);
@@ -265,9 +271,15 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
       }
       if (url.pathname === "/api/v3/movie/lookup/tmdb") {
         const tmdbId = Number(url.searchParams.get("tmdbId") || 0);
+        if (Object.prototype.hasOwnProperty.call(mockState.radarr.lookupByTmdb, String(tmdbId))) {
+          return sendJson(res, 200, mockState.radarr.lookupByTmdb[String(tmdbId)]);
+        }
         return sendJson(res, 200, { tmdbId, title: `Movie ${tmdbId}`, year: 2024 });
       }
       if (url.pathname === "/api/v3/movie/lookup") {
+        if (mockState.radarr.titleLookupResults !== null) {
+          return sendJson(res, 200, mockState.radarr.titleLookupResults);
+        }
         const term = url.searchParams.get("term") || "";
         const m = term.match(/tmdb:(\d+)/);
         const tmdbId = m ? Number(m[1]) : 0;
@@ -2790,6 +2802,62 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
     assert.ok(
       list.json.requests.some((r: any) => String(r.tmdbId) === "888502"),
       "Local request must be preserved when Sonarr deletion fails"
+    );
+  });
+
+  // Scenario 49: Empty/malformed Radarr TMDB lookup must not be used as existingMovieData
+  it("49. forward keeps title and TMDB ID when Radarr TMDB lookup returns an empty array or object", async () => {
+    const waitUntil = async (pred: () => boolean, timeoutMs = 4000) => {
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) {
+        if (pred()) return true;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      return pred();
+    };
+
+    // A. lookup/tmdb returns []; title lookup returns the 1982 movie first and the requested 2011 movie second
+    mockState.radarr.lookupByTmdb["999702"] = [];
+    mockState.radarr.titleLookupResults = [
+      { title: "The Thing", tmdbId: 111, year: 1982, titleSlug: "the-thing-1982" },
+      { title: "The Thing", tmdbId: 999702, year: 2011, titleSlug: "the-thing-2011" },
+    ];
+    const thing = await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({ tmdbId: 999702, title: "The Thing", releaseYear: "2011", type: "movie" }),
+    });
+    assert.equal(thing.status, 201);
+    await apiFetch(`/api/requests/${thing.json.request.id}`, {
+      method: "PUT",
+      body: JSON.stringify({ status: "approved" }),
+    });
+    assert.ok(
+      await waitUntil(() => mockState.radarr.postCalls.some((m) => Number(m.tmdbId) === 999702 && m.title === "The Thing")),
+      "Radarr add payload must carry the requested title and TMDB ID when lookup/tmdb returns []"
+    );
+    assert.ok(!mockState.radarr.postCalls.some((m) => Number(m.tmdbId) === 111), "Must not add the 1982 movie");
+
+    // B. lookup/tmdb returns {}; title lookup only contains a different-year remake
+    mockState.radarr.lookupByTmdb["999703"] = {};
+    mockState.radarr.titleLookupResults = [
+      { title: "The Thing", tmdbId: 111, year: 1982, titleSlug: "the-thing-1982" },
+    ];
+    const thing2 = await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({ tmdbId: 999703, title: "The Thing", releaseYear: "2011", type: "movie" }),
+    });
+    assert.equal(thing2.status, 201);
+    await apiFetch(`/api/requests/${thing2.json.request.id}`, {
+      method: "PUT",
+      body: JSON.stringify({ status: "approved" }),
+    });
+    assert.ok(
+      await waitUntil(() => mockState.radarr.postCalls.some((m) => Number(m.tmdbId) === 999703 && m.title === "The Thing")),
+      "Radarr add payload must carry the requested title and TMDB ID when lookup/tmdb returns {}"
+    );
+    assert.ok(
+      !mockState.radarr.postCalls.some((m) => Number(m.tmdbId) === 999703 && m.year === 1982),
+      "Must not reuse the 1982 remake data for the 2011 request"
     );
   });
 });

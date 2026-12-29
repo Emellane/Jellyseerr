@@ -5038,7 +5038,21 @@ async function forwardRequestToAgent(request: MediaRequest, settings: AppSetting
         try {
           const lookupRes = await radarrClient.lookupMovieByTmdb(tmdbId);
           if (lookupRes.ok) {
-            movieData = lookupRes.data;
+            // An empty array/object means "not found": never treat it as an existing Radarr movie,
+            // otherwise the title lookup is skipped and addMovie spreads an empty existingMovieData.
+            const raw = lookupRes.data as any;
+            const candidate = Array.isArray(raw)
+              ? raw.find((m: any) => m && typeof m === "object" && Number(m.tmdbId) === tmdbId)
+              : raw;
+            if (
+              candidate &&
+              typeof candidate === "object" &&
+              !Array.isArray(candidate) &&
+              Object.keys(candidate).length > 0 &&
+              (candidate.tmdbId === undefined || candidate.tmdbId === null || Number(candidate.tmdbId) === tmdbId)
+            ) {
+              movieData = candidate;
+            }
           }
         } catch (lookupErr) {
           console.warn(`Radarr TMDB lookup failed for ID ${tmdbId}:`, lookupErr);
@@ -5088,7 +5102,10 @@ async function forwardRequestToAgent(request: MediaRequest, settings: AppSetting
           monitored: true,
           minimumAvailability: "announced",
           searchForMovie: true,
-          existingMovieData: movieData
+          existingMovieData:
+            movieData && typeof movieData === "object" && !Array.isArray(movieData) && Object.keys(movieData).length > 0
+              ? movieData
+              : undefined
         });
 
         if (!addRes.ok) {
