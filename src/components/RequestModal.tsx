@@ -50,12 +50,8 @@ export default function RequestModal({
 
   const folderList: RootFolderInfo[] = useMemo(() => {
     const rawFolders = isMovie
-      ? movieFolders.length > 0
-        ? movieFolders
-        : ['H:\\JELLYFLiX\\FiLM', '/media/movies']
-      : tvFolders.length > 0
-      ? tvFolders
-      : ['H:\\JELLYFLiX\\SERiES', '/media/tv'];
+      ? movieFolders
+      : tvFolders;
 
     return rawFolders.map((item) => {
       if (typeof item === 'string') {

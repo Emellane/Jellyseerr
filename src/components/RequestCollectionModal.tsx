@@ -29,17 +29,16 @@ export const RequestCollectionModal: React.FC<RequestCollectionModalProps> = ({
   const { t } = useI18n();
   const [selectedMovieIds, setSelectedMovieIds] = useState<number[]>([]);
 
-  // Normalize movie folders definition with free space info
-  const rawFolders = movieFolders && movieFolders.length > 0 ? movieFolders : ['H:\\JELLYFLiX\\FiLM', '/media/movies'];
+  // Normalize movie folders definition (live Radarr folders only — no fake hardcoded paths or sizes)
+  const rawFolders = movieFolders && movieFolders.length > 0 ? movieFolders : [];
   const folderList: RootFolderInfo[] = rawFolders.map((item) => {
     if (typeof item === 'string') {
-      const isAlt = item.includes('/media/');
-      return { path: item, freeSpaceFormatted: isAlt ? '750.2 Go libre' : '482.5 Go libre' };
+      return { path: item, freeSpaceFormatted: '' };
     }
     return item;
   });
 
-  const [rootFolder, setRootFolder] = useState<string>(folderList[0]?.path || '/media/movies');
+  const [rootFolder, setRootFolder] = useState<string>(folderList[0]?.path || '');
   const [requestedBy, setRequestedBy] = useState<string>('');
   const [customTags, setCustomTags] = useState<string>('');
   const [showAdvanced, setShowAdvanced] = useState<boolean>(false);
@@ -451,7 +450,9 @@ export const RequestCollectionModal: React.FC<RequestCollectionModalProps> = ({
                 <span>
                   {isSubmitting
                     ? 'Envoi des demandes...'
-                    : `Sélectionner le(s) film(s) (${selectedMovieIds.length})`}
+                    : selectedMovieIds.length === 1
+                    ? 'Demander le film (1)'
+                    : `Demander les films (${selectedMovieIds.length})`}
                 </span>
               </button>
             </div>

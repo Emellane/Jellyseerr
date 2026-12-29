@@ -4568,40 +4568,7 @@ app.get("/api/media/rootfolders", requireAuth, async (req, res) => {
   const movieRootFolders: RootFolderDetail[] = [];
   const tvRootFolders: RootFolderDetail[] = [];
 
-  // Default fallbacks from environment variables or hardcoded defaults
-  const radarrEnvRoot = process.env.RADARR_MEDIA_ROOT || "H:\\JELLYFLiX\\FiLM";
-  const sonarrEnvRoot = process.env.SONARR_MEDIA_ROOT || "H:\\JELLYFLiX\\SERiES";
-  const stdMovie = "/media/movies";
-  const stdTv = "/media/tv";
-
-  const addDefaultMovieFolder = (p: string) => {
-    if (!movieRootFolders.some(f => f.path === p)) {
-      const isAlt = p.includes("/media/");
-      movieRootFolders.push({
-        path: p,
-        freeSpace: isAlt ? 805580000000 : 518063000000,
-        freeSpaceFormatted: isAlt ? "750.2 Go libre" : "482.5 Go libre"
-      });
-    }
-  };
-
-  const addDefaultTvFolder = (p: string) => {
-    if (!tvRootFolders.some(f => f.path === p)) {
-      const isAlt = p.includes("/media/");
-      tvRootFolders.push({
-        path: p,
-        freeSpace: isAlt ? 988360000000 : 1539300000000,
-        freeSpaceFormatted: isAlt ? "920.5 Go libre" : "1.4 To libre"
-      });
-    }
-  };
-
-  addDefaultMovieFolder(radarrEnvRoot);
-  addDefaultMovieFolder(stdMovie);
-  addDefaultTvFolder(sonarrEnvRoot);
-  addDefaultTvFolder(stdTv);
-
-  // Try to fetch from Radarr API live
+  // 1. Try to fetch live root folders from Radarr first (no fake defaults mixed in)
   if (db.settings.radarrEnabled) {
     try {
       const radarrClient = createRadarrClient(db.settings);
@@ -4609,21 +4576,13 @@ app.get("/api/media/rootfolders", requireAuth, async (req, res) => {
         const res = await radarrClient.getRootFolders();
         if (res.ok && Array.isArray(res.data)) {
           res.data.forEach((f: any) => {
-            if (f.path) {
-              const existingIndex = movieRootFolders.findIndex(m => m.path.toLowerCase() === f.path.toLowerCase());
-              const formatted = formatFolderBytes(f.freeSpace) || "Espace suffisant";
-              const detailObj: RootFolderDetail = {
+            if (f.path && !movieRootFolders.some(m => m.path.toLowerCase() === f.path.toLowerCase())) {
+              movieRootFolders.push({
                 path: f.path,
                 freeSpace: f.freeSpace || undefined,
                 totalSpace: f.totalSpace || undefined,
-                freeSpaceFormatted: formatted
-              };
-
-              if (existingIndex >= 0) {
-                movieRootFolders[existingIndex] = detailObj;
-              } else {
-                movieRootFolders.push(detailObj);
-              }
+                freeSpaceFormatted: formatFolderBytes(f.freeSpace) || "Espace suffisant"
+              });
             }
           });
         }
@@ -4633,7 +4592,7 @@ app.get("/api/media/rootfolders", requireAuth, async (req, res) => {
     }
   }
 
-  // Try to fetch from Sonarr API live
+  // 2. Try to fetch live root folders from Sonarr first (no fake defaults mixed in)
   if (db.settings.sonarrEnabled) {
     try {
       const sonarrClient = createSonarrClient(db.settings);
@@ -4641,21 +4600,13 @@ app.get("/api/media/rootfolders", requireAuth, async (req, res) => {
         const res = await sonarrClient.getRootFolders();
         if (res.ok && Array.isArray(res.data)) {
           res.data.forEach((f: any) => {
-            if (f.path) {
-              const existingIndex = tvRootFolders.findIndex(t => t.path.toLowerCase() === f.path.toLowerCase());
-              const formatted = formatFolderBytes(f.freeSpace) || "Espace suffisant";
-              const detailObj: RootFolderDetail = {
+            if (f.path && !tvRootFolders.some(t => t.path.toLowerCase() === f.path.toLowerCase())) {
+              tvRootFolders.push({
                 path: f.path,
                 freeSpace: f.freeSpace || undefined,
                 totalSpace: f.totalSpace || undefined,
-                freeSpaceFormatted: formatted
-              };
-
-              if (existingIndex >= 0) {
-                tvRootFolders[existingIndex] = detailObj;
-              } else {
-                tvRootFolders.push(detailObj);
-              }
+                freeSpaceFormatted: formatFolderBytes(f.freeSpace) || "Espace suffisant"
+              });
             }
           });
         }
@@ -4663,6 +4614,16 @@ app.get("/api/media/rootfolders", requireAuth, async (req, res) => {
     } catch (err) {
       console.warn("Failed to fetch live Sonarr root folders:", err);
     }
+  }
+
+  // 3. Fallback only if live Radarr/Sonarr returned no folders
+  if (movieRootFolders.length === 0) {
+    const radarrEnvRoot = process.env.RADARR_MEDIA_ROOT || "/media/movies";
+    movieRootFolders.push({ path: radarrEnvRoot, freeSpaceFormatted: "" });
+  }
+  if (tvRootFolders.length === 0) {
+    const sonarrEnvRoot = process.env.SONARR_MEDIA_ROOT || "/media/tv";
+    tvRootFolders.push({ path: sonarrEnvRoot, freeSpaceFormatted: "" });
   }
 
   const movieFolders = movieRootFolders.map(f => f.path);
