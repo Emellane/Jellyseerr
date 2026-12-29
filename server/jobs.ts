@@ -212,27 +212,49 @@ export async function executeJob(jobId: string, isManual = false): Promise<{ suc
     const settings = getAppSettings();
 
     // Route handler execution
-    if (job.handler === "scan_recent_jellyfin" || job.handler === "scan_full_jellyfin") {
+    if (
+      job.handler === "scan_recent_jellyfin" ||
+      job.handler === "scan_full_jellyfin" ||
+      job.handler === "scan_radarr" ||
+      job.handler === "scan_sonarr"
+    ) {
+      const previousScanJobId = activeScanJobId;
       activeScanJobId = jobId;
-      activeJobsMap.set(jobId, { startTime: new Date().toISOString(), progress: 20, currentStep: "Démarrage de l'analyse Jellyfin..." });
-      runLibraryScan(settings)
-        .catch(e => console.error("Library scan background error:", e))
-        .finally(() => { if (activeScanJobId === jobId) activeScanJobId = null; });
-    } else if (job.handler === "scan_radarr" || job.handler === "scan_sonarr") {
-      activeScanJobId = jobId;
-      activeJobsMap.set(jobId, { startTime: new Date().toISOString(), progress: 20, currentStep: "Synchronisation des agents de médias..." });
-      runLibraryScan(settings)
-        .catch(e => console.error("Agent sync scan background error:", e))
-        .finally(() => { if (activeScanJobId === jobId) activeScanJobId = null; });
+      activeJobsMap.set(jobId, {
+        startTime: new Date().toISOString(),
+        progress: 20,
+        currentStep:
+          job.handler === "scan_recent_jellyfin" || job.handler === "scan_full_jellyfin"
+            ? "Démarrage de l'analyse Jellyfin..."
+            : "Synchronisation des agents de médias...",
+      });
+      // Wait for the scan so the job stays marked running, last_run is only updated
+      // once the scan really finished, and concurrent triggers are rejected.
+      const started = await runLibraryScan(settings);
+      activeJobsMap.delete(jobId);
+      if (activeScanJobId === jobId) activeScanJobId = previousScanJobId;
+      if (!started) {
+        return {
+          success: false,
+          message: `La tâche "${job.name}" n'a pas été exécutée : une analyse est déjà en cours ou a échoué.`,
+        };
+      }
     } else if (job.handler === "sync_media_availability") {
+      const previousScanJobId = activeScanJobId;
       activeScanJobId = jobId;
       activeJobsMap.set(jobId, { startTime: new Date().toISOString(), progress: 30, currentStep: "Synchronisation des disponibilités (Jellyfin / Radarr / Sonarr)..." });
       if (onSyncRequestsAvailability) {
         await onSyncRequestsAvailability().catch(e => console.error("Availability sync callback error:", e));
       }
-      runLibraryScan(settings)
-        .catch(e => console.error("Media availability sync background error:", e))
-        .finally(() => { if (activeScanJobId === jobId) activeScanJobId = null; });
+      const started = await runLibraryScan(settings);
+      activeJobsMap.delete(jobId);
+      if (activeScanJobId === jobId) activeScanJobId = previousScanJobId;
+      if (!started) {
+        return {
+          success: false,
+          message: `La tâche "${job.name}" n'a pas été exécutée : une analyse est déjà en cours ou a échoué.`,
+        };
+      }
     } else if (job.handler === "sync_downloads" || job.handler === "reset_download_sync") {
       activeJobsMap.set(jobId, { startTime: new Date().toISOString(), progress: 50, currentStep: "Synchronisation de la file d'attente..." });
       if (onSyncRequestsAvailability) {

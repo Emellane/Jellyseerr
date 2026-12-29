@@ -3064,4 +3064,28 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
     assert.ok(!ids.includes("movie_887101"));
     assert.ok(ids.includes("tv_887101"), "typed delete must not touch the TV series");
   });
+
+  // Scenario 54: manual scan job run must wait for the scan to finish and reject concurrent runs
+  it("54. manual scan job run waits for completion and rejects a concurrent trigger", async () => {
+    const firstPromise = apiFetch("/api/jobs/jellyfin_recent_scan/run", { method: "POST" });
+    await new Promise((r) => setTimeout(r, 500));
+
+    const jobsDuring = await apiFetch("/api/jobs");
+    assert.equal(jobsDuring.json.scanState?.status, "Running", "the scan must be running while the job call is pending");
+    const jobDuring = (jobsDuring.json.jobs || []).find((j: any) => j.id === "jellyfin_recent_scan");
+    assert.equal(jobDuring?.isRunning, true, "the scan job must be reported as running while the scan executes");
+
+    const second = await apiFetch("/api/jobs/jellyfin_recent_scan/run", { method: "POST" });
+    assert.equal(second.status, 200);
+    assert.equal(second.json.success, false, "a concurrent trigger of the running scan job must be rejected");
+
+    const first = await firstPromise;
+    assert.equal(first.status, 200);
+    assert.equal(first.json.success, true, "the manual scan job must succeed once the scan has completed");
+
+    const jobsAfter = await apiFetch("/api/jobs");
+    assert.notEqual(jobsAfter.json.scanState?.status, "Running", "the scan must be finished when the job call returns");
+    const jobAfter = (jobsAfter.json.jobs || []).find((j: any) => j.id === "jellyfin_recent_scan");
+    assert.equal(jobAfter?.isRunning, false, "the job must not stay marked running after completion");
+  });
 });

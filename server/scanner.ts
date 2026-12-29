@@ -94,12 +94,12 @@ let isScanInProgress = false;
 /**
  * Execute full library scanning & metadata synchronization job
  */
-export async function runLibraryScan(settings: AppSettings): Promise<void> {
+export async function runLibraryScan(settings: AppSettings): Promise<boolean> {
   const db = await getSQLiteDB();
 
   if (isScanInProgress) {
     console.log("Scan already running, skipping trigger.");
-    return;
+    return false;
   }
   isScanInProgress = true;
 
@@ -426,6 +426,7 @@ export async function runLibraryScan(settings: AppSettings): Promise<void> {
       level: "info",
       message: `Analyse des bibliothèques terminée avec succès. ${totalItemsImported} éléments indexés dans SQLite.`
     });
+    return true;
 
   } catch (err: any) {
     console.error("Critical error during library scan:", err);
@@ -441,6 +442,7 @@ export async function runLibraryScan(settings: AppSettings): Promise<void> {
       level: "error",
       message: `Échec de l'analyse des bibliothèques : ${err.message || err}`
     });
+    return false;
   } finally {
     isScanInProgress = false;
   }
