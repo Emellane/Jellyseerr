@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Layers,
   Clock,
@@ -21,12 +21,14 @@ import {
   Folder,
   AlertTriangle,
   ArrowUpDown,
-  RotateCcw
+  RotateCcw,
+  Loader2
 } from 'lucide-react';
 import { MediaItem, MediaRequest, DashboardStats, User as UserType } from '../types';
 import { DiskSpaceStatsCard } from './DiskSpaceStatsCard';
 import { useI18n } from '../i18n';
 import { getTmdbPosterSrc } from '../utils/imagePerf';
+import { useDialogFocusTrap } from '../hooks/useDialogFocusTrap';
 
 interface RequestsViewProps {
   requests: MediaRequest[];
@@ -87,6 +89,27 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
   const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [updatingFolderId, setUpdatingFolderId] = useState<string | null>(null);
+  const [editingFolderReq, setEditingFolderReq] = useState<MediaRequest | null>(null);
+  const [selectedFolder, setSelectedFolder] = useState<string>('');
+  const folderDialogRef = useRef<HTMLDivElement>(null);
+
+  useDialogFocusTrap(Boolean(editingFolderReq), folderDialogRef);
+
+  useEffect(() => {
+    if (!editingFolderReq) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setEditingFolderReq(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [editingFolderReq]);
+
+  const formatFreeSpace = (bytes?: number) => {
+    if (!bytes || bytes <= 0) return null;
+    const gb = bytes / (1024 * 1024 * 1024);
+    if (gb >= 1024) return `${(gb / 1024).toFixed(1)} To`;
+    return `${Math.round(gb)} Go`;
+  };
 
   const isAdmin = Boolean(
     currentUser && (currentUser.role === 'admin' || currentUser.permissions?.canManageSettings)
@@ -649,42 +672,23 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
                             const currentFolder = req.rootFolder && req.rootFolder !== 'Inconnu' ? req.rootFolder : '';
 
                             if (canEditFolder) {
-                              const hasCurrent = folderOptions.some((f) => f.path === currentFolder);
                               return (
                                 <>
                                   <span className="text-zinc-400">·</span>
-                                  <label
-                                    className="inline-flex items-center gap-1 bg-[#09090b] hover:bg-zinc-900 border border-zinc-800 hover:border-zinc-600 focus-within:border-zinc-400 rounded-md px-1.5 py-0.5 text-[11px] font-mono text-zinc-300 transition-colors max-w-[280px]"
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingFolderReq(req);
+                                      setSelectedFolder(currentFolder || folderOptions[0]?.path || '');
+                                    }}
+                                    className="inline-flex items-center gap-1 text-zinc-400 hover:text-white transition-colors truncate max-w-[260px] cursor-pointer group/folder"
                                     title={t('requests.changeRootFolder')}
                                   >
-                                    <Folder size={10} className="text-zinc-400 shrink-0" />
-                                    <select
-                                      value={currentFolder || folderOptions[0]?.path || ''}
-                                      disabled={updatingFolderId === req.id}
-                                      aria-label={t('requests.changeRootFolder')}
-                                      onChange={async (e) => {
-                                        const nextFolder = e.target.value;
-                                        setUpdatingFolderId(req.id);
-                                        try {
-                                          await onUpdateRootFolder(req.id, nextFolder);
-                                        } finally {
-                                          setUpdatingFolderId(null);
-                                        }
-                                      }}
-                                      className="bg-transparent text-zinc-200 focus:outline-none cursor-pointer truncate max-w-[240px] pr-1 disabled:opacity-50"
-                                    >
-                                      {!hasCurrent && currentFolder && (
-                                        <option value={currentFolder} className="bg-[#111113] text-zinc-200">
-                                          {currentFolder}
-                                        </option>
-                                      )}
-                                      {folderOptions.map((f) => (
-                                        <option key={f.path} value={f.path} className="bg-[#111113] text-zinc-200">
-                                          {f.path}
-                                        </option>
-                                      ))}
-                                    </select>
-                                  </label>
+                                    <Folder size={10} className="text-zinc-500 group-hover/folder:text-zinc-200 shrink-0 transition-colors" />
+                                    <span className="truncate group-hover/folder:underline decoration-zinc-500 underline-offset-2">
+                                      {currentFolder || t('requestModal.rootFolder')}
+                                    </span>
+                                  </button>
                                 </>
                               );
                             }
@@ -830,6 +834,116 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
           )}
         </div>
       )}
+
+      {/* Root Folder Editor Modal */}
+      {editingFolderReq && (() => {
+        const options = editingFolderReq.type === 'movie' ? movieFolders : tvFolders;
+        const currentSaved =
+          editingFolderReq.rootFolder && editingFolderReq.rootFolder !== 'Inconnu'
+            ? editingFolderReq.rootFolder
+            : '';
+        const isSaving = updatingFolderId === editingFolderReq.id;
+
+        const handleSaveFolder = async () => {
+          if (!onUpdateRootFolder || !selectedFolder) return;
+          if (selectedFolder === currentSaved) {
+            setEditingFolderReq(null);
+            return;
+          }
+          setUpdatingFolderId(editingFolderReq.id);
+          try {
+            await onUpdateRootFolder(editingFolderReq.id, selectedFolder);
+            setEditingFolderReq(null);
+          } finally {
+            setUpdatingFolderId(null);
+          }
+        };
+
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm"
+            onClick={() => !isSaving && setEditingFolderReq(null)}
+          >
+            <div
+              ref={folderDialogRef}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="root-folder-modal-title"
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md bg-[#111113] border border-zinc-800 rounded-2xl shadow-2xl overflow-hidden text-left"
+            >
+              <div className="flex items-center justify-between px-5 py-4 border-b border-zinc-800">
+                <div className="min-w-0">
+                  <h3 id="root-folder-modal-title" className="text-sm font-bold text-white flex items-center gap-2">
+                    <Folder size={15} className="text-zinc-300 shrink-0" />
+                    <span>{t('requestModal.rootFolder')}</span>
+                  </h3>
+                  <p className="text-[11px] text-zinc-400 truncate mt-0.5">{editingFolderReq.title}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setEditingFolderReq(null)}
+                  disabled={isSaving}
+                  aria-label={t('common.cancel')}
+                  className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-900 transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              <div className="p-4 space-y-2 max-h-72 overflow-y-auto">
+                {options.map((folder) => {
+                  const isSelected = selectedFolder === folder.path;
+                  const freeLabel = formatFreeSpace(folder.freeSpace);
+                  return (
+                    <button
+                      key={folder.path}
+                      type="button"
+                      onClick={() => setSelectedFolder(folder.path)}
+                      className={`w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                        isSelected
+                          ? 'bg-white/10 border-zinc-400 text-white'
+                          : 'bg-[#09090b] border-zinc-800 text-zinc-300 hover:border-zinc-600 hover:text-white'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <Folder size={14} className={isSelected ? 'text-white shrink-0' : 'text-zinc-500 shrink-0'} />
+                        <div className="min-w-0">
+                          <p className="text-xs font-mono truncate">{folder.path}</p>
+                          {freeLabel && (
+                            <p className="text-[10px] font-mono text-zinc-500">{freeLabel}</p>
+                          )}
+                        </div>
+                      </div>
+                      {isSelected && <Check size={14} className="text-emerald-400 shrink-0" />}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex items-center justify-end gap-2 px-5 py-3.5 border-t border-zinc-800 bg-[#09090b]/50">
+                <button
+                  type="button"
+                  onClick={() => setEditingFolderReq(null)}
+                  disabled={isSaving}
+                  className="px-3.5 py-1.5 rounded-lg bg-[#09090b] hover:bg-zinc-900 border border-zinc-800 text-xs font-semibold text-zinc-300 hover:text-white transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  {t('common.cancel')}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveFolder}
+                  disabled={isSaving || !selectedFolder}
+                  className="px-4 py-1.5 rounded-lg bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  {isSaving && <Loader2 size={12} className="animate-spin" />}
+                  <span>{t('common.save')}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };
