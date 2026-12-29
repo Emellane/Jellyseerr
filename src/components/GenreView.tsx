@@ -56,6 +56,7 @@ export const GenreView: React.FC<GenreViewProps> = ({
   const observerTarget = useRef<HTMLDivElement>(null);
   const loadingMoreLockRef = useRef(false);
   const loadMoreDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const fetchAbortRef = useRef<AbortController | null>(null);
 
   // Map Movie <-> TV TMDB genre IDs when switching mediaType toggle
   const resolveEffectiveGenreId = (id: number, targetType: 'movie' | 'tv'): number => {
@@ -77,10 +78,16 @@ export const GenreView: React.FC<GenreViewProps> = ({
     return tvToMovie[id] ?? id;
   };
 
-  // Fetch items for given page
+  // Fetch items for given page (with AbortController to prevent stale filter overwrites)
   const fetchPage = async (pageNum: number, isInitial: boolean = false) => {
-    if (isInitial) setLoading(true);
-    else setLoadingMore(true);
+    if (isInitial) {
+      if (fetchAbortRef.current) fetchAbortRef.current.abort();
+      fetchAbortRef.current = new AbortController();
+      setLoading(true);
+    } else {
+      setLoadingMore(true);
+    }
+    const signal = fetchAbortRef.current?.signal;
 
     try {
       let url = '';
@@ -111,7 +118,8 @@ export const GenreView: React.FC<GenreViewProps> = ({
       }
 
       const sep = url.includes('?') ? '&' : '?';
-      const res = await fetch(`${url}${sep}lang=${lang}`);
+      const res = await fetch(`${url}${sep}lang=${lang}`, signal ? { signal } : undefined);
+      if (signal?.aborted) return;
       if (res.ok) {
         const data = await res.json();
         const newResults: MediaItem[] = data.results || [];
@@ -133,12 +141,15 @@ export const GenreView: React.FC<GenreViewProps> = ({
           setTotalPages(data.totalPages || 50);
         }
       }
-    } catch (err) {
+    } catch (err: any) {
+      if (err?.name === 'AbortError') return;
       console.error('Erreur lors du chargement des résultats par genre:', err);
     } finally {
-      setLoading(false);
-      setLoadingMore(false);
-      loadingMoreLockRef.current = false;
+      if (!signal?.aborted) {
+        setLoading(false);
+        setLoadingMore(false);
+        loadingMoreLockRef.current = false;
+      }
     }
   };
 
@@ -148,6 +159,12 @@ export const GenreView: React.FC<GenreViewProps> = ({
     setPage(1);
     loadingMoreLockRef.current = false;
     fetchPage(1, true);
+    return () => {
+      if (fetchAbortRef.current) {
+        fetchAbortRef.current.abort();
+        fetchAbortRef.current = null;
+      }
+    };
   }, [filterType, filterId, mediaType, lang]);
 
   // Infinite Scroll Observer (anticipated trigger + debounce + sync lock, matching Movies page)
