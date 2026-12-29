@@ -5924,9 +5924,10 @@ app.post("/api/media/manage/delete-agent", requireAdmin, async (req, res) => {
       if (sonarrClient) {
         const seriesRes = await sonarrClient.getSeries();
         if (seriesRes.ok && Array.isArray(seriesRes.data)) {
-          const sSeries = seriesRes.data.find((s: any) => 
-            (!isNaN(tmdbIdNum) && s.tvdbId === tmdbIdNum) ||
-            (s.title && s.title.toLowerCase() === (title || "").toLowerCase())
+          const cleanTitle = (title || "").trim().toLowerCase();
+          const sSeries = seriesRes.data.find((s: any) =>
+            (!isNaN(tmdbIdNum) && Number(s.tmdbId) > 0 && Number(s.tmdbId) === tmdbIdNum) ||
+            (cleanTitle && s.title && s.title.trim().toLowerCase() === cleanTitle)
           );
           if (sSeries) {
             await sonarrClient.deleteSeries(sSeries.id, true);
@@ -5939,13 +5940,16 @@ app.post("/api/media/manage/delete-agent", requireAdmin, async (req, res) => {
     }
   }
 
-  // Also remove from DB requests
-  db.requests = db.requests.filter((r: MediaRequest) =>
-    r.mediaId !== mediaId &&
-    (r.title || "").toLowerCase() !== (title || "").toLowerCase()
-  );
+  // Also remove matching requests (check type and avoid matching empty titles; reload DB to avoid stale snapshot overwrite)
+  const cleanTitleForReq = (title || "").trim().toLowerCase();
+  const liveDb = getDB();
+  liveDb.requests = liveDb.requests.filter((r: MediaRequest) => {
+    if (r.mediaId === mediaId) return false;
+    if (r.type === mediaType && cleanTitleForReq && (r.title || "").trim().toLowerCase() === cleanTitleForReq) return false;
+    return true;
+  });
 
-  db.logs.unshift({
+  liveDb.logs.unshift({
     id: "log_agent_del_" + Date.now(),
     timestamp: new Date().toISOString(),
     service: serviceName,
@@ -5953,7 +5957,7 @@ app.post("/api/media/manage/delete-agent", requireAdmin, async (req, res) => {
     message: `Média "${title || mediaId}" supprimé de ${serviceName} avec tous les fichiers associés.`
   });
 
-  saveDB(db);
+  saveDB(liveDb);
   invalidateDiscoverCache();
   return res.json({ 
     success: true, 
@@ -5969,10 +5973,12 @@ app.post("/api/media/manage/reset-request", requireAdmin, (req, res) => {
   const { mediaId, title } = body;
   const db = getDB();
 
-  db.requests = db.requests.filter((r: MediaRequest) =>
-    r.mediaId !== mediaId &&
-    (r.title || "").toLowerCase() !== (title || "").toLowerCase()
-  );
+  const cleanTitleForReset = (title || "").trim().toLowerCase();
+  db.requests = db.requests.filter((r: MediaRequest) => {
+    if (r.mediaId === mediaId) return false;
+    if (cleanTitleForReset && (r.title || "").trim().toLowerCase() === cleanTitleForReset) return false;
+    return true;
+  });
 
   db.logs.unshift({
     id: "log_reset_" + Date.now(),

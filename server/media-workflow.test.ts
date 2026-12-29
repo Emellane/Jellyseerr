@@ -38,6 +38,7 @@ interface MockState {
     postCalls: Array<Record<string, any>>;
     putCalls: Array<Record<string, any>>;
     commandCalls: Array<Record<string, any>>;
+    deleteCalls: string[];
     lookupResults: Array<Record<string, any>> | null;
   };
 }
@@ -126,7 +127,7 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
   const mockState: MockState = {
     jellyfin: { failMode: "ok", slowMs: 0, items: [] },
     radarr: { failMode: "ok", slowMs: 0, movies: [], queue: [], addCalls: 0 },
-    sonarr: { failMode: "ok", slowMs: 0, series: [], queue: [], addCalls: 0, postCalls: [], putCalls: [], commandCalls: [], lookupResults: null },
+    sonarr: { failMode: "ok", slowMs: 0, series: [], queue: [], addCalls: 0, postCalls: [], putCalls: [], commandCalls: [], deleteCalls: [], lookupResults: null },
   };
 
   async function apiFetch(pathname: string, init: RequestInit = {}) {
@@ -174,6 +175,7 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
     mockState.sonarr.postCalls = [];
     mockState.sonarr.putCalls = [];
     mockState.sonarr.commandCalls = [];
+    mockState.sonarr.deleteCalls = [];
     mockState.sonarr.lookupResults = null;
     await clearServerCache();
   }
@@ -289,6 +291,10 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
         const idx = mockState.sonarr.series.findIndex((s) => s.id === body.id);
         if (idx >= 0) mockState.sonarr.series[idx] = body;
         return sendJson(res, 200, body);
+      }
+      if (url.pathname.startsWith("/api/v3/series/") && req.method === "DELETE") {
+        mockState.sonarr.deleteCalls.push(url.pathname);
+        return sendJson(res, 200, {});
       }
       if (url.pathname === "/api/v3/command" && req.method === "POST") {
         const body = await readJsonBody(req);
@@ -1725,5 +1731,34 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
     reqItem = listRes.json.requests.find((r: any) => r.id === reqId);
     assert.equal(reqItem.status, "approved", "Successful retry must clear 'error' back to 'approved'");
     assert.equal(reqItem.forwardError, undefined, "Successful retry must clear forwardError");
+  });
+
+  // Scenario 30: delete-agent must NOT confuse tmdbId with tvdbId or wipe same-title opposite-type requests
+  it("30. delete-agent does not delete wrong Sonarr series by confusing tmdbId/tvdbId and preserves opposite-type request", async () => {
+    mockState.sonarr.series = [
+      { id: 217, title: "Looney Tunes", tvdbId: 72514, tmdbId: 0, monitored: true },
+    ];
+    // Create a movie request titled "SharedTitle" and a TV request titled "SharedTitle"
+    const mv = await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({ tmdbId: 888001, title: "SharedTitle", type: "movie" }),
+    });
+    const tv = await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({ tmdbId: 72514, title: "SharedTitle", type: "tv", seasons: [{ seasonNumber: 1, episodeCount: 5 }] }),
+    });
+    assert.equal(mv.status, 201);
+    assert.equal(tv.status, 201);
+
+    const delRes = await apiFetch("/api/media/manage/delete-agent", {
+      method: "POST",
+      body: JSON.stringify({ mediaId: "tv_72514", title: "SharedTitle", type: "tv" }),
+    });
+    assert.equal(delRes.status, 200);
+    assert.equal(mockState.sonarr.deleteCalls.length, 0, "Must NOT delete Sonarr series whose tvdbId equals tmdbId");
+
+    const listRes = await apiFetch("/api/requests");
+    assert.ok(listRes.json.requests.some((r: any) => r.mediaId === "movie_888001"), "Movie request with same title must survive TV delete");
+    assert.ok(!listRes.json.requests.some((r: any) => r.mediaId === "tv_72514"), "Deleted TV request must be removed");
   });
 });
