@@ -5439,9 +5439,18 @@ app.post("/api/requests", requireAuth, (req, res) => {
 
   const db = getDB();
   const cleanMediaId = mediaId || `${type}_${tmdbId}`;
+  const cleanTmdbId =
+    tmdbId !== undefined
+      ? String(tmdbId).trim()
+      : cleanMediaId.replace(/^(movie_|tv_|jellyfin_|radarr_|sonarr_)/, "").trim();
 
-  // Guard against duplicate active requests
-  const alreadyRequested = db.requests.find((r: MediaRequest) => r.mediaId === cleanMediaId);
+  // Guard against duplicate active requests (match mediaId OR type + numeric TMDB ID)
+  const alreadyRequested = db.requests.find((r: MediaRequest) => {
+    if (r.mediaId === cleanMediaId) return true;
+    if (r.type !== type) return false;
+    const existingTmdb = String(r.tmdbId || "").trim();
+    return /^\d+$/.test(existingTmdb) && /^\d+$/.test(cleanTmdbId) && existingTmdb === cleanTmdbId;
+  });
   if (alreadyRequested) {
     return sendApiError(res, 409, "REQUEST_CONFLICT", "Ce média fait déjà l'objet d'une demande active.");
   }

@@ -1159,4 +1159,26 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
     assert.notEqual(locRes.json.items[0].status, "available");
     assert.equal(locRes.json.items[0].status, "requested");
   });
+
+  // Scenario 18: Duplicate request guard blocks same TMDB ID + type even with different mediaId prefix
+  it("18. blocks duplicate request when same TMDB ID and type are sent with different mediaId", async () => {
+    const first = await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({ mediaId: "movie_999001", tmdbId: 999001, title: "Dup Prefix Movie", type: "movie" }),
+    });
+    assert.equal(first.status, 201);
+
+    const dup = await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({ mediaId: "jellyfin_deadbeef", tmdbId: 999001, title: "Dup Prefix Movie", type: "movie" }),
+    });
+    assert.equal(dup.status, 409);
+
+    // Same TMDB ID with different media type (tv) must STILL be allowed
+    const otherType = await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({ mediaId: "tv_999001", tmdbId: 999001, title: "Dup Prefix Series", type: "tv" }),
+    });
+    assert.equal(otherType.status, 201);
+  });
 });
