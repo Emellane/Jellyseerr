@@ -89,7 +89,7 @@ export function apiVersionMiddleware(
  */
 export const apiRateLimiter = rateLimit({
   windowMs: 60 * 1000, // 1 minute
-  limit: 300,
+  limit: Number(process.env.API_RATE_LIMIT) || 300,
   standardHeaders: "draft-7",
   legacyHeaders: false,
   skip: (req) => {
@@ -116,7 +116,7 @@ export const apiRateLimiter = rateLimit({
 
 export const authLoginRateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  limit: 10,
+  limit: Number(process.env.AUTH_RATE_LIMIT) || 10,
   standardHeaders: "draft-7",
   legacyHeaders: false,
   handler: (_req, res) => {

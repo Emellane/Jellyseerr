@@ -147,6 +147,18 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
     return { status: res.status, ok: res.ok, json, res };
   }
 
+  async function waitForRequestStatus(reqId: string, expectedStatus: string, timeoutMs = 5000) {
+    const deadline = Date.now() + timeoutMs;
+    let lastItem: any = null;
+    while (Date.now() < deadline) {
+      const listRes = await apiFetch("/api/requests");
+      lastItem = (listRes.json?.requests || []).find((r: any) => r.id === reqId) || null;
+      if (lastItem && lastItem.status === expectedStatus) return lastItem;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return lastItem;
+  }
+
   async function clearServerCache() {
     await apiFetch("/api/cache/clear/all", { method: "POST" });
   }
@@ -367,6 +379,9 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
         NODE_ENV: "production",
         PORT: String(port),
         SESSION_SECRET: "isolated-test-session-secret-0123456789",
+        // The isolated E2E suite issues hundreds of requests from 127.0.0.1 in under a minute.
+        API_RATE_LIMIT: "5000",
+        AUTH_RATE_LIMIT: "200",
       },
       stdio: ["ignore", "pipe", "pipe"],
     });
@@ -1570,7 +1585,7 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
     });
     assert.equal(approved.status, 200);
 
-    await new Promise((r) => setTimeout(r, 400));
+    const settledItem = await waitForRequestStatus(reqId, "error");
     const wrongPost = mockState.sonarr.postCalls.some(
       (b) => b.title === "Looney Tunes" || Number(b.tvdbId) === 72514 || b.title === "Looney Tunes Show"
     );
@@ -1583,8 +1598,8 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
       "Must log uncertain Sonarr match error"
     );
 
-    const listRes = await apiFetch("/api/requests");
-    const reqItem = listRes.json.requests.find((r: any) => r.id === reqId);
+    const reqItem = settledItem;
+    assert.ok(reqItem, "Request must exist");
     assert.equal(reqItem.status, "error", "Failed forward must mark request status as 'error'");
     assert.ok(
       typeof reqItem.forwardError === "string" && reqItem.forwardError.includes("Correspondance Sonarr incertaine"),
@@ -1678,14 +1693,14 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
       body: JSON.stringify({ status: "approved" }),
     });
 
-    await new Promise((r) => setTimeout(r, 400));
+    const settledItem = await waitForRequestStatus(reqId, "error");
     const wrongPost = mockState.sonarr.postCalls.some(
       (b) => Number(b.tvdbId) === 71173 || b.title === "Battlestar Galactica"
     );
     assert.equal(wrongPost, false, "Must NOT add 1978 series for a 2004 reboot request");
 
-    const listRes = await apiFetch("/api/requests");
-    const reqItem = listRes.json.requests.find((r: any) => r.id === reqId);
+    const reqItem = settledItem;
+    assert.ok(reqItem, "Request must exist");
     assert.equal(reqItem.status, "error");
     assert.ok(reqItem.forwardError && reqItem.forwardError.includes("Correspondance Sonarr incertaine"));
   });
@@ -1713,11 +1728,9 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
       body: JSON.stringify({ status: "approved" }),
     });
 
-    await new Promise((r) => setTimeout(r, 400));
-    let listRes = await apiFetch("/api/requests");
-    let reqItem = listRes.json.requests.find((r: any) => r.id === reqId);
-    assert.equal(reqItem.status, "error", "Failed forward must show status 'error'");
-    assert.ok(reqItem.forwardError, "Failed forward must provide forwardError");
+    let reqItem = await waitForRequestStatus(reqId, "error");
+    assert.equal(reqItem?.status, "error", "Failed forward must show status 'error'");
+    assert.ok(reqItem?.forwardError, "Failed forward must provide forwardError");
 
     // Now Sonarr returns the exact matching series and admin retries via /sync
     mockState.sonarr.lookupResults = [
@@ -1727,7 +1740,7 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
     assert.equal(retryRes.status, 200);
     assert.equal(retryRes.json.success, true);
 
-    listRes = await apiFetch("/api/requests");
+    let listRes = await apiFetch("/api/requests");
     reqItem = listRes.json.requests.find((r: any) => r.id === reqId);
     assert.equal(reqItem.status, "approved", "Successful retry must clear 'error' back to 'approved'");
     assert.equal(reqItem.forwardError, undefined, "Successful retry must clear forwardError");
