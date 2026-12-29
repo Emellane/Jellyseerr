@@ -91,16 +91,9 @@ export class JellyfinClient {
    */
   async getLibraries() {
     const fetchUrl = this.apiKey ? `${this.url}/Library/MediaFolders?api_key=${this.apiKey}` : `${this.url}/Library/MediaFolders`;
-    const res = await requestWithTimeout(fetchUrl, {
-      headers: buildJellyfinHeaders(this.apiKey),
-      timeoutMs: 6000
-    });
-    if (res.ok && res.data?.Items) {
-      return res;
-    }
-    // Fallback to /Items root view
-    const fallbackUrl = this.apiKey ? `${this.url}/Items?api_key=${this.apiKey}` : `${this.url}/Items`;
-    return requestWithTimeout(fallbackUrl, {
+    // Do not fall back to /Items: those are media items, not libraries, and
+    // turning them into libraries creates phantom entries and scans the wrong ids.
+    return requestWithTimeout(fetchUrl, {
       headers: buildJellyfinHeaders(this.apiKey),
       timeoutMs: 6000
     });

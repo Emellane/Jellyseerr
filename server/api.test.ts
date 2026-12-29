@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { requestWithTimeout } from "./clients/http";
-import { resolveArrImageUrl, sanitizeArrImageUrl, buildArrImageProxyUrl } from "./clients/index";
+import { resolveArrImageUrl, sanitizeArrImageUrl, buildArrImageProxyUrl, createJellyfinClient } from "./clients/index";
 import {
   SECRET_MASK,
   maskSettingsSecrets,
@@ -474,5 +474,40 @@ describe("Arr image URL sanitization", () => {
 
     assert.equal(buildArrImageProxyUrl("/MediaCover/../api/v3/system", "radarr"), "");
     assert.equal(buildArrImageProxyUrl("/api/v3/movie", "radarr"), "");
+  });
+});
+
+describe("Jellyfin getLibraries", () => {
+  it("does not fall back to /Items when /Library/MediaFolders fails", async () => {
+    const hits: string[] = [];
+    const server = http.createServer((req, res) => {
+      const path = req.url || "";
+      hits.push(path);
+      if (path.startsWith("/Library/MediaFolders")) {
+        res.writeHead(503, { "Content-Type": "application/json" });
+        return res.end(JSON.stringify({ error: "unavailable" }));
+      }
+      if (path.startsWith("/Items")) {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        return res.end(JSON.stringify({ Items: [{ Id: "movie-1", Name: "A movie", Type: "Movie" }] }));
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+    try {
+      const addr = server.address() as any;
+      const client = createJellyfinClient({
+        jellyfinUrl: `http://127.0.0.1:${addr.port}`,
+        jellyfinApiKey: "test-key",
+        jellyfinEnabled: true,
+      } as any);
+      assert.ok(client, "client should be created");
+      const result = await client!.getLibraries();
+      assert.equal(result.ok, false);
+      assert.equal(hits.some((h) => h.startsWith("/Items")), false, "must not query /Items as a library fallback");
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 });

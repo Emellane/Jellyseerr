@@ -73,7 +73,9 @@ export async function syncJellyfinLibraries(settings: AppSettings): Promise<Jell
       }
       const fetchedIds = new Set(fetched.map((l) => l.id));
       for (const oldLib of existingLibs) {
-        if (oldLib.id.startsWith("jellyfin_lib_") && !fetchedIds.has(oldLib.id)) {
+        const isLegacyJellyfinLib = oldLib.id.startsWith("jellyfin_lib_");
+        const isPlaceholderLib = oldLib.id.startsWith("lib_");
+        if ((isLegacyJellyfinLib || isPlaceholderLib) && !fetchedIds.has(oldLib.id)) {
           db.run("DELETE FROM libraries WHERE id = ?", [oldLib.id]);
         }
       }
