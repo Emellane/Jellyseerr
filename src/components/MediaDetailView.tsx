@@ -299,7 +299,7 @@ export default function MediaDetailView({
   const [loadingTrailer, setLoadingTrailer] = useState(false);
   const { t, lang, formatDate } = useI18n();
   const [showManageModal, setShowManageModal] = useState(false);
-  const isAdmin = Boolean(currentUser && (currentUser.role === 'admin' || currentUser.permissions?.canManageSettings));
+  const isAdmin = Boolean(currentUser && currentUser.role === 'admin');
   const [showWebPlayer, setShowWebPlayer] = useState(false);
   const [playerTargetEpisode, setPlayerTargetEpisode] = useState<{ seasonNumber?: number; episodeNumber?: number } | undefined>(undefined);
   const [showInteractiveSearch, setShowInteractiveSearch] = useState(false);

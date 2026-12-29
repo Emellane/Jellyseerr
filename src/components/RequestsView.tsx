@@ -111,10 +111,9 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
     return `${Math.round(gb)} Go`;
   };
 
-  const isAdmin = Boolean(
-    currentUser && (currentUser.role === 'admin' || currentUser.permissions?.canManageSettings)
-  );
-  const canApprove = Boolean(isAdmin || currentUser?.permissions?.canApprove);
+  const isAdmin = Boolean(currentUser && currentUser.role === 'admin');
+  // Approval endpoints require role === 'admin' on the server; a canApprove flag alone returns 403.
+  const canApprove = isAdmin;
 
   // Auto-clear delete confirmation after 3.5s
   useEffect(() => {

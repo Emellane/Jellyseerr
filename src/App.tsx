@@ -209,7 +209,8 @@ export default function App() {
 
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
-  const isAdmin = Boolean(currentUser && (currentUser.role === 'admin' || currentUser.permissions?.canManageSettings));
+  // The server gates admin endpoints on session.role === 'admin'; permission flags alone cannot grant admin access.
+  const isAdmin = Boolean(currentUser && currentUser.role === 'admin');
   const ADMIN_ONLY_TABS = new Set(['downloads', 'jobs', 'logs', 'users', 'settings']);
 
   const handleTabSelect = (tab: typeof activeTab) => {
@@ -257,7 +258,7 @@ export default function App() {
         triggerNotification('success', t('toast.welcome', { name: data.user.username }));
 
         // Refresh only endpoints allowed for this user role (prevents 403 for Members)
-        const loggedIsAdmin = data.user.role === 'admin' || Boolean(data.user.permissions?.canManageSettings);
+        const loggedIsAdmin = data.user.role === 'admin';
         fetchDiscover();
         fetchRequests();
         fetchStats();
@@ -1200,7 +1201,7 @@ export default function App() {
   // Admin triggers: Update root folder of a pending request before approval
   const handleUpdateRootFolder = async (id: string, newRootFolder: string) => {
     if (!newRootFolder) return;
-    if (currentUser && !currentUser.permissions.canApprove && currentUser.role !== 'admin') {
+    if (currentUser && currentUser.role !== 'admin') {
       triggerNotification('error', t('toast.permNoModify'));
       return;
     }
@@ -1230,7 +1231,7 @@ export default function App() {
 
   // Admin triggers: Approve Request
   const handleApprove = async (id: string) => {
-    if (currentUser && !currentUser.permissions.canApprove) {
+    if (currentUser && currentUser.role !== 'admin') {
       triggerNotification('error', t('toast.permNoApprove'));
       return;
     }
@@ -1268,7 +1269,7 @@ export default function App() {
 
   // Admin triggers: Update Status per season for TV shows
   const handleUpdateSeasonStatus = async (reqId: string, seasonNumber: number, newStatus: 'approved' | 'declined' | 'pending') => {
-    if (currentUser && !currentUser.permissions.canApprove) {
+    if (currentUser && currentUser.role !== 'admin') {
       triggerNotification('error', t('toast.permNoModify'));
       return;
     }
@@ -1323,11 +1324,7 @@ export default function App() {
   // Admin triggers: Refuser/Supprimer Request
   // Confirmation is handled inline by RequestsView (trash button -> Confirmer).
   const handleDelete = async (id: string) => {
-    if (currentUser && !currentUser.permissions?.canReject) {
-      triggerNotification('error', t('toast.permNoDelete'));
-      return;
-    }
-
+    // The server allows admins, and owners for their own pending request; it returns a clear 403 otherwise.
     setRequests(prev => prev.filter(r => r.id !== id));
 
     try {
@@ -2298,7 +2295,7 @@ export default function App() {
                 >
                   <RefreshCw size={13} /> {t('common.sync')}
                 </button>
-                {currentUser && (currentUser.role === 'admin' || currentUser.permissions.canManageSettings) ? (
+                {currentUser && currentUser.role === 'admin' ? (
                   <button
                     onClick={() => {
                       setUserForm({
@@ -2348,7 +2345,7 @@ export default function App() {
                   </thead>
                   <tbody className="divide-y divide-gray-800/50">
                     {users.map((u) => {
-                      const canModify = currentUser && (currentUser.role === 'admin' || currentUser.permissions.canManageSettings);
+                      const canModify = Boolean(currentUser && currentUser.role === 'admin');
                       const isMainAdmin = u.email === "hley59@gmail.com";
 
                       // Toggle helper

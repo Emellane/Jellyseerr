@@ -178,7 +178,7 @@ export const RequestCollectionModal: React.FC<RequestCollectionModalProps> = ({
     }
   };
 
-  const isAdmin = currentUser?.role === 'admin' || currentUser?.permissions.canApprove;
+  const isAdmin = currentUser?.role === 'admin';
 
   return (
     <AnimatePresence>
