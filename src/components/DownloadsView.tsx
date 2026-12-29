@@ -25,6 +25,7 @@ import {
 import { InteractiveReleaseSearch } from './InteractiveReleaseSearch';
 import { MediaItem } from '../types';
 import { useI18n } from '../i18n';
+import { getApiErrorMessage } from '../lib/apiError';
 
 export interface DownloadItem {
   id: string;
@@ -103,6 +104,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [busyHash, setBusyHash] = useState<string | null>(null);
   const [confirmDeleteHash, setConfirmDeleteHash] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!confirmDeleteHash) return;
@@ -112,6 +114,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
 
   const handleQbitAction = async (hash: string, action: 'pause' | 'resume' | 'delete', deleteFiles = false) => {
     setBusyHash(hash);
+    setActionError(null);
     try {
       const res = await fetch(`/api/downloads/qbit/${action}`, {
         method: 'POST',
@@ -120,7 +123,12 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
       });
       if (res.ok) {
         onRefresh();
+      } else {
+        const data = await res.json().catch(() => null);
+        setActionError(getApiErrorMessage(data, "Échec de l'action sur le torrent."));
       }
+    } catch {
+      setActionError("Impossible de joindre le serveur pour l'action sur le torrent.");
     } finally {
       setBusyHash(null);
     }
@@ -296,6 +304,15 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
             </button>
           </div>
         </div>
+
+        {actionError && (
+          <div role="alert" className="flex items-center justify-between gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+            <span className="flex items-center gap-2"><AlertCircle size={14} className="flex-shrink-0" />{actionError}</span>
+            <button onClick={() => setActionError(null)} aria-label="Fermer" className="text-rose-200 hover:text-white cursor-pointer">
+              <X size={14} />
+            </button>
+          </div>
+        )}
 
         {/* Compact 4-Column KPI Strip */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
