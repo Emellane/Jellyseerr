@@ -82,10 +82,11 @@ export default function RequestModal({
 
   useEffect(() => {
     if (!isOpen) return;
+    let active = true;
     fetch('/api/media/qualityprofiles')
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
-        if (data) {
+        if (active && data) {
           setDetectedServiceProfiles({
             radarr: Array.isArray(data.radarr) ? data.radarr : [],
             sonarr: Array.isArray(data.sonarr) ? data.sonarr : [],
@@ -93,6 +94,7 @@ export default function RequestModal({
         }
       })
       .catch(() => {});
+    return () => { active = false; };
   }, [isOpen]);
 
   useEffect(() => {

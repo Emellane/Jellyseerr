@@ -118,6 +118,7 @@ export function formatRelativeNextRun(nextDate: Date | null): string {
  * Active running jobs map
  */
 const activeJobsMap = new Map<string, { startTime: string; progress?: number; currentStep?: string }>();
+const runningJobIds = new Set<string>();
 let activeScanJobId: string | null = null;
 
 export function setActiveJobState(jobId: string, state: { progress?: number; currentStep?: string } | null) {
@@ -194,6 +195,14 @@ export async function executeJob(jobId: string, isManual = false): Promise<{ suc
     throw new Error(`Tâche ${jobId} non trouvée`);
   }
 
+  if (runningJobIds.has(jobId)) {
+    return {
+      success: false,
+      message: `La tâche "${job.name}" est déjà en cours d'exécution.`
+    };
+  }
+  runningJobIds.add(jobId);
+
   const triggerType = isManual ? "Exécution manuelle" : "Exécution planifiée";
   const logPrefix = `[TÂCHES] ${triggerType} : "${job.name}"`;
 
@@ -262,6 +271,7 @@ export async function executeJob(jobId: string, isManual = false): Promise<{ suc
     });
     throw err;
   } finally {
+    runningJobIds.delete(jobId);
     // Clear active status after a short delay
     setTimeout(() => {
       activeJobsMap.delete(jobId);

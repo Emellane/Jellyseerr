@@ -2584,9 +2584,17 @@ app.get("/api/jellyfin/playback", requireAuth, async (req, res) => {
 // Proxy Jellyfin HLS playlists & segments (master.m3u8, main.m3u8, .ts, .m4s)
 app.get("/api/jellyfin/hls/:itemId/*", requireAuth, async (req, res) => {
   const { itemId } = req.params;
-  const subpath = (req.params as any)[0] || "master.m3u8";
+  const subpath = String((req.params as any)[0] || "master.m3u8");
   if (!/^[a-zA-Z0-9_-]+$/.test(itemId)) {
     return res.status(400).send("Invalid item ID");
+  }
+  if (
+    subpath.startsWith("/") ||
+    subpath.includes("..") ||
+    subpath.includes("\\") ||
+    !/^[a-zA-Z0-9_./-]+$/.test(subpath)
+  ) {
+    return res.status(400).send("Invalid HLS path");
   }
 
   const db = getDB();
