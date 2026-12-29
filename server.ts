@@ -281,11 +281,9 @@ function resolveSessionUser(req: express.Request): SessionPayload | null {
   const session = getRequestSession(req);
   if (!session) return null;
   const db = getDB();
-  const user = (db.users || []).find(
-    (u: User) =>
-      u.id === session.id ||
-      (u.username || "").toLowerCase() === (session.username || "").toLowerCase()
-  );
+  // Match strictly by the immutable user id: falling back to the username would let a
+  // token from a deleted account resolve to a newly created account with the same name.
+  const user = (db.users || []).find((u: User) => u.id === session.id);
   if (!user) return null;
   const fresh: SessionPayload = {
     ...session,
@@ -7463,7 +7461,7 @@ app.get("/api/auth/me", (req, res) => {
     });
   }
   const db = getDB();
-  const user = (db.users || []).find((u: User) => u.id === session.id || u.username.toLowerCase() === session.username.toLowerCase());
+  const user = (db.users || []).find((u: User) => u.id === session.id);
   if (!user) {
     clearSessionCookie(res);
     return res.status(401).json({

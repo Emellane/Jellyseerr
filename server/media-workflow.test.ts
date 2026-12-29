@@ -2994,4 +2994,29 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
       });
     }
   });
+
+  // Scenario 52: a deleted user's session must not resolve to a recreated account with the same username
+  it("52. a deleted user's session cannot be rebound to a new account sharing its username", async () => {
+    const userBCookie = await loginUserB();
+    const usersRes = await apiFetch("/api/users");
+    const userB = usersRes.json.users.find((u: any) => u.username === "UserB");
+    assert.ok(userB, "UserB must exist after login");
+
+    const delRes = await apiFetch(`/api/users/${encodeURIComponent(userB.id)}`, { method: "DELETE" });
+    assert.equal(delRes.status, 200);
+
+    const recreated = await apiFetch("/api/users", {
+      method: "POST",
+      body: JSON.stringify({ username: "UserB", email: "recreated-userb@example.com", role: "admin" }),
+    });
+    assert.equal(recreated.status, 201);
+    try {
+      const meRes = await fetch(`${baseUrl}/api/auth/me`, { headers: { Cookie: userBCookie } });
+      assert.equal(meRes.status, 401, "Deleted user's session token must be rejected");
+      const adminRes = await fetch(`${baseUrl}/api/users`, { headers: { Cookie: userBCookie } });
+      assert.equal(adminRes.status, 401, "Deleted user's token must not inherit the recreated account's admin role");
+    } finally {
+      await apiFetch(`/api/users/${encodeURIComponent(recreated.json.user.id)}`, { method: "DELETE" });
+    }
+  });
 });
