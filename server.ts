@@ -2372,8 +2372,12 @@ app.get("/api/jellyfin/image/:itemId", async (req, res) => {
 
 // Helper: Resolve first Jellyfin admin/active user ID for /Users/{userId}/Items playback calls
 let cachedJellyfinUserId: string | null = null;
+let cachedJellyfinUserCacheKey = "";
 async function getJellyfinDefaultUserId(baseUrl: string, apiKey: string): Promise<string | null> {
-  if (cachedJellyfinUserId) return cachedJellyfinUserId;
+  // Tie the cached user id to the Jellyfin server/API key it came from, so changing the
+  // configured Jellyfin URL or API key never reuses a user id from the previous server.
+  const cacheKey = `${baseUrl}\u0000${apiKey}`;
+  if (cachedJellyfinUserId && cachedJellyfinUserCacheKey === cacheKey) return cachedJellyfinUserId;
   try {
     const res = await fetch(`${baseUrl}/Users`, { headers: buildJellyfinHeaders(apiKey), signal: AbortSignal.timeout(10000) });
     if (!res.ok) return null;
@@ -2381,6 +2385,7 @@ async function getJellyfinDefaultUserId(baseUrl: string, apiKey: string): Promis
     if (Array.isArray(usersList) && usersList.length > 0) {
       const admin = usersList.find((u) => u?.Policy?.IsAdministrator) || usersList[0];
       cachedJellyfinUserId = admin?.Id || null;
+      cachedJellyfinUserCacheKey = cachedJellyfinUserId ? cacheKey : "";
       return cachedJellyfinUserId;
     }
   } catch {
@@ -2448,6 +2453,7 @@ app.get("/api/jellyfin/playback", requireAuth, async (req, res) => {
         if (searchRes.status === 401 || searchRes.status === 403) {
           jellyfinAuthFailedStatus = searchRes.status;
           cachedJellyfinUserId = null;
+          cachedJellyfinUserCacheKey = "";
           return [];
         }
         if (searchRes.ok) {
@@ -2588,6 +2594,7 @@ app.get("/api/jellyfin/playback", requireAuth, async (req, res) => {
     if (!itemRes.ok) {
       if (itemRes.status === 401 || itemRes.status === 403) {
         cachedJellyfinUserId = null;
+        cachedJellyfinUserCacheKey = "";
       }
       const mapped = classifyJellyfinAuthError(itemRes.status);
       if (itemRes.status === 404) {

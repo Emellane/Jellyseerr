@@ -235,7 +235,27 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
         return sendJson(res, 200, []);
       }
       if (url.pathname === "/Users") {
+        const token = String(req.headers["x-emby-token"] || "");
+        if (token === "mock-jf-key-2") {
+          return sendJson(res, 200, [{ Id: "jf-admin-2", Name: "NewAdmin", Policy: { IsAdministrator: true } }]);
+        }
         return sendJson(res, 200, [{ Id: "jf-admin-1", Name: "TestAdmin", Policy: { IsAdministrator: true } }]);
+      }
+      const userItemMatch = url.pathname.match(/^\/Users\/([^/]+)\/Items\/([^/]+)$/);
+      if (userItemMatch) {
+        const token = String(req.headers["x-emby-token"] || "");
+        const expectedUser = token === "mock-jf-key-2" ? "jf-admin-2" : "jf-admin-1";
+        if (userItemMatch[1] !== expectedUser) {
+          return sendJson(res, 404, { error: "User not found" });
+        }
+        const itemId = decodeURIComponent(userItemMatch[2]);
+        return sendJson(res, 200, {
+          Id: itemId,
+          Name: "Playback Cache Movie",
+          Type: "Movie",
+          MediaSources: [{ Id: `src-${itemId}`, Container: "mkv", MediaStreams: [] }],
+          UserData: {},
+        });
       }
       if (url.pathname.endsWith("/Items") || url.pathname === "/Items") {
         return sendJson(res, 200, { Items: mockState.jellyfin.items, TotalRecordCount: mockState.jellyfin.items.length });
@@ -2945,5 +2965,33 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
       !(seriesAfterThird.json.results || []).some((s: any) => String(s.id) === "sonarr_8001"),
       "an empty successful Sonarr library must prune stale sonarr_* rows"
     );
+  });
+
+  // Scenario 51: cached Jellyfin default user id must follow Jellyfin server/API key changes
+  it("51. playback does not reuse the previous Jellyfin user id after Jellyfin settings change", async () => {
+    const first = await apiFetch("/api/jellyfin/playback?type=movie&jellyfinId=jf-movie-cache-1");
+    assert.equal(first.status, 200, "initial playback must resolve the default Jellyfin user");
+    assert.equal(first.json.itemId, "jf-movie-cache-1");
+
+    const settingsRes = await apiFetch("/api/settings", {
+      method: "POST",
+      body: JSON.stringify({ jellyfinApiKey: "mock-jf-key-2" }),
+    });
+    assert.equal(settingsRes.status, 200, "admin must be able to update the Jellyfin API key");
+
+    try {
+      const second = await apiFetch("/api/jellyfin/playback?type=movie&jellyfinId=jf-movie-cache-1");
+      assert.equal(
+        second.status,
+        200,
+        "playback must resolve the default user for the new Jellyfin settings instead of a stale cached id"
+      );
+      assert.equal(second.json.itemId, "jf-movie-cache-1");
+    } finally {
+      await apiFetch("/api/settings", {
+        method: "POST",
+        body: JSON.stringify({ jellyfinApiKey: "mock-jf-key" }),
+      });
+    }
   });
 });
