@@ -5156,6 +5156,7 @@ async function syncRequestsWithAgents(db: any): Promise<boolean> {
           // Match with our requests
           db.requests = db.requests.map((req: MediaRequest) => {
             if (req.type !== "movie") return req;
+            if (req.status === "declined") return req;
 
             const rawTmdb = req.tmdbId || (req.mediaId || "").replace(/^movie_/, "");
             const tmdbId = parseInt(String(rawTmdb), 10);
@@ -5224,15 +5225,15 @@ async function syncRequestsWithAgents(db: any): Promise<boolean> {
           // Match with our requests
           db.requests = db.requests.map((req: MediaRequest) => {
             if (req.type !== "tv") return req;
+            if (req.status === "declined") return req;
 
             const rawId = String(req.tmdbId || (req.mediaId || "").replace(/^tv_/, "")).trim();
             const idNum = parseInt(rawId, 10);
             const normReqTitle = (req.title || "").toLowerCase().trim();
             const sSeries = sonarrSeries.find((s: any) => {
-              if (!isNaN(idNum) && s.tmdbId) {
-                return s.tmdbId === idNum;
+              if (!isNaN(idNum) && Number(s.tmdbId) > 0) {
+                return Number(s.tmdbId) === idNum;
               }
-              if (!isNaN(idNum) && s.tvdbId === idNum) return true;
               const sTitleLower = (s.title || "").toLowerCase().trim();
               const altMatch = Array.isArray(s.alternateTitles) && s.alternateTitles.some((a: any) => (a.title || "").toLowerCase().trim() === normReqTitle);
               return Boolean((normReqTitle && sTitleLower === normReqTitle) || altMatch);
@@ -5337,6 +5338,37 @@ async function syncRequestsWithAgents(db: any): Promise<boolean> {
   return modified;
 }
 
+// Shared helper: merge only status/progress diffs from a synced snapshot into a fresh live DB,
+// never overwriting a request that was declined before or during the sync.
+function applySyncedRequestDiffs(
+  snapshotRequests: MediaRequest[],
+  beforeMap: Map<string, MediaRequest["status"]>,
+  liveDb: any
+): { updatedCount: number; liveChanged: boolean } {
+  const syncedById = new Map<string, MediaRequest>(
+    snapshotRequests.map((r: MediaRequest) => [r.id, r])
+  );
+  let updatedCount = 0;
+  let liveChanged = false;
+  for (const reqItem of liveDb.requests || []) {
+    if (reqItem.status === "declined") continue;
+    const synced = syncedById.get(reqItem.id);
+    if (!synced) continue;
+    if (beforeMap.get(reqItem.id) !== synced.status || reqItem.progress !== synced.progress) {
+      if (reqItem.status !== synced.status) {
+        reqItem.status = synced.status;
+        updatedCount++;
+        liveChanged = true;
+      }
+      if (synced.progress !== undefined && reqItem.progress !== synced.progress) {
+        reqItem.progress = synced.progress;
+        liveChanged = true;
+      }
+    }
+  }
+  return { updatedCount, liveChanged };
+}
+
 // Background non-blocking requests sync (prevents /api/requests from blocking Discover initial render)
 let lastRequestsBgSyncAt = 0;
 let requestsBgSyncInFlight = false;
@@ -5346,10 +5378,23 @@ function triggerBackgroundRequestsSync() {
   if (Date.now() - lastRequestsBgSyncAt < 15_000) return;
   requestsBgSyncInFlight = true;
   lastRequestsBgSyncAt = Date.now();
-  const db = getDB();
-  syncRequestsWithAgents(db)
+  const initialDb = getDB();
+  const snapshotDb = {
+    ...initialDb,
+    requests: (initialDb.requests || []).map((r: MediaRequest) => ({ ...r })),
+  };
+  const beforeMap = new Map<string, MediaRequest["status"]>(
+    snapshotDb.requests.map((r: MediaRequest) => [r.id, r.status])
+  );
+  syncRequestsWithAgents(snapshotDb)
     .then((modified) => {
-      if (modified) saveDB(db);
+      if (!modified) return;
+      const liveDb = getDB();
+      const { liveChanged } = applySyncedRequestDiffs(snapshotDb.requests, beforeMap, liveDb);
+      if (liveChanged) {
+        saveDB(liveDb);
+        invalidateDiscoverCache();
+      }
     })
     .catch((err) => console.warn("Background requests sync error:", err))
     .finally(() => {
@@ -5460,33 +5505,18 @@ app.post("/api/requests/sync", requireAdmin, async (_req, res) => {
       ...initialDb,
       requests: (initialDb.requests || []).map((r: MediaRequest) => ({ ...r })),
     };
-    const beforeMap = new Map(snapshotDb.requests.map((r: MediaRequest) => [r.id, r.status]));
+    const beforeMap = new Map<string, MediaRequest["status"]>(
+      snapshotDb.requests.map((r: MediaRequest) => [r.id, r.status])
+    );
     const modified = await syncRequestsWithAgents(snapshotDb);
 
     // Reload fresh DB after await so concurrent request/setting/user writes are never lost
     const liveDb = getDB();
     let updatedCount = 0;
     if (modified) {
-      const syncedById = new Map<string, MediaRequest>(
-        snapshotDb.requests.map((r: MediaRequest) => [r.id, r])
-      );
-      let liveChanged = false;
-      for (const reqItem of liveDb.requests || []) {
-        const synced = syncedById.get(reqItem.id);
-        if (!synced) continue;
-        if (beforeMap.get(reqItem.id) !== synced.status || reqItem.progress !== synced.progress) {
-          if (reqItem.status !== synced.status) {
-            reqItem.status = synced.status;
-            updatedCount++;
-            liveChanged = true;
-          }
-          if (synced.progress !== undefined && reqItem.progress !== synced.progress) {
-            reqItem.progress = synced.progress;
-            liveChanged = true;
-          }
-        }
-      }
-      if (liveChanged) {
+      const result = applySyncedRequestDiffs(snapshotDb.requests, beforeMap, liveDb);
+      updatedCount = result.updatedCount;
+      if (result.liveChanged) {
         saveDB(liveDb);
         invalidateDiscoverCache();
       }

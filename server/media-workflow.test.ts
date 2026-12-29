@@ -1886,4 +1886,56 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
       mockState.sonarr.slowMs = 0;
     }
   });
+
+  // Scenario 34: Request declined before or during sync is never overwritten by Radarr/Sonarr
+  it("34. never overwrites a request that is declined before or concurrently during POST /api/requests/sync", async () => {
+    const created = await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({
+        tmdbId: 777200,
+        title: "Declined During Sync Series",
+        type: "tv",
+        seasons: [{ seasonNumber: 1, episodeCount: 10 }],
+      }),
+    });
+    const reqId = created.json.request.id;
+
+    mockState.sonarr.series = [
+      {
+        id: 720,
+        title: "Declined During Sync Series",
+        tmdbId: 777200,
+        tvdbId: 777200,
+        monitored: true,
+        statistics: { episodeFileCount: 10, totalEpisodeCount: 10, percentOfEpisodes: 100 },
+      },
+    ];
+    mockState.sonarr.failMode = "slow";
+    mockState.sonarr.slowMs = 350;
+
+    try {
+      const syncPromise = apiFetch("/api/requests/sync", { method: "POST" });
+      await new Promise((r) => setTimeout(r, 80));
+      const decRes = await apiFetch(`/api/requests/${reqId}`, {
+        method: "PUT",
+        body: JSON.stringify({ status: "declined" }),
+      });
+      assert.equal(decRes.status, 200);
+
+      const syncRes = await syncPromise;
+      assert.equal(syncRes.status, 200);
+      const after = (syncRes.json.requests || []).find((r: any) => r.id === reqId);
+      assert.equal(after.status, "declined", "Request declined during sync must NOT be overwritten to available");
+
+      // Second sync while already declined must also keep it declined
+      mockState.sonarr.failMode = "ok";
+      mockState.sonarr.slowMs = 0;
+      const syncRes2 = await apiFetch("/api/requests/sync", { method: "POST" });
+      const after2 = (syncRes2.json.requests || []).find((r: any) => r.id === reqId);
+      assert.equal(after2.status, "declined", "Already-declined request must NOT be overwritten by Sonarr sync");
+    } finally {
+      mockState.sonarr.failMode = "ok";
+      mockState.sonarr.slowMs = 0;
+    }
+  });
 });
