@@ -2611,4 +2611,86 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
     mockState.radarr.movies = [];
     mockState.sonarr.series = [];
   });
+
+  // Scenario 47: a slower sync finishing after a newer sync must not overwrite newer status/progress
+  it("47. an older slow sync cannot revert status or progress written by a newer sync", async () => {
+    const tmdbId = 889201;
+    mockState.radarr.movies = [{ id: 4701, tmdbId, title: "Sync Race Movie", year: 2024, hasFile: false }];
+    mockState.radarr.queue = [
+      { movieId: 4701, title: "Sync Race Movie", size: 1000, sizeleft: 100, status: "downloading" },
+    ]; // 90%
+    const created = await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({ tmdbId, title: "Sync Race Movie", releaseYear: "2024", type: "movie" }),
+    });
+    assert.equal(created.status, 201);
+    const reqId = created.json.request.id;
+
+    // Slow sync A starts while Radarr is slow: its snapshot is taken now (status pending).
+    mockState.radarr.failMode = "slow";
+    mockState.radarr.slowMs = 500;
+    const slowSyncPromise = apiFetch("/api/requests/sync", { method: "POST" });
+    await new Promise((r) => setTimeout(r, 80));
+
+    // Fast sync B completes first and stores the current upstream state (downloading, 90%).
+    mockState.radarr.failMode = "ok";
+    mockState.radarr.slowMs = 0;
+    const fastSync = await apiFetch("/api/requests/sync", { method: "POST" });
+    assert.equal(fastSync.status, 200);
+    const afterFast = (fastSync.json.requests || []).find((r: any) => r.id === reqId);
+    assert.ok(afterFast);
+    assert.equal(afterFast.status, "downloading");
+    assert.equal(afterFast.progress, 90);
+
+    // The slow sync's Radarr calls now resolve with an older/lower queue report (10%).
+    mockState.radarr.queue = [
+      { movieId: 4701, title: "Sync Race Movie", size: 1000, sizeleft: 900, status: "downloading" },
+    ]; // 10%
+    const slowRes = await slowSyncPromise;
+    assert.equal(slowRes.status, 200);
+    const afterSlow = (slowRes.json.requests || []).find((r: any) => r.id === reqId);
+    assert.ok(afterSlow);
+    assert.equal(afterSlow.status, "downloading");
+    assert.equal(afterSlow.progress, 90, "Older sync must not overwrite fresher 90% progress with its stale 10% snapshot");
+
+    // Same for a status transition: an older sync must not revert a fresher status from another sync.
+    mockState.radarr.queue = [];
+    const created2 = await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({ tmdbId: 889202, title: "Sync Status Race Movie", releaseYear: "2024", type: "movie" }),
+    });
+    assert.equal(created2.status, 201);
+    const req2Id = created2.json.request.id;
+    // Request in error state: a sync with a Radarr entry and an empty queue rewrites it to "approved".
+    const setError = await apiFetch(`/api/requests/${req2Id}`, {
+      method: "PUT",
+      body: JSON.stringify({ status: "error" }),
+    });
+    assert.equal(setError.status, 200);
+    mockState.radarr.movies = [{ id: 4702, tmdbId: 889202, title: "Sync Status Race Movie", year: 2024, hasFile: false }];
+    mockState.radarr.failMode = "slow";
+    mockState.radarr.slowMs = 500;
+    const slowSync2 = apiFetch("/api/requests/sync", { method: "POST" });
+    await new Promise((r) => setTimeout(r, 80));
+    // Faster sync first records the movie as downloading at 50%.
+    mockState.radarr.failMode = "ok";
+    mockState.radarr.slowMs = 0;
+    mockState.radarr.queue = [
+      { movieId: 4702, title: "Sync Status Race Movie", size: 1000, sizeleft: 500, status: "downloading" },
+    ];
+    const fastSync2 = await apiFetch("/api/requests/sync", { method: "POST" });
+    assert.equal(fastSync2.status, 200);
+    const afterFast2 = (fastSync2.json.requests || []).find((r: any) => r.id === req2Id);
+    assert.ok(afterFast2);
+    assert.equal(afterFast2.status, "downloading");
+    assert.equal(afterFast2.progress, 50);
+    // The slow sync resolves with the old empty queue and would rewrite the status back to "approved".
+    mockState.radarr.queue = [];
+    const slowRes2 = await slowSync2;
+    assert.equal(slowRes2.status, 200);
+    const afterSlow2 = (slowRes2.json.requests || []).find((r: any) => r.id === req2Id);
+    assert.ok(afterSlow2);
+    assert.equal(afterSlow2.status, "downloading", "Older sync must not reset fresher downloading to its stale approved snapshot");
+    assert.equal(afterSlow2.progress, 50, "Older sync must not reset fresher progress to its stale 0 snapshot");
+  });
 });

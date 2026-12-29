@@ -5488,11 +5488,19 @@ async function syncRequestsWithAgents(db: any): Promise<boolean> {
   return modified;
 }
 
-// Shared helper: merge only status/progress diffs from a synced snapshot into a fresh live DB,
-// never overwriting a request that was declined before or during the sync.
+interface SyncedRequestBeforeState {
+  status: MediaRequest["status"];
+  progress?: number;
+}
+
+// Shared helper: merge only status/progress diffs from a synced snapshot into a fresh live DB.
+// A field is applied only when the live request still holds the value it had when the snapshot
+// was taken. This never overwrites a request declined before or during the sync, and never
+// reverts a newer status/progress written concurrently (admin action, forward result, or a
+// faster sync finishing first).
 function applySyncedRequestDiffs(
   snapshotRequests: MediaRequest[],
-  beforeMap: Map<string, MediaRequest["status"]>,
+  beforeMap: Map<string, SyncedRequestBeforeState>,
   liveDb: any
 ): { updatedCount: number; liveChanged: boolean } {
   const syncedById = new Map<string, MediaRequest>(
@@ -5503,17 +5511,21 @@ function applySyncedRequestDiffs(
   for (const reqItem of liveDb.requests || []) {
     if (reqItem.status === "declined") continue;
     const synced = syncedById.get(reqItem.id);
-    if (!synced) continue;
-    if (beforeMap.get(reqItem.id) !== synced.status || reqItem.progress !== synced.progress) {
-      if (reqItem.status !== synced.status) {
-        reqItem.status = synced.status;
-        updatedCount++;
-        liveChanged = true;
-      }
-      if (synced.progress !== undefined && reqItem.progress !== synced.progress) {
-        reqItem.progress = synced.progress;
-        liveChanged = true;
-      }
+    const before = beforeMap.get(reqItem.id);
+    if (!synced || !before) continue;
+    if (synced.status !== before.status && reqItem.status === before.status) {
+      reqItem.status = synced.status;
+      updatedCount++;
+      liveChanged = true;
+    }
+    if (
+      synced.progress !== undefined &&
+      synced.progress !== before.progress &&
+      reqItem.progress === before.progress &&
+      reqItem.status === synced.status
+    ) {
+      reqItem.progress = synced.progress;
+      liveChanged = true;
     }
   }
   return { updatedCount, liveChanged };
@@ -5533,8 +5545,8 @@ function triggerBackgroundRequestsSync() {
     ...initialDb,
     requests: (initialDb.requests || []).map((r: MediaRequest) => ({ ...r })),
   };
-  const beforeMap = new Map<string, MediaRequest["status"]>(
-    snapshotDb.requests.map((r: MediaRequest) => [r.id, r.status])
+  const beforeMap = new Map<string, SyncedRequestBeforeState>(
+    snapshotDb.requests.map((r: MediaRequest) => [r.id, { status: r.status, progress: r.progress }])
   );
   syncRequestsWithAgents(snapshotDb)
     .then((modified) => {
@@ -5655,8 +5667,8 @@ app.post("/api/requests/sync", requireAdmin, async (_req, res) => {
       ...initialDb,
       requests: (initialDb.requests || []).map((r: MediaRequest) => ({ ...r })),
     };
-    const beforeMap = new Map<string, MediaRequest["status"]>(
-      snapshotDb.requests.map((r: MediaRequest) => [r.id, r.status])
+    const beforeMap = new Map<string, SyncedRequestBeforeState>(
+      snapshotDb.requests.map((r: MediaRequest) => [r.id, { status: r.status, progress: r.progress }])
     );
     const modified = await syncRequestsWithAgents(snapshotDb);
 
