@@ -5417,6 +5417,8 @@ app.post("/api/requests", requireAuth, (req, res) => {
         }
         saveDB(liveDb);
       }
+    }).catch((err: any) => {
+      console.error(`Auto-approve forwardRequestToAgent failed for "${newRequest.title}":`, err?.message || err);
     });
   }
 
@@ -5501,6 +5503,8 @@ app.put("/api/requests/:id", requireAdmin, (req, res) => {
           }
           saveDB(liveDb);
         }
+      }).catch((err: any) => {
+        console.error(`Manual approve forwardRequestToAgent failed for "${request.title}":`, err?.message || err);
       });
     }
   }
@@ -5540,7 +5544,7 @@ app.delete("/api/requests/:id", requireAuth, (req, res) => {
     timestamp: new Date().toISOString(),
     service: "Jellyseerr",
     level: "warn",
-    message: `La demande d'accès pour "${reqItem.title}" a été supprimée ou refusée par l'administrateur.`
+    message: `La demande d'accès pour "${reqItem.title}" a été supprimée par ${sessionUser.username} (${sessionUser.role}).`
   });
 
   saveDB(db);
@@ -7117,6 +7121,11 @@ app.delete("/api/users/:id", requireAdmin, (req, res) => {
   res.json({ success: true, message: "Utilisateur supprimé avec succès." });
 });
 
+
+// Return uniform JSON 404 for unknown API endpoints instead of SPA index.html
+app.all("/api/*", (req, res) => {
+  sendApiError(res, 404, "NOT_FOUND", `Route API introuvable : ${req.method} ${req.path}`);
+});
 
 // Global Express error handler (prevents raw stack traces & unhandled crashes)
 app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {

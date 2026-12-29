@@ -408,10 +408,19 @@ export function WebVideoPlayer({
           }
         });
 
+        let networkErrorRetries = 0;
         let mediaErrorRetries = 0;
         hls.on(HlsCtor.Events.ERROR, (_event, data) => {
           if (data.fatal) {
             if (data.type === HlsCtor.ErrorTypes.NETWORK_ERROR) {
+              networkErrorRetries++;
+              const status = data.response?.code;
+              if (status === 401 || status === 403 || status === 404 || networkErrorRetries > 3) {
+                setError('Impossible de charger le flux HLS (erreur réseau). Essayez une autre qualité ou ouvrez sur Jellyfin.');
+                setIsBuffering(false);
+                hls.destroy();
+                return;
+              }
               hls.startLoad();
             } else if (data.type === HlsCtor.ErrorTypes.MEDIA_ERROR) {
               mediaErrorRetries++;
@@ -419,6 +428,12 @@ export function WebVideoPlayer({
                 // Auto-fallback from HEVC fMP4 to H.264 TS transcoding if decoder rejects stream (e.g. 10-bit HEVC)
                 if (videoRef.current) pendingSeekRef.current = videoRef.current.currentTime;
                 setHevcFallback(true);
+                hls.destroy();
+                return;
+              }
+              if (mediaErrorRetries > 3) {
+                setError('Erreur de décodage du flux HLS. Essayez une autre qualité ou ouvrez sur Jellyfin.');
+                setIsBuffering(false);
                 hls.destroy();
                 return;
               }
