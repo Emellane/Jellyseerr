@@ -283,25 +283,17 @@ export async function executeJob(jobId: string, isManual = false): Promise<{ suc
  * Start or update background cron scheduler for a job
  */
 function scheduleJobInNodeCron(job: ScheduledJob) {
-  // Stop existing cron task if running
-  if (scheduledTasksMap.has(job.id)) {
-    try {
-      scheduledTasksMap.get(job.id)?.stop();
-      scheduledTasksMap.delete(job.id);
-    } catch (e) {
-      console.warn("Error stopping existing cron task:", e);
-    }
-  }
-
-  // Validate cron before scheduling
+  // Validate before touching the existing task so an invalid expression
+  // can never leave the job without any scheduled runner.
   if (!cron.validate(job.cron)) {
     console.warn(`[JOBS] Expression cron invalide pour ${job.id}: ${job.cron}`);
     return;
   }
 
-  // Schedule task
+  // Schedule the new task first; only replace the previous one on success.
+  let task: ScheduledTask;
   try {
-    const task = cron.schedule(job.cron, async () => {
+    task = cron.schedule(job.cron, async () => {
       console.log(`[JOBS] Déclenchement planifié de la tâche ${job.name} (${job.id})`);
       try {
         await executeJob(job.id, false);
@@ -309,10 +301,19 @@ function scheduleJobInNodeCron(job: ScheduledJob) {
         console.error(`[JOBS] Erreur lors de l'exécution de ${job.id}:`, err);
       }
     });
-
-    scheduledTasksMap.set(job.id, task);
   } catch (err) {
     console.error(`[JOBS] Échec de la planification node-cron pour ${job.id}:`, err);
+    return;
+  }
+
+  const previousTask = scheduledTasksMap.get(job.id);
+  scheduledTasksMap.set(job.id, task);
+  if (previousTask && previousTask !== task) {
+    try {
+      previousTask.stop();
+    } catch (e) {
+      console.warn("Error stopping existing cron task:", e);
+    }
   }
 }
 
@@ -332,9 +333,13 @@ export async function initJobsScheduler() {
  * Reschedule job with new cron expression
  */
 export async function updateAndRescheduleJob(jobId: string, newCron: string) {
-  // Validate cron expression first
+  // Validate cron expression first with both parsers (cron-parser accepts
+  // expressions such as "5/10 * * * *" that node-cron later rejects).
   const trimmed = newCron.trim();
   try {
+    if (!trimmed || !cron.validate(trimmed)) {
+      throw new Error("invalid");
+    }
     parseCron(trimmed);
   } catch (e) {
     throw new Error("Expression cron invalide. Format attendu : * * * * *");

@@ -358,3 +358,52 @@ describe("requestWithTimeout body timeout", () => {
     }
   });
 });
+
+describe("updateAndRescheduleJob cron validation", () => {
+  it("rejects a node-cron-incompatible expression without updating the DB or stopping the existing schedule", async () => {
+    const fs = await import("node:fs");
+    const os = await import("node:os");
+    const path = await import("node:path");
+    const prevCwd = process.cwd();
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "jellyseerr-cron-test-"));
+    process.chdir(tmp);
+    let sqlite: any = null;
+    let dbMod: any = null;
+    try {
+      const jobs = await import("./jobs");
+      dbMod = await import("./db");
+      const cronMod: any = await import("node-cron");
+      const getTasks = cronMod.getTasks || cronMod.default?.getTasks;
+      await jobs.initJobsScheduler();
+      sqlite = await dbMod.getSQLiteDB();
+      const before = dbMod.dbGetJobById(sqlite, "jellyfin_recent_scan");
+      assert.equal(before?.cron, "*/5 * * * *");
+
+      await assert.rejects(
+        () => jobs.updateAndRescheduleJob("jellyfin_recent_scan", "5/10 * * * *"),
+        /Expression cron invalide/
+      );
+
+      const after = dbMod.dbGetJobById(sqlite, "jellyfin_recent_scan");
+      assert.equal(after?.cron, "*/5 * * * *", "DB cron must stay unchanged after a rejected expression");
+
+      const tasks = getTasks();
+      const stopped = [...tasks.values()].filter((t: any) => t.getStatus?.() === "stopped");
+      assert.equal(stopped.length, 0, "previous scheduled task must not be stopped by a rejected expression");
+
+      const updated = await jobs.updateAndRescheduleJob("jellyfin_recent_scan", "*/10 * * * *");
+      assert.equal(updated.cron, "*/10 * * * *");
+    } finally {
+      try {
+        const cronMod: any = await import("node-cron");
+        const getTasks = cronMod.getTasks || cronMod.default?.getTasks;
+        for (const task of getTasks().values()) task.destroy?.();
+      } catch {}
+      try {
+        if (dbMod && sqlite) dbMod.flushSQLiteDB(sqlite, true);
+      } catch {}
+      process.chdir(prevCwd);
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});
