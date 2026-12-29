@@ -147,15 +147,31 @@ export async function runLibraryScan(settings: AppSettings): Promise<void> {
 
         // Clean parentId extraction
         const cleanParentId = lib.id.replace("jellyfin_lib_", "");
-        const itemRes = await jClient.getItems({
+        // Jellyfin /Items is paginated: walk every page so libraries larger than 300 items are fully indexed
+        const itemQuery: { parentId: string | undefined; type: "movie" | "tv" | undefined } = {
           parentId: cleanParentId.startsWith("lib_") ? undefined : cleanParentId,
           type: lib.type === "movie" ? "movie" : lib.type === "tv" ? "tv" : undefined,
-          limit: 300
-        });
+        };
+        const JFIN_PAGE_SIZE = 300;
+        const JFIN_MAX_ITEMS = 100000;
+        const libraryItems: any[] = [];
+        let libraryFetchOk = true;
+        for (let startIndex = 0; startIndex < JFIN_MAX_ITEMS; startIndex += JFIN_PAGE_SIZE) {
+          const itemRes = await jClient.getItems({ ...itemQuery, limit: JFIN_PAGE_SIZE, startIndex });
+          if (!itemRes.ok || !Array.isArray(itemRes.data?.Items)) {
+            libraryFetchOk = false;
+            break;
+          }
+          const pageItems = itemRes.data.Items;
+          libraryItems.push(...pageItems);
+          const totalCount = Number(itemRes.data.TotalRecordCount);
+          if (pageItems.length < JFIN_PAGE_SIZE) break;
+          if (Number.isFinite(totalCount) && totalCount > 0 && libraryItems.length >= totalCount) break;
+        }
 
-        if (itemRes.ok && itemRes.data?.Items && Array.isArray(itemRes.data.Items)) {
+        if (libraryFetchOk) {
           let itemCount = 0;
-          for (const item of itemRes.data.Items) {
+          for (const item of libraryItems) {
             itemCount++;
             totalItemsImported++;
 
