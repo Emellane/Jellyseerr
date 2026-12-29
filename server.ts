@@ -5298,7 +5298,11 @@ async function syncRequestsWithAgents(db: any): Promise<boolean> {
 
         if (moviesRes.ok && Array.isArray(moviesRes.data)) {
           const radarrMovies = moviesRes.data;
-          const radarrQueue = queueRes.ok && Array.isArray(queueRes.data) ? queueRes.data : [];
+          // Radarr's /api/v3/queue returns a paged object ({ records: [...] }); unwrap it so
+          // downloading status/progress from the queue is actually applied during sync.
+          const radarrQueue = queueRes.ok
+            ? (Array.isArray(queueRes.data) ? queueRes.data : (queueRes.data?.records || []))
+            : [];
 
           // Match with our requests
           db.requests = db.requests.map((req: MediaRequest) => {
@@ -5366,7 +5370,11 @@ async function syncRequestsWithAgents(db: any): Promise<boolean> {
 
         if (seriesRes.ok && Array.isArray(seriesRes.data)) {
           const sonarrSeries = seriesRes.data;
-          const sonarrQueue = queueRes.ok && Array.isArray(queueRes.data) ? queueRes.data : [];
+          // Sonarr's /api/v3/queue returns a paged object ({ records: [...] }); unwrap it so
+          // downloading status/progress from the queue is actually applied during sync.
+          const sonarrQueue = queueRes.ok
+            ? (Array.isArray(queueRes.data) ? queueRes.data : (queueRes.data?.records || []))
+            : [];
 
           // Match with our requests
           db.requests = db.requests.map((req: MediaRequest) => {

@@ -2555,4 +2555,60 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
 
     await apiFetch(`/api/requests/${reqId}`, { method: "DELETE" });
   });
+
+
+  // Scenario 46: sync must read paged Radarr/Sonarr queue payloads (records) to persist downloading progress
+  it("46. request sync reads paged Radarr/Sonarr queue records and persists downloading status/progress", async () => {
+    mockState.radarr.movies = [{ id: 4601, tmdbId: 889201, title: "Queue Movie", year: 2024, hasFile: false }];
+    mockState.radarr.queue = [
+      { movieId: 4601, title: "Queue Movie", size: 1000, sizeleft: 400, status: "downloading" },
+    ]; // 60%
+    const movieCreate = await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({ tmdbId: 889201, title: "Queue Movie", releaseYear: "2024", type: "movie" }),
+    });
+    assert.equal(movieCreate.status, 201);
+    const movieId = movieCreate.json.request.id;
+
+    mockState.sonarr.series = [
+      {
+        id: 4602,
+        tmdbId: 889203,
+        tvdbId: 4602,
+        title: "Queue Series",
+        year: 2024,
+        statistics: { episodeFileCount: 0, totalEpisodeCount: 10, percentOfEpisodes: 0 },
+      },
+    ];
+    mockState.sonarr.queue = [
+      { seriesId: 4602, title: "Queue Series", size: 2000, sizeleft: 1500, status: "downloading" },
+    ]; // 25%
+    const tvCreate = await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({
+        tmdbId: 889203,
+        title: "Queue Series",
+        releaseYear: "2024",
+        type: "tv",
+        seasons: [{ seasonNumber: 1, episodeCount: 10 }],
+      }),
+    });
+    assert.equal(tvCreate.status, 201);
+    const tvId = tvCreate.json.request.id;
+
+    const syncRes = await apiFetch("/api/requests/sync", { method: "POST" });
+    assert.equal(syncRes.status, 200);
+    const movieReq = (syncRes.json.requests || []).find((r: any) => r.id === movieId);
+    const tvReq = (syncRes.json.requests || []).find((r: any) => r.id === tvId);
+    assert.ok(movieReq && tvReq);
+    assert.equal(movieReq.status, "downloading", "Radarr paged queue record must be applied during sync");
+    assert.equal(movieReq.progress, 60, "Radarr queue progress must be persisted");
+    assert.equal(tvReq.status, "downloading", "Sonarr paged queue record must be applied during sync");
+    assert.equal(tvReq.progress, 25, "Sonarr queue progress must be persisted");
+
+    mockState.radarr.queue = [];
+    mockState.sonarr.queue = [];
+    mockState.radarr.movies = [];
+    mockState.sonarr.series = [];
+  });
 });
