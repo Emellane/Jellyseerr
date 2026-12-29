@@ -131,8 +131,9 @@ export async function runLibraryScan(settings: AppSettings): Promise<void> {
     // 2. Jellyfin Scan
     const jClient = createJellyfinClient(settings);
     if (jClient && settings.jellyfinEnabled) {
-      const seenJellyfinMovieIds = new Set<string>();
-      const seenJellyfinSeriesIds = new Set<string>();
+      // Track which items were seen per successfully scanned library so a failed
+      // or disabled library never gets its existing rows pruned.
+      const scannedLibraries = new Map<string, { movies: Set<string>; series: Set<string> }>();
 
       let libIndex = 0;
       for (const lib of enabledLibraries) {
@@ -171,6 +172,8 @@ export async function runLibraryScan(settings: AppSettings): Promise<void> {
 
         if (libraryFetchOk) {
           let itemCount = 0;
+          const seenMovies = new Set<string>();
+          const seenSeries = new Set<string>();
           for (const item of libraryItems) {
             itemCount++;
             totalItemsImported++;
@@ -198,7 +201,7 @@ export async function runLibraryScan(settings: AppSettings): Promise<void> {
             const tvdbId = item.ProviderIds?.Tvdb || undefined;
 
             if (isSeries) {
-              seenJellyfinSeriesIds.add(`jellyfin_${item.Id}`);
+              seenSeries.add(`jellyfin_${item.Id}`);
               dbUpsertSeries(db, {
                 id: `jellyfin_${item.Id}`,
                 title: item.Name || "Titre inconnu",
@@ -219,7 +222,7 @@ export async function runLibraryScan(settings: AppSettings): Promise<void> {
                 libraryId: lib.id
               });
             } else {
-              seenJellyfinMovieIds.add(`jellyfin_${item.Id}`);
+              seenMovies.add(`jellyfin_${item.Id}`);
               dbUpsertMovie(db, {
                 id: `jellyfin_${item.Id}`,
                 title: item.Name || "Titre inconnu",
@@ -247,24 +250,28 @@ export async function runLibraryScan(settings: AppSettings): Promise<void> {
             itemCount,
             lastScanned: new Date().toISOString()
           });
+          scannedLibraries.set(lib.id, { movies: seenMovies, series: seenSeries });
         }
       }
 
-      // Prune stale jellyfin_* entries no longer present on Jellyfin (prevents dead IDs like old library scans)
-      if (seenJellyfinMovieIds.size > 0) {
-        const existingMovies = db.exec("SELECT id FROM movies WHERE id LIKE 'jellyfin_%'");
-        const rows = existingMovies?.[0]?.values || [];
-        for (const [id] of rows) {
-          if (!seenJellyfinMovieIds.has(String(id))) {
+      // Prune stale jellyfin_* entries only inside libraries that were fully fetched
+      // during this scan. Items from failed, disabled or skipped libraries are preserved.
+      for (const [libraryId, seen] of scannedLibraries) {
+        const existingMovies = db.exec(
+          "SELECT id FROM movies WHERE id LIKE 'jellyfin_%' AND library_id = ?",
+          [libraryId]
+        );
+        for (const [id] of existingMovies?.[0]?.values || []) {
+          if (!seen.movies.has(String(id))) {
             db.run("DELETE FROM movies WHERE id = ?", [id]);
           }
         }
-      }
-      if (seenJellyfinSeriesIds.size > 0) {
-        const existingSeries = db.exec("SELECT id FROM series WHERE id LIKE 'jellyfin_%'");
-        const rows = existingSeries?.[0]?.values || [];
-        for (const [id] of rows) {
-          if (!seenJellyfinSeriesIds.has(String(id))) {
+        const existingSeries = db.exec(
+          "SELECT id FROM series WHERE id LIKE 'jellyfin_%' AND library_id = ?",
+          [libraryId]
+        );
+        for (const [id] of existingSeries?.[0]?.values || []) {
+          if (!seen.series.has(String(id))) {
             db.run("DELETE FROM series WHERE id = ?", [id]);
           }
         }
