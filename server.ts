@@ -7160,11 +7160,13 @@ app.post("/api/auth/login", authLoginRateLimiter, async (req, res) => {
     } else {
       localUser.id = jUser.Id;
       localUser.role = isJellyfinAdmin ? "admin" : "user";
+      // Preserve permissions configured by an admin; only fill in missing keys with defaults.
       localUser.permissions = {
         canRequest: true,
         canApprove: isJellyfinAdmin,
         canReject: isJellyfinAdmin,
-        canManageSettings: isJellyfinAdmin
+        canManageSettings: isJellyfinAdmin,
+        ...(localUser.permissions || {}),
       };
     }
 

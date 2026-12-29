@@ -2010,4 +2010,54 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
       if (helper) await apiFetch(`/api/users/${helper.id}`, { method: "DELETE" });
     }
   });
+
+  // Scenario 36: Logging in again must not wipe admin-configured permissions
+  it("36. re-login preserves admin-configured canRequest=false instead of resetting permissions", async () => {
+    const loginUserBCookie = async (): Promise<string> => {
+      const r = await fetch(`${baseUrl}/api/auth/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jellyfinUrl: jellyfinMock.url, username: "UserB", password: "any" }),
+      });
+      assert.equal(r.status, 200, "UserB login should succeed");
+      return (r.headers.get("set-cookie") || "").split(";")[0];
+    };
+    const fetchWithCookie = async (cookie: string, pathname: string, init: RequestInit = {}) => {
+      const headers = new Headers(init.headers || {});
+      headers.set("Cookie", cookie);
+      if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+      const res = await fetch(`${baseUrl}${pathname}`, { ...init, headers });
+      return { status: res.status, json: await res.json().catch(() => null) };
+    };
+
+    await loginUserBCookie();
+    const usersRes = await apiFetch("/api/users");
+    const userB = (usersRes.json.users || []).find((u: any) => u.username === "UserB");
+    assert.ok(userB, "UserB must exist after first login");
+    const originalPermissions = userB.permissions;
+
+    try {
+      const updateRes = await apiFetch(`/api/users/${userB.id}`, {
+        method: "PUT",
+        body: JSON.stringify({ permissions: { ...originalPermissions, canRequest: false } }),
+      });
+      assert.equal(updateRes.status, 200);
+
+      const freshCookie = await loginUserBCookie();
+      const me = await fetchWithCookie(freshCookie, "/api/auth/me");
+      assert.equal(me.status, 200);
+      assert.equal(me.json.user.permissions.canRequest, false, "Re-login must not re-enable canRequest");
+
+      const denied = await fetchWithCookie(freshCookie, "/api/requests", {
+        method: "POST",
+        body: JSON.stringify({ tmdbId: 888902, title: "Revoked Req", type: "movie" }),
+      });
+      assert.equal(denied.status, 403, "User whose canRequest was revoked must stay blocked after re-login");
+    } finally {
+      await apiFetch(`/api/users/${userB.id}`, {
+        method: "PUT",
+        body: JSON.stringify({ permissions: originalPermissions }),
+      });
+    }
+  });
 });
