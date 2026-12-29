@@ -2812,7 +2812,7 @@ const SUBTITLE_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 // Proxy Jellyfin WebVTT subtitle track with caching and clean disconnect abort
 app.get("/api/jellyfin/subtitle/:itemId/:mediaSourceId/:streamIndex.vtt", requireAuth, async (req, res) => {
   const { itemId, mediaSourceId, streamIndex } = req.params;
-  if (!/^[a-zA-Z0-9_-]+$/.test(itemId) || !/^\d+$/.test(streamIndex)) {
+  if (!/^[a-zA-Z0-9_-]+$/.test(itemId) || !/^[a-zA-Z0-9_-]{1,128}$/.test(mediaSourceId) || !/^\d+$/.test(streamIndex)) {
     return res.status(400).send("Invalid subtitle request");
   }
 
@@ -2840,7 +2840,10 @@ app.get("/api/jellyfin/subtitle/:itemId/:mediaSourceId/:streamIndex.vtt", requir
   try {
     const upstream = await fetch(
       `${baseUrl}/Videos/${itemId}/${encodeURIComponent(mediaSourceId)}/Subtitles/${streamIndex}/0/Stream.vtt?api_key=${encodeURIComponent(apiKey)}`,
-      { headers: buildJellyfinHeaders(apiKey), signal: abortController.signal }
+      {
+        headers: buildJellyfinHeaders(apiKey),
+        signal: AbortSignal.any([abortController.signal, AbortSignal.timeout(45000)]),
+      }
     );
     if (!upstream.ok) return res.status(upstream.status).send("Subtitle not found");
     const vttText = await upstream.text();
