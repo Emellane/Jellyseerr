@@ -92,6 +92,66 @@ export default function ManageMediaModal({
     }
   };
 
+  const openInAgent = async () => {
+    if (!agentUrl || !agentUrl.trim()) {
+      openExternal(undefined, serviceName);
+      return;
+    }
+    const cleanBase = agentUrl.trim().replace(/\/+$/, '');
+    const withProto = /^https?:\/\//i.test(cleanBase) ? cleanBase : `http://${cleanBase}`;
+    const rawTmdb = String(media.tmdbId || media.id || '').replace(/^(movie_|tv_|jellyfin_|radarr_|sonarr_)/, '').trim();
+    const numericTmdb = /^\d+$/.test(rawTmdb) ? rawTmdb : '';
+
+    // Open popup synchronously inside user click so popup blockers don't block it
+    // (do not pass 'noopener' here because it forces window.open to return null)
+    const popup = window.open('about:blank', '_blank');
+    if (popup) {
+      popup.opener = null;
+    }
+    try {
+      const params = new URLSearchParams({
+        type: media.type,
+        tmdbId: numericTmdb,
+        tvdbId: media.tvdbId ? String(media.tvdbId) : '',
+        title: media.title || '',
+      });
+      const res = await fetch(`/api/media/manage/external-url?${params.toString()}`);
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.url) {
+          if (popup) popup.location.href = data.url;
+          else window.open(data.url, '_blank', 'noopener,noreferrer');
+          return;
+        }
+      }
+    } catch {
+      // Fallback below
+    }
+    const fallbackUrl =
+      isMovie && numericTmdb
+        ? `${withProto}/movie/${numericTmdb}`
+        : !isMovie && media.tvdbId
+        ? `${withProto}/add/new?term=${encodeURIComponent(`tvdb:${media.tvdbId}`)}`
+        : media.title
+        ? `${withProto}/add/new?term=${encodeURIComponent(media.title)}`
+        : withProto;
+    if (popup) popup.location.href = fallbackUrl;
+    else window.open(fallbackUrl, '_blank', 'noopener,noreferrer');
+  };
+
+  const openInJellyfin = () => {
+    if (!settings.jellyfinUrl || !settings.jellyfinUrl.trim()) {
+      openExternal(undefined, 'Jellyfin');
+      return;
+    }
+    const base = settings.jellyfinUrl.trim().replace(/\/+$/, '');
+    const withProto = /^https?:\/\//i.test(base) ? base : `http://${base}`;
+    const target = media.jellyfinId
+      ? `${withProto}/web/index.html#!/details?id=${encodeURIComponent(media.jellyfinId)}`
+      : withProto;
+    openExternal(target, 'Jellyfin');
+  };
+
   const handleDeleteFromAgent = async () => {
     if (confirmAction !== 'deleteAgent') {
       setConfirmAction('deleteAgent');
@@ -278,7 +338,7 @@ export default function ManageMediaModal({
               <div className="grid grid-cols-1 gap-2">
                 <button
                   type="button"
-                  onClick={() => openExternal(agentUrl, serviceName)}
+                  onClick={openInAgent}
                   className="w-full py-2.5 px-3.5 rounded-xl bg-[#09090b] hover:bg-zinc-900 border border-zinc-800 hover:border-zinc-600 text-zinc-200 hover:text-white font-semibold text-xs flex items-center justify-between transition-colors cursor-pointer"
                 >
                   <span className="flex items-center gap-2.5">
@@ -291,7 +351,7 @@ export default function ManageMediaModal({
                 {settings.jellyfinEnabled && settings.jellyfinUrl && (
                   <button
                     type="button"
-                    onClick={() => openExternal(settings.jellyfinUrl, 'Jellyfin')}
+                    onClick={openInJellyfin}
                     className="w-full py-2.5 px-3.5 rounded-xl bg-[#09090b] hover:bg-zinc-900 border border-zinc-800 hover:border-zinc-600 text-zinc-200 hover:text-white font-semibold text-xs flex items-center justify-between transition-colors cursor-pointer"
                   >
                     <span className="flex items-center gap-2.5">

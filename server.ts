@@ -6219,6 +6219,75 @@ function findUniqueSafeMatch<T>(
   return { match: null, reason: "not_found" };
 }
 
+// Management Endpoint: Resolve exact deep-link URL in Radarr / Sonarr for a movie or series
+app.get("/api/media/manage/external-url", requireAdmin, async (req, res) => {
+  const type = req.query.type === "tv" ? "tv" : "movie";
+  const rawTmdb = String(req.query.tmdbId || "").replace(/^(movie_|tv_|jellyfin_|radarr_|sonarr_)/, "").trim();
+  const tmdbIdNum = /^\d+$/.test(rawTmdb) ? parseInt(rawTmdb, 10) : 0;
+  const rawTvdb = String(req.query.tvdbId || "").trim();
+  const tvdbIdNum = /^\d+$/.test(rawTvdb) ? parseInt(rawTvdb, 10) : 0;
+  const title = typeof req.query.title === "string" ? req.query.title.trim() : "";
+
+  const settings = getDB().settings;
+  if (type === "movie") {
+    const base = cleanUrl(settings.radarrUrl || "");
+    if (!base) {
+      return sendApiError(res, 400, "SERVICE_NOT_CONFIGURED", "L'URL de Radarr n'est pas configurée.");
+    }
+    try {
+      const radarrClient = createRadarrClient(settings);
+      if (radarrClient) {
+        const moviesRes = await radarrClient.getMovies();
+        if (moviesRes.ok && Array.isArray(moviesRes.data)) {
+          const found = moviesRes.data.find((m: any) =>
+            (tmdbIdNum > 0 && Number(m.tmdbId) === tmdbIdNum)
+          );
+          if (found) {
+            const slug = found.titleSlug || found.tmdbId || tmdbIdNum;
+            return res.json({ url: `${base}/movie/${encodeURIComponent(String(slug))}`, found: true });
+          }
+        }
+      }
+    } catch {
+      // Fall through to add/new search URL
+    }
+    if (tmdbIdNum > 0) {
+      return res.json({ url: `${base}/add/new?term=${encodeURIComponent(`tmdb:${tmdbIdNum}`)}`, found: false });
+    }
+    return res.json({
+      url: title ? `${base}/add/new?term=${encodeURIComponent(title)}` : base,
+      found: false,
+    });
+  } else {
+    const base = cleanUrl(settings.sonarrUrl || "");
+    if (!base) {
+      return sendApiError(res, 400, "SERVICE_NOT_CONFIGURED", "L'URL de Sonarr n'est pas configurée.");
+    }
+    try {
+      const sonarrClient = createSonarrClient(settings);
+      if (sonarrClient) {
+        const seriesRes = await sonarrClient.getSeries();
+        if (seriesRes.ok && Array.isArray(seriesRes.data)) {
+          const found = seriesRes.data.find((s: any) =>
+            (tmdbIdNum > 0 && Number(s.tmdbId) > 0 && Number(s.tmdbId) === tmdbIdNum) ||
+            (tvdbIdNum > 0 && Number(s.tvdbId) === tvdbIdNum)
+          );
+          if (found && found.titleSlug) {
+            return res.json({ url: `${base}/series/${encodeURIComponent(String(found.titleSlug))}`, found: true });
+          }
+        }
+      }
+    } catch {
+      // Fall through to add/new search URL
+    }
+    const term = tvdbIdNum > 0 ? `tvdb:${tvdbIdNum}` : tmdbIdNum > 0 ? `tmdb:${tmdbIdNum}` : title;
+    return res.json({
+      url: term ? `${base}/add/new?term=${encodeURIComponent(term)}` : base,
+      found: false,
+    });
+  }
+});
+
 // Management Endpoint: Delete from Radarr / Sonarr
 app.post("/api/media/manage/delete-agent", requireAdmin, async (req, res) => {
   const body = validateBody(deleteAgentSchema, req.body, res);
