@@ -2525,4 +2525,34 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
     mockState.radarr.queue = [];
     await clearServerCache();
   });
+
+  // Scenario 45: PUT /api/requests/:id with seasons: [] must not auto-approve a TV request
+  it("45. updating a TV request with an empty seasons list is rejected instead of approving it", async () => {
+    const created = await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({
+        tmdbId: 930045,
+        title: "Empty Seasons TV",
+        releaseYear: "2024",
+        type: "tv",
+        seasons: [{ seasonNumber: 1, episodeCount: 8 }],
+      }),
+    });
+    assert.equal(created.status, 201);
+    const reqId = created.json.request.id;
+
+    const res = await apiFetch(`/api/requests/${reqId}`, {
+      method: "PUT",
+      body: JSON.stringify({ seasons: [] }),
+    });
+    assert.equal(res.status, 400, "An empty seasons list must be rejected");
+
+    const list = await apiFetch("/api/requests");
+    const item = list.json.requests.find((r: any) => r.id === reqId);
+    assert.equal(item?.status, "pending", "The request must stay pending");
+    assert.equal(item?.seasons?.length, 1, "Existing seasons must be preserved");
+    assert.equal(item?.seasons?.[0]?.seasonNumber, 1);
+
+    await apiFetch(`/api/requests/${reqId}`, { method: "DELETE" });
+  });
 });

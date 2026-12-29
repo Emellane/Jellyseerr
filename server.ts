@@ -5919,6 +5919,9 @@ app.put("/api/requests/:id", requireAdmin, (req, res) => {
   const body = validateBody(updateRequestSchema, req.body, res);
   if (!body) return;
   const { status, progress, qualityProfile, rootFolder, seasons } = body;
+  if (Array.isArray(seasons) && seasons.length === 0) {
+    return sendApiError(res, 400, "INVALID_SEASONS", "La liste des saisons ne peut pas être vide.");
+  }
 
   const db = getDB();
   const requestIndex = db.requests.findIndex((r: MediaRequest) => r.id === id);
