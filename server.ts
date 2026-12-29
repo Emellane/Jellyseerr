@@ -4895,6 +4895,12 @@ async function resolveRootFolder(settings: AppSettings, requestedFolder: string,
   return requestedFolder || defaultFallback;
 }
 
+// A late forward outcome may only update a request that is still awaiting the agent.
+// Declined, pending, downloading or already available requests must never be overwritten.
+function isForwardOutcomeApplicable(status: unknown): boolean {
+  return status === "approved" || status === "error";
+}
+
 // Helper to forward media requests to Radarr or Sonarr APIs
 async function forwardRequestToAgent(request: MediaRequest, settings: AppSettings) {
   try {
@@ -5675,11 +5681,11 @@ app.post("/api/requests", requireAuth, (req, res) => {
           forwardRequestToAgent(alreadyRequested, db.settings).then(result => {
             const liveDb = getDB();
             const liveReq = liveDb.requests.find((r: any) => r.id === alreadyRequested.id);
-            if (liveReq) {
+            if (liveReq && liveReq.status !== "declined") {
               if (result.success) {
                 delete liveReq.forwardError;
                 if (liveReq.status === "error") liveReq.status = "approved";
-              } else {
+              } else if (isForwardOutcomeApplicable(liveReq.status)) {
                 liveReq.status = "error";
                 liveReq.forwardError = String(result.error || result.message || "Échec de l'envoi.");
                 liveDb.logs.unshift({
@@ -5696,7 +5702,7 @@ app.post("/api/requests", requireAuth, (req, res) => {
           }).catch((err: any) => {
             const liveDb = getDB();
             const liveReq = liveDb.requests.find((r: any) => r.id === alreadyRequested.id);
-            if (liveReq) {
+            if (liveReq && isForwardOutcomeApplicable(liveReq.status)) {
               liveReq.status = "error";
               liveReq.forwardError = String(err?.message || err || "Échec de l'envoi.");
               saveDB(liveDb);
@@ -5768,7 +5774,7 @@ app.post("/api/requests", requireAuth, (req, res) => {
     forwardRequestToAgent(newRequest, db.settings).then(result => {
       const liveDb = getDB();
       const liveReq = liveDb.requests.find((r: any) => r.id === newRequest.id);
-      if (liveReq) {
+      if (liveReq && liveReq.status !== "declined") {
         if (result.success) {
           delete liveReq.forwardError;
           if (liveReq.status === "error") liveReq.status = "approved";
@@ -5779,7 +5785,7 @@ app.post("/api/requests", requireAuth, (req, res) => {
             level: "info",
             message: `Demande pour "${newRequest.title}" transmise à ${newRequest.type === "movie" ? "Radarr" : "Sonarr"} avec succès.`
           });
-        } else {
+        } else if (isForwardOutcomeApplicable(liveReq.status)) {
           liveReq.status = "error";
           liveReq.forwardError = String(result.error || result.message || "Échec de l'envoi.");
           liveDb.logs.unshift({
@@ -5796,7 +5802,7 @@ app.post("/api/requests", requireAuth, (req, res) => {
     }).catch((err: any) => {
       const liveDb = getDB();
       const liveReq = liveDb.requests.find((r: any) => r.id === newRequest.id);
-      if (liveReq) {
+      if (liveReq && isForwardOutcomeApplicable(liveReq.status)) {
         liveReq.status = "error";
         liveReq.forwardError = String(err?.message || err || "Échec de l'envoi.");
         saveDB(liveDb);
@@ -5902,7 +5908,7 @@ app.put("/api/requests/:id", requireAdmin, (req, res) => {
       forwardRequestToAgent(request, db.settings).then(result => {
         const liveDb = getDB();
         const liveReq = liveDb.requests.find((r: any) => r.id === request.id);
-        if (liveReq) {
+        if (liveReq && liveReq.status !== "declined") {
           if (result.success) {
             delete liveReq.forwardError;
             if (liveReq.status === "error") liveReq.status = "approved";
@@ -5913,7 +5919,7 @@ app.put("/api/requests/:id", requireAdmin, (req, res) => {
               level: "info",
               message: `Demande manuelle pour "${request.title}" transmise à ${request.type === "movie" ? "Radarr" : "Sonarr"} avec succès.`
             });
-          } else {
+          } else if (isForwardOutcomeApplicable(liveReq.status)) {
             liveReq.status = "error";
             liveReq.forwardError = String(result.error || result.message || "Échec de l'envoi.");
             liveDb.logs.unshift({
@@ -5930,7 +5936,7 @@ app.put("/api/requests/:id", requireAdmin, (req, res) => {
       }).catch((err: any) => {
         const liveDb = getDB();
         const liveReq = liveDb.requests.find((r: any) => r.id === request.id);
-        if (liveReq) {
+        if (liveReq && isForwardOutcomeApplicable(liveReq.status)) {
           liveReq.status = "error";
           liveReq.forwardError = String(err?.message || err || "Échec de l'envoi.");
           saveDB(liveDb);

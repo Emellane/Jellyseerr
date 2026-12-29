@@ -2060,4 +2060,51 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
       });
     }
   });
+
+  // Scenario 38: Background forward callbacks must not overwrite a request declined meanwhile
+  it("38. late forward failure never overwrites a request declined while the forward was in flight", async () => {
+    mockState.sonarr.lookupResults = [];
+    const created = await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({
+        tmdbId: 777300,
+        title: "Declined While Forwarding Series",
+        releaseYear: "2024",
+        type: "tv",
+        seasons: [{ seasonNumber: 1, episodeCount: 8 }],
+      }),
+    });
+    assert.equal(created.status, 201);
+    const reqId = created.json.request.id;
+
+    mockState.sonarr.failMode = "slow";
+    mockState.sonarr.slowMs = 250;
+    try {
+      const approveRes = await apiFetch(`/api/requests/${reqId}`, {
+        method: "PUT",
+        body: JSON.stringify({ status: "approved" }),
+      });
+      assert.equal(approveRes.status, 200);
+
+      // Give the background forward time to start and block on the slow Sonarr mock
+      await new Promise((r) => setTimeout(r, 100));
+      const declineRes = await apiFetch(`/api/requests/${reqId}`, {
+        method: "PUT",
+        body: JSON.stringify({ status: "declined" }),
+      });
+      assert.equal(declineRes.status, 200);
+      assert.equal(declineRes.json.request.status, "declined");
+
+      // Let the slow forward run to completion (failure path)
+      await new Promise((r) => setTimeout(r, 3000));
+      const listRes = await apiFetch("/api/requests");
+      const item = listRes.json.requests.find((r: any) => r.id === reqId);
+      assert.equal(item?.status, "declined", "Late forward failure must not replace 'declined' with 'error'");
+      assert.equal(item?.forwardError, undefined, "Declined request must not receive a late forwardError");
+    } finally {
+      mockState.sonarr.failMode = "ok";
+      mockState.sonarr.slowMs = 0;
+      mockState.sonarr.lookupResults = null;
+    }
+  });
 });
