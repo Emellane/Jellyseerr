@@ -172,6 +172,18 @@ export class SonarrClient {
   }
 
   /**
+   * PUT /api/v3/series/{id} (Update monitored seasons on existing series)
+   */
+  async updateSeries(series: any) {
+    return requestWithTimeout(`${this.url}/api/v3/series/${series.id}?apiKey=${this.apiKey}`, {
+      method: "PUT",
+      headers: this.getHeaders(),
+      body: series,
+      timeoutMs: 10000
+    });
+  }
+
+  /**
    * DELETE /api/v3/series/{id}?deleteFiles=true
    */
   async deleteSeries(id: number, deleteFiles: boolean = true) {

@@ -35,6 +35,9 @@ interface MockState {
     series: Array<Record<string, any>>;
     queue: Array<Record<string, any>>;
     addCalls: number;
+    postCalls: Array<Record<string, any>>;
+    putCalls: Array<Record<string, any>>;
+    commandCalls: Array<Record<string, any>>;
   };
 }
 
@@ -122,7 +125,7 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
   const mockState: MockState = {
     jellyfin: { failMode: "ok", slowMs: 0, items: [] },
     radarr: { failMode: "ok", slowMs: 0, movies: [], queue: [], addCalls: 0 },
-    sonarr: { failMode: "ok", slowMs: 0, series: [], queue: [], addCalls: 0 },
+    sonarr: { failMode: "ok", slowMs: 0, series: [], queue: [], addCalls: 0, postCalls: [], putCalls: [], commandCalls: [] },
   };
 
   async function apiFetch(pathname: string, init: RequestInit = {}) {
@@ -167,6 +170,9 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
     mockState.sonarr.series = [];
     mockState.sonarr.queue = [];
     mockState.sonarr.addCalls = 0;
+    mockState.sonarr.postCalls = [];
+    mockState.sonarr.putCalls = [];
+    mockState.sonarr.commandCalls = [];
     await clearServerCache();
   }
 
@@ -176,13 +182,14 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
     // 1. Mock Jellyfin
     jellyfinMock = await startMockServer(async (req, res, url) => {
       if (url.pathname === "/Users/AuthenticateByName" && req.method === "POST") {
-        await readJsonBody(req);
+        const body = await readJsonBody(req);
+        const isAdmin = body?.Username !== "UserB";
         return sendJson(res, 200, {
           AccessToken: "mock-jf-token",
           User: {
-            Id: "jf-admin-1",
-            Name: "TestAdmin",
-            Policy: { IsAdministrator: true },
+            Id: isAdmin ? "jf-admin-1" : "jf-user-b",
+            Name: isAdmin ? "TestAdmin" : "UserB",
+            Policy: { IsAdministrator: isAdmin },
           },
         });
       }
@@ -265,6 +272,7 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
       if (url.pathname === "/api/v3/series" && req.method === "POST") {
         mockState.sonarr.addCalls++;
         const body = await readJsonBody(req);
+        mockState.sonarr.postCalls.push(body);
         const added = {
           id: Math.floor(Math.random() * 10000) + 1,
           ...body,
@@ -272,6 +280,18 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
         };
         mockState.sonarr.series.push(added);
         return sendJson(res, 201, added);
+      }
+      if (url.pathname.startsWith("/api/v3/series/") && req.method === "PUT") {
+        const body = await readJsonBody(req);
+        mockState.sonarr.putCalls.push(body);
+        const idx = mockState.sonarr.series.findIndex((s) => s.id === body.id);
+        if (idx >= 0) mockState.sonarr.series[idx] = body;
+        return sendJson(res, 200, body);
+      }
+      if (url.pathname === "/api/v3/command" && req.method === "POST") {
+        const body = await readJsonBody(req);
+        mockState.sonarr.commandCalls.push(body);
+        return sendJson(res, 201, { id: 1, ...body });
       }
       if (url.pathname === "/api/v3/series/lookup") {
         const term = url.searchParams.get("term") || "";
@@ -1253,5 +1273,265 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
         assert.equal(res.json.results[idx2].status, "partially_available");
       }
     }
+  });
+
+  // Helper to login as non-admin UserB
+  async function loginUserB(): Promise<string> {
+    const r = await fetch(`${baseUrl}/api/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ jellyfinUrl: jellyfinMock.url, username: "UserB", password: "any" }),
+    });
+    assert.equal(r.status, 200);
+    return (r.headers.get("set-cookie") || "").split(";")[0];
+  }
+
+  // Scenario 21: Option A on approved, declined, and available requests (S1 untouched, S2 pending w/ UserB author)
+  it("21. adding S2 to approved/declined/available TV requests resets global to pending without altering S1", async () => {
+    const userBCookie = await loginUserB();
+    const apiAsUserB = async (pathname: string, init: RequestInit = {}) => {
+      const headers = new Headers(init.headers || {});
+      headers.set("Cookie", userBCookie);
+      if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+      const res = await fetch(`${baseUrl}${pathname}`, { ...init, headers });
+      return { status: res.status, json: await res.json().catch(() => null) };
+    };
+
+    for (const [tmdbId, initialStatus] of [
+      [999301, "approved"],
+      [999302, "declined"],
+      [999303, "available"],
+    ] as const) {
+      const created = await apiFetch("/api/requests", {
+        method: "POST",
+        body: JSON.stringify({
+          tmdbId,
+          title: `OptA ${initialStatus}`,
+          type: "tv",
+          seasons: [{ seasonNumber: 1, episodeCount: 8 }],
+        }),
+      });
+      const reqId = created.json.request.id;
+      await apiFetch(`/api/requests/${reqId}`, {
+        method: "PUT",
+        body: JSON.stringify({
+          status: initialStatus,
+          seasons: [{ seasonNumber: 1, status: initialStatus, episodeCount: 8 }],
+        }),
+      });
+
+      const merged = await apiAsUserB("/api/requests", {
+        method: "POST",
+        body: JSON.stringify({
+          tmdbId,
+          title: `OptA ${initialStatus}`,
+          type: "tv",
+          seasons: [{ seasonNumber: 2, episodeCount: 10 }],
+        }),
+      });
+      assert.equal(merged.status, 201);
+      assert.equal(merged.json.request.status, "pending", `Global status for ${initialStatus} must return to 'pending'`);
+      assert.equal(merged.json.request.requestedBy.userName, "TestAdmin");
+
+      const s1 = merged.json.request.seasons.find((s: any) => s.seasonNumber === 1);
+      const s2 = merged.json.request.seasons.find((s: any) => s.seasonNumber === 2);
+      assert.equal(s1.status, initialStatus, `S1 must remain '${initialStatus}'`);
+      assert.equal(s1.requestedBy.userName, "TestAdmin", "S1 author must stay TestAdmin");
+      assert.equal(s2.status, "pending", "S2 must start as 'pending'");
+      assert.equal(s2.requestedBy.userName, "UserB", "S2 author must be recorded as UserB");
+
+      // Approving only changes pending seasons (S2), never S1
+      const approved = await apiFetch(`/api/requests/${reqId}`, {
+        method: "PUT",
+        body: JSON.stringify({ status: "approved" }),
+      });
+      assert.equal(approved.status, 200);
+      const s1After = approved.json.request.seasons.find((s: any) => s.seasonNumber === 1);
+      const s2After = approved.json.request.seasons.find((s: any) => s.seasonNumber === 2);
+      assert.equal(s1After.status, initialStatus, `S1 must stay '${initialStatus}' after approving S2`);
+      assert.equal(s2After.status, "approved", "S2 must become 'approved'");
+    }
+  });
+
+  // Scenario 22: Server ignores client-supplied season status (spoofing blocked)
+  it("22. ignores client-supplied status='approved' on new request and season merge for non-admin", async () => {
+    const userBCookie = await loginUserB();
+    const apiAsUserB = async (pathname: string, init: RequestInit = {}) => {
+      const headers = new Headers(init.headers || {});
+      headers.set("Cookie", userBCookie);
+      if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+      const res = await fetch(`${baseUrl}${pathname}`, { ...init, headers });
+      return { status: res.status, json: await res.json().catch(() => null) };
+    };
+
+    const created = await apiAsUserB("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({
+        tmdbId: 999401,
+        title: "Spoof Test Series",
+        type: "tv",
+        seasons: [{ seasonNumber: 1, status: "approved", episodeCount: 6 }],
+      }),
+    });
+    assert.equal(created.status, 201);
+    assert.equal(created.json.request.status, "pending");
+    assert.equal(created.json.request.seasons[0].status, "pending");
+
+    const merged = await apiAsUserB("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({
+        tmdbId: 999401,
+        title: "Spoof Test Series",
+        type: "tv",
+        seasons: [{ seasonNumber: 2, status: "approved", episodeCount: 6 }],
+      }),
+    });
+    assert.equal(merged.status, 201);
+    assert.equal(merged.json.request.seasons.find((s: any) => s.seasonNumber === 2).status, "pending");
+  });
+
+  // Scenario 23: autoApproveTV + existing series in Sonarr monitors & searches S2 with ZERO duplicate POST
+  it("23. autoApproveTV on season merge monitors & searches new season in existing Sonarr series without duplicate POST", async () => {
+    mockState.sonarr.series = [
+      {
+        id: 2301,
+        tmdbId: 999501,
+        tvdbId: 23012301,
+        title: "Existing AutoApprove Series",
+        monitored: true,
+        seasons: [
+          { seasonNumber: 1, monitored: true },
+          { seasonNumber: 2, monitored: false },
+        ],
+        statistics: { episodeFileCount: 8, totalEpisodeCount: 18, percentOfEpisodes: 44 },
+      },
+    ];
+    await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({
+        tmdbId: 999501,
+        title: "Existing AutoApprove Series",
+        type: "tv",
+        seasons: [{ seasonNumber: 1, episodeCount: 8 }],
+      }),
+    });
+
+    // Enable autoApproveTV temporarily
+    await apiFetch("/api/settings", { method: "POST", body: JSON.stringify({ autoApproveTV: true }) });
+    try {
+      const merged = await apiFetch("/api/requests", {
+        method: "POST",
+        body: JSON.stringify({
+          tmdbId: 999501,
+          title: "Existing AutoApprove Series",
+          type: "tv",
+          seasons: [{ seasonNumber: 2, episodeCount: 10 }],
+        }),
+      });
+      assert.equal(merged.status, 201);
+      assert.equal(merged.json.request.seasons.find((s: any) => s.seasonNumber === 2).status, "approved");
+
+      await new Promise((r) => setTimeout(r, 400));
+      const dupPost = mockState.sonarr.postCalls.some(
+        (b) => b.title === "Existing AutoApprove Series" || Number(b.tmdbId) === 999501
+      );
+      assert.equal(dupPost, false, "Must NOT POST duplicate series to Sonarr");
+      assert.ok(mockState.sonarr.putCalls.length >= 1, "Must PUT updated monitored seasons to Sonarr");
+      assert.ok(
+        mockState.sonarr.putCalls.some(
+          (p) => p.id === 2301 && p.seasons?.find((s: any) => s.seasonNumber === 2)?.monitored === true
+        ),
+        "Season 2 must be set monitored=true"
+      );
+      assert.ok(
+        mockState.sonarr.commandCalls.some((c) => c.name === "SeasonSearch" && c.seriesId === 2301 && c.seasonNumber === 2),
+        "Must trigger SeasonSearch for Season 2"
+      );
+    } finally {
+      await apiFetch("/api/settings", { method: "POST", body: JSON.stringify({ autoApproveTV: false }) });
+    }
+  });
+
+  // Scenario 24: UserB can view request containing their season, but cannot delete or modify it
+  it("24. UserB sees request with their added season but receives 403 on DELETE and PUT", async () => {
+    const userBCookie = await loginUserB();
+    const apiAsUserB = async (pathname: string, init: RequestInit = {}) => {
+      const headers = new Headers(init.headers || {});
+      headers.set("Cookie", userBCookie);
+      if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+      const res = await fetch(`${baseUrl}${pathname}`, { ...init, headers });
+      return { status: res.status, json: await res.json().catch(() => null) };
+    };
+
+    const created = await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({
+        tmdbId: 999601,
+        title: "Shared Permission Series",
+        type: "tv",
+        seasons: [{ seasonNumber: 1, episodeCount: 6 }],
+      }),
+    });
+    const reqId = created.json.request.id;
+
+    await apiAsUserB("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({
+        tmdbId: 999601,
+        title: "Shared Permission Series",
+        type: "tv",
+        seasons: [{ seasonNumber: 2, episodeCount: 6 }],
+      }),
+    });
+
+    const listB = await apiAsUserB("/api/requests");
+    assert.equal(listB.status, 200);
+    assert.ok(listB.json.requests.some((r: any) => r.id === reqId), "UserB must see request containing their season");
+
+    const delB = await apiAsUserB(`/api/requests/${reqId}`, { method: "DELETE" });
+    assert.equal(delB.status, 403, "UserB must NOT delete request owned by Admin");
+
+    const putB = await apiAsUserB(`/api/requests/${reqId}`, {
+      method: "PUT",
+      body: JSON.stringify({ status: "approved" }),
+    });
+    assert.equal(putB.status, 403, "UserB must NOT modify/approve request");
+  });
+
+  // Scenario 25: Global decline only changes pending seasons (leaves approved/available untouched)
+  it("25. declining a request only updates pending seasons and never alters approved/available ones", async () => {
+    const created = await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({
+        tmdbId: 999701,
+        title: "Partial Decline Series",
+        type: "tv",
+        seasons: [
+          { seasonNumber: 1, episodeCount: 6 },
+          { seasonNumber: 2, episodeCount: 6 },
+        ],
+      }),
+    });
+    const reqId = created.json.request.id;
+
+    // Set S1 available, S2 pending
+    await apiFetch(`/api/requests/${reqId}`, {
+      method: "PUT",
+      body: JSON.stringify({
+        seasons: [
+          { seasonNumber: 1, status: "available", episodeCount: 6 },
+          { seasonNumber: 2, status: "pending", episodeCount: 6 },
+        ],
+      }),
+    });
+
+    // Global decline must only decline S2
+    const declined = await apiFetch(`/api/requests/${reqId}`, {
+      method: "PUT",
+      body: JSON.stringify({ status: "declined" }),
+    });
+    assert.equal(declined.status, 200);
+    assert.equal(declined.json.request.seasons.find((s: any) => s.seasonNumber === 1).status, "available");
+    assert.equal(declined.json.request.seasons.find((s: any) => s.seasonNumber === 2).status, "declined");
   });
 });

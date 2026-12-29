@@ -4961,6 +4961,43 @@ async function forwardRequestToAgent(request: MediaRequest, settings: AppSetting
       const idStr = request.mediaId.replace("tv_", "").replace("movie_", "");
       const mediaIdNum = parseInt(idStr);
 
+      // Compute ONLY approved seasons to monitor/search (never send pending/declined seasons to Sonarr)
+      const approvedSeasonNums =
+        Array.isArray(request.seasons) && request.seasons.length > 0
+          ? request.seasons
+              .filter((s: any) => s.status === "approved")
+              .map((s: any) => Number(s.seasonNumber))
+          : Array.isArray(request.seasonsSelected)
+          ? request.seasonsSelected
+          : [];
+
+      const monitorAndSearchExisting = async (existingSeries: any) => {
+        if (approvedSeasonNums.length === 0) return;
+        try {
+          if (Array.isArray(existingSeries.seasons)) {
+            let changed = false;
+            const updatedSeasons = existingSeries.seasons.map((s: any) => {
+              if (approvedSeasonNums.includes(Number(s.seasonNumber)) && !s.monitored) {
+                changed = true;
+                return { ...s, monitored: true };
+              }
+              return s;
+            });
+            if (changed) {
+              await sonarrClient.updateSeries({ ...existingSeries, monitored: true, seasons: updatedSeasons });
+            }
+          }
+          for (const seasonNumber of approvedSeasonNums) {
+            await sonarrClient.triggerCommand("SeasonSearch", {
+              seriesId: existingSeries.id,
+              seasonNumber,
+            }).catch(() => null);
+          }
+        } catch (err) {
+          console.warn(`Sonarr season monitor/search update failed for "${request.title}":`, err);
+        }
+      };
+
       // 0. Check existing Sonarr library first to avoid duplicate adds
       try {
         const existingRes = await sonarrClient.getSeries();
@@ -4970,6 +5007,7 @@ async function forwardRequestToAgent(request: MediaRequest, settings: AppSetting
             (request.title && s.title && s.title.trim().toLowerCase() === request.title.trim().toLowerCase())
           );
           if (alreadyInSonarr) {
+            await monitorAndSearchExisting(alreadyInSonarr);
             console.log(`Series ${request.title} already exists in Sonarr database with ID ${alreadyInSonarr.id}`);
             return { success: true, message: "La série existe déjà dans Sonarr.", agentId: alreadyInSonarr.id };
           }
@@ -5025,6 +5063,7 @@ async function forwardRequestToAgent(request: MediaRequest, settings: AppSetting
 
       // 3. If series is ALREADY added in Sonarr
       if (seriesData && seriesData.id && seriesData.id > 0) {
+        await monitorAndSearchExisting(seriesData);
         console.log(`Series ${request.title} already exists in Sonarr database with ID ${seriesData.id}`);
         return { success: true, message: "La série existe déjà dans Sonarr.", agentId: seriesData.id };
       }
@@ -5043,7 +5082,7 @@ async function forwardRequestToAgent(request: MediaRequest, settings: AppSetting
           posterUrl: request.posterUrl,
           monitored: true,
           seasonFolder: true,
-          seasonsSelected: request.seasonsSelected,
+          seasonsSelected: approvedSeasonNums,
           existingSeriesData: seriesData,
           searchForMissingEpisodes: true
         });
@@ -5445,6 +5484,20 @@ app.post("/api/requests", requireAuth, (req, res) => {
       ? String(tmdbId).trim()
       : cleanMediaId.replace(/^(movie_|tv_|jellyfin_|radarr_|sonarr_)/, "").trim();
 
+  // Enforce authenticated identity for non-admins; allow admins to request on behalf of another user
+  const resolvedRequestedBy =
+    sessionUser.role === "admin" && requestedBy
+      ? requestedBy
+      : { userId: sessionUser.id, userName: sessionUser.username };
+  const resolvedRequestedByObj =
+    typeof resolvedRequestedBy === "string"
+      ? { userId: resolvedRequestedBy, userName: resolvedRequestedBy }
+      : resolvedRequestedBy;
+
+  // Apply auto-approval logic based on active Settings (never trust client-supplied status)
+  const isAutoApproved = type === "movie" ? Boolean(db.settings.autoApproveMovies) : Boolean(db.settings.autoApproveTV);
+  const status = isAutoApproved ? "approved" : "pending";
+
   // Guard against duplicate active requests (match mediaId OR type + numeric TMDB ID)
   const alreadyRequested = db.requests.find((r: MediaRequest) => {
     if (r.mediaId === cleanMediaId) return true;
@@ -5453,13 +5506,13 @@ app.post("/api/requests", requireAuth, (req, res) => {
     return /^\d+$/.test(existingTmdb) && /^\d+$/.test(cleanTmdbId) && existingTmdb === cleanTmdbId;
   });
   if (alreadyRequested) {
-    // Allow requesting additional TV seasons not already in the existing request
+    // Allow requesting additional TV seasons not already in the existing request (Option A)
     if (type === "tv") {
       const existingNums = new Set<number>([
         ...(Array.isArray(alreadyRequested.seasonsSelected) ? alreadyRequested.seasonsSelected : []),
         ...(Array.isArray(alreadyRequested.seasons) ? alreadyRequested.seasons.map((s: any) => s.seasonNumber) : []),
       ]);
-      const incomingSeasonObjs: Array<{ seasonNumber: number; status?: string; episodeCount?: number }> =
+      const incomingSeasonObjs: Array<{ seasonNumber: number; episodeCount?: number }> =
         Array.isArray(seasons) && seasons.length > 0
           ? seasons
           : Array.isArray(seasonsSelected)
@@ -5467,20 +5520,26 @@ app.post("/api/requests", requireAuth, (req, res) => {
           : [];
       const newSeasons = incomingSeasonObjs.filter((s) => !existingNums.has(s.seasonNumber));
       if (newSeasons.length > 0) {
-        const isAutoApproved = Boolean(db.settings.autoApproveTV);
-        const seasonStatus = isAutoApproved ? "approved" : "pending";
         const mergedSeasons = [
           ...(Array.isArray(alreadyRequested.seasons) ? alreadyRequested.seasons : []),
           ...newSeasons.map((s) => ({
             seasonNumber: s.seasonNumber,
-            status: s.status || seasonStatus,
+            status,
             episodeCount: s.episodeCount || 0,
+            requestedBy: resolvedRequestedByObj,
           })),
         ].sort((a, b) => a.seasonNumber - b.seasonNumber);
         alreadyRequested.seasons = mergedSeasons;
         alreadyRequested.seasonsSelected = mergedSeasons.map((s) => s.seasonNumber);
-        if (!isAutoApproved && alreadyRequested.status !== "declined") {
+        // Option A: new pending seasons always move global request back to 'pending' (even if previously 'declined'),
+        // without altering the status or author of previous seasons.
+        if (!isAutoApproved) {
           alreadyRequested.status = "pending";
+        } else {
+          alreadyRequested.status = "approved";
+          forwardRequestToAgent(alreadyRequested, db.settings).catch((err: any) => {
+            console.error(`Auto-approve season merge forward failed for "${alreadyRequested.title}":`, err?.message || err);
+          });
         }
         saveDB(db);
         invalidateDiscoverCache();
@@ -5490,15 +5549,6 @@ app.post("/api/requests", requireAuth, (req, res) => {
     return sendApiError(res, 409, "REQUEST_CONFLICT", "Ce média fait déjà l'objet d'une demande active.");
   }
 
-  // Enforce authenticated identity for non-admins; allow admins to request on behalf of another user
-  const resolvedRequestedBy =
-    sessionUser.role === "admin" && requestedBy
-      ? requestedBy
-      : { userId: sessionUser.id, userName: sessionUser.username };
-
-  // Apply auto-approval logic based on active Settings
-  const isAutoApproved = type === "movie" ? db.settings.autoApproveMovies : db.settings.autoApproveTV;
-  const status = isAutoApproved ? "approved" : "pending";
   const releaseYearStr = releaseYear !== undefined ? String(releaseYear) : undefined;
 
   const newRequest: MediaRequest = {
@@ -5521,8 +5571,9 @@ app.post("/api/requests", requireAuth, (req, res) => {
     seasonsSelected: type === "tv" ? (seasonsSelected || (seasons ? seasons.map((s: any) => s.seasonNumber) : [1])) : undefined,
     seasons: type === "tv" ? (seasons || []).map((s: any) => ({
       seasonNumber: s.seasonNumber,
-      status: s.status || status,
-      episodeCount: s.episodeCount || 0
+      status,
+      episodeCount: s.episodeCount || 0,
+      requestedBy: resolvedRequestedByObj,
     })) : undefined,
     autoRequestNewSeasons: type === "tv" ? !!autoRequestNewSeasons : undefined
   };
@@ -5604,12 +5655,20 @@ app.put("/api/requests/:id", requireAdmin, (req, res) => {
   if (rootFolder) request.rootFolder = rootFolder;
 
   if (seasons && Array.isArray(seasons) && request.type === "tv") {
-    request.seasons = seasons;
+    const prevSeasonsByNum = new Map<number, any>(
+      (Array.isArray(request.seasons) ? request.seasons : []).map((s: any) => [Number(s.seasonNumber), s])
+    );
+    request.seasons = seasons.map((s: any) => {
+      const existing = prevSeasonsByNum.get(Number(s.seasonNumber));
+      return existing?.requestedBy && !s.requestedBy
+        ? { ...s, requestedBy: existing.requestedBy }
+        : s;
+    });
     // Update overall request status based on seasons statuses
-    const allApproved = seasons.every((s: any) => s.status === "approved" || s.status === "available");
-    const anyPending = seasons.some((s: any) => s.status === "pending");
-    const anyApproved = seasons.some((s: any) => s.status === "approved" || s.status === "available" || s.status === "downloading");
-    const allDeclined = seasons.every((s: any) => s.status === "declined");
+    const allApproved = request.seasons.every((s: any) => s.status === "approved" || s.status === "available");
+    const anyPending = request.seasons.some((s: any) => s.status === "pending");
+    const anyApproved = request.seasons.some((s: any) => s.status === "approved" || s.status === "available" || s.status === "downloading");
+    const allDeclined = request.seasons.every((s: any) => s.status === "declined");
 
     if (allApproved) {
       request.status = "approved";
@@ -5620,10 +5679,10 @@ app.put("/api/requests/:id", requireAdmin, (req, res) => {
     } else if (anyApproved) {
       request.status = "approved";
     }
-  } else if (status === "approved" && request.type === "tv" && Array.isArray(request.seasons)) {
-    // Approving the whole TV request automatically approves all pending seasons
+  } else if ((status === "approved" || status === "declined") && request.type === "tv" && Array.isArray(request.seasons)) {
+    // Only update pending seasons — never modify seasons already approved, declined, or available
     request.seasons = request.seasons.map((s: any) =>
-      s.status === "pending" ? { ...s, status: "approved" } : s
+      s.status === "pending" ? { ...s, status } : s
     );
   }
 
@@ -5688,12 +5747,15 @@ app.delete("/api/requests/:id", requireAuth, (req, res) => {
 
   const ownerId = typeof reqItem.requestedBy === "object" && reqItem.requestedBy ? reqItem.requestedBy.userId : "";
   const isOwner = Boolean(ownerId && ownerId === sessionUser.id);
-  if (sessionUser.role !== "admin" && !(isOwner && reqItem.status === "pending")) {
+  const hasOtherUserSeason =
+    Array.isArray(reqItem.seasons) &&
+    reqItem.seasons.some((s: any) => s.requestedBy?.userId && s.requestedBy.userId !== sessionUser.id);
+  if (sessionUser.role !== "admin" && !(isOwner && reqItem.status === "pending" && !hasOtherUserSeason)) {
     return sendApiError(
       res,
       403,
       "FORBIDDEN",
-      "Seul un administrateur peut supprimer cette demande (ou son auteur tant qu'elle est en attente)."
+      "Seul un administrateur peut supprimer cette demande (ou son auteur tant qu'elle est en attente et sans saison d'un autre utilisateur)."
     );
   }
 

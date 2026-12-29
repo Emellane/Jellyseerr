@@ -49,6 +49,7 @@ export interface RequestedSeason {
   seasonNumber: number;
   status: 'pending' | 'requested' | 'approved' | 'declined' | 'available' | 'partially_available';
   episodeCount: number;
+  requestedBy?: RequestedByObj;
 }
 
 export interface MediaRequest {
