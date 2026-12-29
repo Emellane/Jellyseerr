@@ -101,7 +101,8 @@ export const apiRateLimiter = rateLimit({
       p.startsWith("/jellyfin/hls") ||
       p.startsWith("/jellyfin/stream") ||
       p.startsWith("/jellyfin/subtitle") ||
-      p.startsWith("/media/poster")
+      p.startsWith("/media/poster") ||
+      p.startsWith("/media/arr-image")
     );
   },
   handler: (_req, res) => {

@@ -2,6 +2,7 @@ import initSqlJs from "sql.js";
 import fs from "fs";
 import path from "path";
 import { MediaItem, MediaRequest, ActivityLog, User } from "../src/types.js";
+import { sanitizeArrImageUrl } from "./clients/index.js";
 
 const DATA_DIR = path.join(process.cwd(), "data");
 const DB_FILE = path.join(DATA_DIR, "jellyseerr.sqlite");
@@ -652,8 +653,8 @@ function mapMovieRow(r: any): MediaItem {
     releaseDate: r.release_date || "",
     rating: r.rating || 0,
     genres: safeJsonParse<string[]>(r.genres, []),
-    posterUrl: r.poster_url || "",
-    backdropUrl: r.backdrop_url || "",
+    posterUrl: sanitizeArrImageUrl(r.poster_url || ""),
+    backdropUrl: sanitizeArrImageUrl(r.backdrop_url || ""),
     cast: safeJsonParse<string[]>(r.cast, []),
     creator: r.creator || "",
     status: r.status || "none",
@@ -766,8 +767,8 @@ function mapSeriesRow(r: any): MediaItem & { seasons?: any[] } {
     releaseDate: r.release_date || "",
     rating: r.rating || 0,
     genres: safeJsonParse<string[]>(r.genres, []),
-    posterUrl: r.poster_url || "",
-    backdropUrl: r.backdrop_url || "",
+    posterUrl: sanitizeArrImageUrl(r.poster_url || ""),
+    backdropUrl: sanitizeArrImageUrl(r.backdrop_url || ""),
     cast: safeJsonParse<string[]>(r.cast, []),
     creator: r.creator || "",
     status: r.status || "none",
@@ -903,7 +904,7 @@ export function dbGetRequests(db: any): MediaRequest[] {
     mediaId: r.media_id,
     title: r.title,
     type: r.type,
-    posterUrl: r.poster_url || "",
+    posterUrl: sanitizeArrImageUrl(r.poster_url || ""),
     releaseDate: r.release_date || "",
     status: r.status,
     progress: r.progress || 0,
@@ -1125,6 +1126,8 @@ export function dbGetUserWatchlist(db: any, userId: string): MediaItem[] {
   for (const row of rows) {
     const parsed = safeJsonParse<MediaItem | null>(row.item_json, null);
     if (parsed && parsed.id) {
+      parsed.posterUrl = sanitizeArrImageUrl(parsed.posterUrl);
+      parsed.backdropUrl = sanitizeArrImageUrl(parsed.backdropUrl);
       items.push(parsed);
     }
   }

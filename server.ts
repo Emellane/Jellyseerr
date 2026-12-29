@@ -12,6 +12,8 @@ import {
   createSonarrClient,
   cleanUrl,
   resolveArrImageUrl,
+  sanitizeArrImageUrl,
+  isSafeArrCoverPath,
   buildJellyfinHeaders,
   JellyfinClient
 } from "./server/clients/index.js";
@@ -2085,6 +2087,56 @@ function rewriteJellyfinImageUrl(rawUrl?: string): string {
   return rawUrl;
 }
 
+// Proxy Radarr/Sonarr cover images server-side so their API keys never reach clients.
+app.get("/api/media/arr-image", async (req, res) => {
+  const rawPath = String(req.query.path || "");
+  const requestedSource = String(req.query.source || "");
+  if (!isSafeArrCoverPath(rawPath)) {
+    return sendApiError(res, 400, "VALIDATION_ERROR", "Chemin d'image invalide.");
+  }
+  const sources: Array<"radarr" | "sonarr"> =
+    requestedSource === "radarr" || requestedSource === "sonarr"
+      ? [requestedSource]
+      : ["radarr", "sonarr"];
+  const db = getDB();
+  const settings: any = db.settings || {};
+  const candidates = sources
+    .map((source) => ({
+      source,
+      baseUrl: cleanUrl(source === "radarr" ? settings.radarrUrl || "" : settings.sonarrUrl || ""),
+      apiKey: source === "radarr" ? settings.radarrApiKey || "" : settings.sonarrApiKey || "",
+    }))
+    .filter((c) => c.baseUrl && c.apiKey);
+  if (candidates.length === 0) {
+    return res.status(404).end();
+  }
+
+  for (const candidate of candidates) {
+    const cacheKey = `arr_image_${candidate.source}_${rawPath}`;
+    const cached = jellyfinCacheStore.get(cacheKey) as { contentType: string; buffer: Buffer } | null;
+    if (cached) {
+      res.setHeader("Content-Type", cached.contentType);
+      res.setHeader("Cache-Control", "public, max-age=86400");
+      return res.send(cached.buffer);
+    }
+    try {
+      const upstreamUrl = `${candidate.baseUrl}${rawPath}${rawPath.includes("?") ? "&" : "?"}apikey=${encodeURIComponent(candidate.apiKey)}`;
+      const upstream = await fetch(upstreamUrl, { signal: AbortSignal.timeout(8000) });
+      if (!upstream.ok) continue;
+      const contentType = upstream.headers.get("content-type") || "";
+      if (!contentType.toLowerCase().startsWith("image/")) continue;
+      const payload = { contentType, buffer: Buffer.from(await upstream.arrayBuffer()) };
+      jellyfinCacheStore.set(cacheKey, payload, 24 * 60 * 60 * 1000);
+      res.setHeader("Content-Type", payload.contentType);
+      res.setHeader("Cache-Control", "public, max-age=86400");
+      return res.send(payload.buffer);
+    } catch {
+      // Try the next configured source
+    }
+  }
+  return res.status(404).end();
+});
+
 function buildObsidianPosterPlaceholderSvg(title: string, mediaType: string, isBackdrop = false): Buffer {
   const safeTitle = String(title || "Sans titre")
     .replace(/&/g, "&amp;")
@@ -2171,7 +2223,7 @@ async function resolveTmdbArtworkBuffer(
 
 function normalizeMediaImages(items: MediaItem[]): MediaItem[] {
   return items.map((item) => {
-    let posterUrl = rewriteJellyfinImageUrl(item.posterUrl);
+    let posterUrl = rewriteJellyfinImageUrl(sanitizeArrImageUrl(item.posterUrl));
     if (!posterUrl || posterUrl.includes("unsplash.com")) {
       const params = new URLSearchParams();
       params.set("type", item.type === "tv" ? "tv" : "movie");
@@ -2179,7 +2231,7 @@ function normalizeMediaImages(items: MediaItem[]): MediaItem[] {
       if (item.title) params.set("title", item.title);
       posterUrl = `/api/media/poster?${params.toString()}`;
     }
-    const backdropUrl = rewriteJellyfinImageUrl(item.backdropUrl);
+    const backdropUrl = rewriteJellyfinImageUrl(sanitizeArrImageUrl(item.backdropUrl));
     return {
       ...item,
       posterUrl,
@@ -3297,9 +3349,9 @@ app.get("/api/media/search", async (req, res) => {
           const movies: any[] = await response.json();
           const mappedMovies: MediaItem[] = movies.slice(0, 12).map((movie: any, index: number) => {
             const tmdbId = movie.tmdbId || movie.id || index;
-            const poster = resolveArrImageUrl(movie.images, "poster", db.settings.radarrUrl, db.settings.radarrApiKey) || 
+            const poster = resolveArrImageUrl(movie.images, "poster", "radarr") || 
                            "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=600";
-            const backdrop = resolveArrImageUrl(movie.images, "fanart", db.settings.radarrUrl, db.settings.radarrApiKey) || 
+            const backdrop = resolveArrImageUrl(movie.images, "fanart", "radarr") || 
                               "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=1200";
             return {
               id: `movie_${tmdbId}`,
@@ -3335,9 +3387,9 @@ app.get("/api/media/search", async (req, res) => {
           const seriesList: any[] = await response.json();
           const mappedSeries: MediaItem[] = seriesList.slice(0, 12).map((series: any, index: number) => {
             const tvdbId = series.tvdbId || series.id || index;
-            const poster = resolveArrImageUrl(series.images, "poster", db.settings.sonarrUrl, db.settings.sonarrApiKey) || 
+            const poster = resolveArrImageUrl(series.images, "poster", "sonarr") || 
                            "https://images.unsplash.com/photo-1485827404703-89b55fcc595e?w=600";
-            const backdrop = resolveArrImageUrl(series.images, "fanart", db.settings.sonarrUrl, db.settings.sonarrApiKey) || 
+            const backdrop = resolveArrImageUrl(series.images, "fanart", "sonarr") || 
                               "https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=1200";
             return {
               id: `tv_${tvdbId}`,
@@ -6481,10 +6533,10 @@ function parseQueueRecord(rawQ: any, type: 'movie' | 'tv') {
   const settings = getDB().settings;
   if (type === 'movie') {
     title = q.movie?.title || q.title || "Film inconnu";
-    posterUrl = resolveArrImageUrl(q.movie?.images, 'poster', settings.radarrUrl, settings.radarrApiKey);
+    posterUrl = resolveArrImageUrl(q.movie?.images, 'poster', 'radarr');
   } else {
     title = q.series?.title || q.title || "Série inconnue";
-    posterUrl = resolveArrImageUrl(q.series?.images, 'poster', settings.sonarrUrl, settings.sonarrApiKey);
+    posterUrl = resolveArrImageUrl(q.series?.images, 'poster', 'sonarr');
     if (q.episode) {
       subtitle = `S${String(q.episode.seasonNumber || 1).padStart(2, '0')}E${String(q.episode.episodeNumber || 1).padStart(2, '0')}${q.episode.title ? ` - ${q.episode.title}` : ''}`;
     }

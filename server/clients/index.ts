@@ -37,7 +37,40 @@ export function createSonarrClient(settings: any): SonarrClient | null {
   });
 }
 
-export function resolveArrImageUrl(images: any[], coverType: string, baseUrl?: string, apiKey?: string): string {
+export type ArrImageSource = "radarr" | "sonarr";
+
+const ARR_COVER_PATH_RE = /^\/(?:MediaCover|api\/v3\/mediacover)\/[A-Za-z0-9_\-./]+$/i;
+
+export function isSafeArrCoverPath(rawPath: string): boolean {
+  return ARR_COVER_PATH_RE.test(rawPath) && !rawPath.includes("..") && !rawPath.includes("\\");
+}
+
+/**
+ * Build a same-origin URL that proxies a Radarr/Sonarr cover image.
+ * The API key is added server-side only, never exposed to clients or persisted in SQLite.
+ */
+export function buildArrImageProxyUrl(rawPath: string, source?: ArrImageSource): string {
+  const cleanPath = rawPath.startsWith("/") ? rawPath : `/${rawPath}`;
+  if (!isSafeArrCoverPath(cleanPath)) return "";
+  const params = new URLSearchParams();
+  if (source) params.set("source", source);
+  params.set("path", cleanPath);
+  return `/api/media/arr-image?${params.toString()}`;
+}
+
+/**
+ * Rewrite a persisted Radarr/Sonarr image URL that still embeds an API key
+ * into the local proxy path, so existing database rows stop leaking it.
+ */
+export function sanitizeArrImageUrl(rawUrl?: string): string {
+  if (!rawUrl) return "";
+  if (!rawUrl.includes("apikey=")) return rawUrl;
+  const match = rawUrl.match(/\/(?:MediaCover|api\/v3\/mediacover)\/[^?#]*/i);
+  if (!match) return "";
+  return buildArrImageProxyUrl(match[0]);
+}
+
+export function resolveArrImageUrl(images: any[], coverType: string, source: ArrImageSource): string {
   if (!Array.isArray(images)) return "";
   const img = images.find((i: any) => i.coverType === coverType);
   if (!img) return "";
@@ -48,17 +81,10 @@ export function resolveArrImageUrl(images: any[], coverType: string, baseUrl?: s
 
   if (img.url) {
     if (img.url.startsWith("http://") || img.url.startsWith("https://")) {
-      return img.url;
+      // Never echo an upstream URL that embeds an API key
+      return sanitizeArrImageUrl(img.url);
     }
-    if (baseUrl) {
-      const cleanBase = baseUrl.trim().replace(/\/+$/, "");
-      const cleanPath = img.url.startsWith("/") ? img.url : `/${img.url}`;
-      let finalUrl = `${cleanBase}${cleanPath}`;
-      if (apiKey && !finalUrl.includes("apikey=")) {
-        finalUrl += (finalUrl.includes("?") ? "&" : "?") + `apikey=${apiKey}`;
-      }
-      return finalUrl;
-    }
+    return buildArrImageProxyUrl(img.url, source);
   }
 
   return "";

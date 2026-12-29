@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { requestWithTimeout } from "./clients/http";
+import { resolveArrImageUrl, sanitizeArrImageUrl, buildArrImageProxyUrl } from "./clients/index";
 import {
   SECRET_MASK,
   maskSettingsSecrets,
@@ -442,5 +443,36 @@ describe("requestWithTimeout retry policy", () => {
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
+  });
+});
+
+describe("Arr image URL sanitization", () => {
+  it("builds same-origin proxy URLs and never exposes an API key", () => {
+    const proxied = resolveArrImageUrl(
+      [{ coverType: "poster", url: "/MediaCover/12/poster.jpg" }],
+      "poster",
+      "radarr"
+    );
+    assert.equal(
+      proxied,
+      `/api/media/arr-image?${new URLSearchParams({ source: "radarr", path: "/MediaCover/12/poster.jpg" }).toString()}`
+    );
+    assert.equal(proxied.includes("apikey"), false);
+
+    const legacy = sanitizeArrImageUrl("http://192.168.1.50:7878/MediaCover/12/poster.jpg?apikey=super-secret");
+    assert.equal(legacy.includes("super-secret"), false);
+    assert.equal(legacy.includes("apikey"), false);
+    assert.match(legacy, /^\/api\/media\/arr-image\?path=/);
+
+    const absoluteWithKey = resolveArrImageUrl(
+      [{ coverType: "poster", url: "http://radarr:7878/MediaCover/1/poster.jpg?apikey=secret" }],
+      "poster",
+      "radarr"
+    );
+    assert.equal(absoluteWithKey.includes("secret"), false);
+    assert.equal(sanitizeArrImageUrl("https://image.tmdb.org/t/p/w500/abc.jpg"), "https://image.tmdb.org/t/p/w500/abc.jpg");
+
+    assert.equal(buildArrImageProxyUrl("/MediaCover/../api/v3/system", "radarr"), "");
+    assert.equal(buildArrImageProxyUrl("/api/v3/movie", "radarr"), "");
   });
 });
