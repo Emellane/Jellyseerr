@@ -2860,4 +2860,90 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
       "Must not reuse the 1982 remake data for the 2011 request"
     );
   });
+
+  // Scenario 50: a successful empty Radarr/Sonarr library must prune stale library rows, while a failed fetch preserves them
+  it("50. library scan prunes stale Radarr/Sonarr rows when the remote library is empty but keeps them on fetch failure", async () => {
+    const runScan = async () => {
+      let started = false;
+      for (let attempt = 0; attempt < 150 && !started; attempt++) {
+        const st = await apiFetch("/api/settings/jellyfin/scan/status");
+        if (st.status === 200 && st.json?.status !== "Running") {
+          const res = await apiFetch("/api/settings/jellyfin/scan/start", { method: "POST" });
+          if (res.status === 200 && res.json?.success === true) {
+            started = true;
+            break;
+          }
+        }
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      assert.ok(started, "library scan should start");
+      const deadline = Date.now() + 45000;
+      while (Date.now() < deadline) {
+        const st = await apiFetch("/api/settings/jellyfin/scan/status");
+        if (st.status === 200 && st.json?.status === "Not running" && Number(st.json?.progress) === 100) return;
+        await new Promise((r) => setTimeout(r, 150));
+      }
+      assert.fail("library scan did not complete in time");
+    };
+
+    // First scan: Radarr and Sonarr each hold one available item.
+    mockState.radarr.movies = [
+      { id: 7001, tmdbId: 770001, title: "Scan Radarr Movie", year: 2024, hasFile: true, monitored: true },
+    ];
+    mockState.sonarr.series = [
+      {
+        id: 8001,
+        tvdbId: 880001,
+        title: "Scan Sonarr Series",
+        year: 2024,
+        monitored: true,
+        statistics: { percentOfEpisodes: 100, episodeFileCount: 3, totalEpisodeCount: 3 },
+      },
+    ];
+    await runScan();
+
+    const moviesAfterFirst = await apiFetch("/api/media/movies?availableOnly=true&page=1");
+    assert.equal(moviesAfterFirst.status, 200);
+    assert.ok(
+      (moviesAfterFirst.json.results || []).some((m: any) => String(m.id) === "radarr_7001"),
+      "first scan must import the Radarr movie"
+    );
+    const seriesAfterFirst = await apiFetch("/api/media/series?availableOnly=true&page=1");
+    assert.equal(seriesAfterFirst.status, 200);
+    assert.ok(
+      (seriesAfterFirst.json.results || []).some((s: any) => String(s.id) === "sonarr_8001"),
+      "first scan must import the Sonarr series"
+    );
+
+    // Second scan: Radarr succeeds with an empty library; Sonarr is unreachable (500).
+    mockState.radarr.movies = [];
+    mockState.sonarr.failMode = "500";
+    await runScan();
+    mockState.sonarr.failMode = "ok";
+
+    const moviesAfterSecond = await apiFetch("/api/media/movies?availableOnly=true&page=1");
+    assert.equal(moviesAfterSecond.status, 200);
+    assert.ok(
+      !(moviesAfterSecond.json.results || []).some((m: any) => String(m.id) === "radarr_7001"),
+      "an empty successful Radarr library must prune stale radarr_* rows"
+    );
+    const seriesAfterSecond = await apiFetch("/api/media/series?availableOnly=true&page=1");
+    assert.equal(seriesAfterSecond.status, 200);
+    assert.ok(
+      (seriesAfterSecond.json.results || []).some((s: any) => String(s.id) === "sonarr_8001"),
+      "a failed Sonarr fetch must preserve existing sonarr_* rows"
+    );
+
+    // Third scan: Sonarr succeeds with an empty library too.
+    mockState.sonarr.failMode = "ok";
+    mockState.sonarr.series = [];
+    await runScan();
+
+    const seriesAfterThird = await apiFetch("/api/media/series?availableOnly=true&page=1");
+    assert.equal(seriesAfterThird.status, 200);
+    assert.ok(
+      !(seriesAfterThird.json.results || []).some((s: any) => String(s.id) === "sonarr_8001"),
+      "an empty successful Sonarr library must prune stale sonarr_* rows"
+    );
+  });
 });

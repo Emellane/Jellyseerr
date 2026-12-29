@@ -326,13 +326,13 @@ export async function runLibraryScan(settings: AppSettings): Promise<void> {
             });
             totalItemsImported++;
           }
-          // Prune stale radarr_* rows no longer present in Radarr
-          if (seenRadarrIds.size > 0) {
-            const existingRadarr = db.exec("SELECT id FROM movies WHERE id LIKE 'radarr_%'");
-            for (const [id] of existingRadarr?.[0]?.values || []) {
-              if (!seenRadarrIds.has(String(id))) {
-                db.run("DELETE FROM movies WHERE id = ?", [id]);
-              }
+          // Prune stale radarr_* rows no longer present in Radarr.
+          // We only reach this point after a successful, complete movie list fetch, so an empty
+          // library is authoritative and must clear previous rows instead of keeping them forever.
+          const existingRadarr = db.exec("SELECT id FROM movies WHERE id LIKE 'radarr_%'");
+          for (const [id] of existingRadarr?.[0]?.values || []) {
+            if (!seenRadarrIds.has(String(id))) {
+              db.run("DELETE FROM movies WHERE id = ?", [id]);
             }
           }
           flushSQLiteDB(db);
@@ -382,13 +382,13 @@ export async function runLibraryScan(settings: AppSettings): Promise<void> {
             });
             totalItemsImported++;
           }
-          // Prune stale sonarr_* rows no longer present in Sonarr
-          if (seenSonarrIds.size > 0) {
-            const existingSonarr = db.exec("SELECT id FROM series WHERE id LIKE 'sonarr_%'");
-            for (const [id] of existingSonarr?.[0]?.values || []) {
-              if (!seenSonarrIds.has(String(id))) {
-                db.run("DELETE FROM series WHERE id = ?", [id]);
-              }
+          // Prune stale sonarr_* rows no longer present in Sonarr.
+          // Same as Radarr: an empty successful series list is authoritative; failed fetches
+          // are handled by the ok/Array.isArray guard above and never reach this block.
+          const existingSonarr = db.exec("SELECT id FROM series WHERE id LIKE 'sonarr_%'");
+          for (const [id] of existingSonarr?.[0]?.values || []) {
+            if (!seenSonarrIds.has(String(id))) {
+              db.run("DELETE FROM series WHERE id = ?", [id]);
             }
           }
           flushSQLiteDB(db);
