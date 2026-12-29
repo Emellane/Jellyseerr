@@ -1189,8 +1189,15 @@ export function dbBulkImportUserWatchlist(db: any, userId: string, items: MediaI
 export function dbDeleteUserWatchlistItem(db: any, userId: string, mediaIdOrTmdb: string, mediaType?: string) {
   const raw = String(mediaIdOrTmdb || '').trim();
   const clean = raw.replace(/^(movie_|tv_|jellyfin_)/, '');
-  if (mediaType) {
-    const type = mediaType === 'tv' ? 'tv' : 'movie';
+  // A typed id (explicit query param, or a movie_/tv_ key prefix) only removes that media
+  // type: a TMDB movie and series can share the same numeric id.
+  const prefixType = raw.startsWith('movie_') ? 'movie' : raw.startsWith('tv_') ? 'tv' : '';
+  const requestedType = String(mediaType || '').trim().toLowerCase();
+  const type =
+    requestedType === 'tv' || requestedType === 'movie'
+      ? requestedType
+      : prefixType;
+  if (type) {
     db.run(
       `DELETE FROM user_watchlist WHERE user_id = ? AND (media_key = ? OR media_key = ? OR (tmdb_id = ? AND media_type = ?))`,
       [userId, raw, `${type}_${clean}`, clean, type]

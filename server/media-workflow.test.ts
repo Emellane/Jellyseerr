@@ -3019,4 +3019,49 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
       await apiFetch(`/api/users/${encodeURIComponent(recreated.json.user.id)}`, { method: "DELETE" });
     }
   });
+
+  // Scenario 53: deleting one watchlist entry must not remove the other media type sharing its TMDB id
+  it("53. deleting a typed watchlist entry keeps the other type with the same TMDB id", async () => {
+    const base = {
+      tmdbId: "887101",
+      overview: "",
+      releaseDate: "2024-01-01",
+      rating: 7,
+      genres: [],
+      posterUrl: "",
+      backdropUrl: "",
+      cast: [],
+      creator: "",
+    };
+    const addMovie = await apiFetch("/api/watchlist", {
+      method: "POST",
+      body: JSON.stringify({ item: { ...base, id: "movie_887101", title: "Dual Movie", type: "movie" } }),
+    });
+    assert.equal(addMovie.status, 200);
+    const addTv = await apiFetch("/api/watchlist", {
+      method: "POST",
+      body: JSON.stringify({ item: { ...base, id: "tv_887101", title: "Dual Series", type: "tv" } }),
+    });
+    assert.equal(addTv.status, 200);
+
+    // Delete by prefixed media id without an explicit type query parameter
+    const del = await apiFetch("/api/watchlist/movie_887101", { method: "DELETE" });
+    assert.equal(del.status, 200);
+    let list = await apiFetch("/api/watchlist");
+    let ids = (list.json.items || []).map((i: any) => i.id);
+    assert.ok(!ids.includes("movie_887101"), "the deleted movie must be gone");
+    assert.ok(ids.includes("tv_887101"), "the TV series with the same TMDB id must be preserved");
+
+    // Re-add the movie, then delete by numeric TMDB id with an explicit type
+    await apiFetch("/api/watchlist", {
+      method: "POST",
+      body: JSON.stringify({ item: { ...base, id: "movie_887101", title: "Dual Movie", type: "movie" } }),
+    });
+    const del2 = await apiFetch("/api/watchlist/887101?type=movie", { method: "DELETE" });
+    assert.equal(del2.status, 200);
+    list = await apiFetch("/api/watchlist");
+    ids = (list.json.items || []).map((i: any) => i.id);
+    assert.ok(!ids.includes("movie_887101"));
+    assert.ok(ids.includes("tv_887101"), "typed delete must not touch the TV series");
+  });
 });
