@@ -139,17 +139,51 @@ export default function ManageMediaModal({
     else window.open(fallbackUrl, '_blank', 'noopener,noreferrer');
   };
 
-  const openInJellyfin = () => {
+  const openInJellyfin = async () => {
     if (!settings.jellyfinUrl || !settings.jellyfinUrl.trim()) {
       openExternal(undefined, 'Jellyfin');
       return;
     }
     const base = settings.jellyfinUrl.trim().replace(/\/+$/, '');
     const withProto = /^https?:\/\//i.test(base) ? base : `http://${base}`;
-    const target = media.jellyfinId
-      ? `${withProto}/web/index.html#!/details?id=${encodeURIComponent(media.jellyfinId)}`
+    if (media.jellyfinId) {
+      openExternal(`${withProto}/web/index.html#!/details?id=${encodeURIComponent(media.jellyfinId)}`, 'Jellyfin');
+      return;
+    }
+    const rawTmdb = String(media.tmdbId || media.id || '').replace(/^(movie_|tv_|jellyfin_|radarr_|sonarr_)/, '').trim();
+    const numericTmdb = /^\d+$/.test(rawTmdb) ? rawTmdb : '';
+
+    // Open popup synchronously inside user click so popup blockers don't block it
+    const popup = window.open('about:blank', '_blank');
+    if (popup) {
+      popup.opener = null;
+    }
+    try {
+      const params = new URLSearchParams({
+        service: 'jellyfin',
+        type: media.type,
+        tmdbId: numericTmdb,
+        tvdbId: media.tvdbId ? String(media.tvdbId) : '',
+        jellyfinId: media.jellyfinId ? String(media.jellyfinId) : '',
+        title: media.title || '',
+      });
+      const res = await fetch(`/api/media/manage/external-url?${params.toString()}`);
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.url) {
+          if (popup) popup.location.href = data.url;
+          else window.open(data.url, '_blank', 'noopener,noreferrer');
+          return;
+        }
+      }
+    } catch {
+      // Fallback below
+    }
+    const fallbackUrl = media.title
+      ? `${withProto}/web/index.html#!/search.html?query=${encodeURIComponent(media.title)}`
       : withProto;
-    openExternal(target, 'Jellyfin');
+    if (popup) popup.location.href = fallbackUrl;
+    else window.open(fallbackUrl, '_blank', 'noopener,noreferrer');
   };
 
   const handleDeleteFromAgent = async () => {

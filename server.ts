@@ -6193,14 +6193,82 @@ function findUniqueSafeMatch<T>(
 
 // Management Endpoint: Resolve exact deep-link URL in Radarr / Sonarr for a movie or series
 app.get("/api/media/manage/external-url", requireAdmin, async (req, res) => {
+  const service = String(req.query.service || "").toLowerCase();
   const type = req.query.type === "tv" ? "tv" : "movie";
   const rawTmdb = String(req.query.tmdbId || "").replace(/^(movie_|tv_|jellyfin_|radarr_|sonarr_)/, "").trim();
   const tmdbIdNum = /^\d+$/.test(rawTmdb) ? parseInt(rawTmdb, 10) : 0;
   const rawTvdb = String(req.query.tvdbId || "").trim();
   const tvdbIdNum = /^\d+$/.test(rawTvdb) ? parseInt(rawTvdb, 10) : 0;
+  const jellyfinIdParam = typeof req.query.jellyfinId === "string" ? req.query.jellyfinId.trim() : "";
   const title = typeof req.query.title === "string" ? req.query.title.trim() : "";
 
   const settings = getDB().settings;
+
+  // Jellyfin deep-link resolution (explicit jellyfinId -> SQLite catalog -> live Jellyfin search -> search page)
+  if (service === "jellyfin") {
+    const base = cleanUrl(settings.jellyfinUrl || "");
+    if (!base) {
+      return sendApiError(res, 400, "SERVICE_NOT_CONFIGURED", "L'URL de Jellyfin n'est pas configurée.");
+    }
+    const buildDetailsUrl = (id: string) =>
+      `${base}/web/index.html#!/details?id=${encodeURIComponent(id)}`;
+    if (jellyfinIdParam && /^[a-zA-Z0-9_-]+$/.test(jellyfinIdParam)) {
+      return res.json({ url: buildDetailsUrl(jellyfinIdParam), found: true });
+    }
+    // 1. Check local SQLite catalog by TMDB ID or TVDB ID
+    try {
+      const sqliteDB = await getSQLiteDB();
+      const catalog = type === "tv" ? dbGetSeries(sqliteDB, 5000, 0) : dbGetMovies(sqliteDB, 5000, 0);
+      const localMatch = catalog.find((item: any) => {
+        if (!item?.jellyfinId) return false;
+        if (tmdbIdNum > 0 && String(item.tmdbId || "") === String(tmdbIdNum)) return true;
+        if (type === "tv" && tvdbIdNum > 0 && String(item.tvdbId || "") === String(tvdbIdNum)) return true;
+        return false;
+      });
+      if (localMatch?.jellyfinId) {
+        return res.json({ url: buildDetailsUrl(String(localMatch.jellyfinId)), found: true });
+      }
+    } catch {
+      // Fall through to live Jellyfin search
+    }
+    // 2. Live Jellyfin search by title, matching strictly by TMDB/TVDB provider ID or exact title
+    const apiKey = (settings.jellyfinApiKey || "").trim();
+    if (apiKey && title) {
+      try {
+        const itemType = type === "tv" ? "Series" : "Movie";
+        const searchUrl = `${base}/Items?Recursive=true&IncludeItemTypes=${itemType}&SearchTerm=${encodeURIComponent(title)}&Fields=ProviderIds&Limit=20`;
+        const jfRes = await fetch(searchUrl, {
+          headers: buildJellyfinHeaders(apiKey),
+          signal: AbortSignal.timeout(5000),
+        });
+        if (jfRes.ok) {
+          const jfData: any = await jfRes.json();
+          const items: any[] = Array.isArray(jfData?.Items) ? jfData.Items : [];
+          const byId = items.find((it) => {
+            const pids = it?.ProviderIds || {};
+            if (tmdbIdNum > 0 && String(pids.Tmdb || "") === String(tmdbIdNum)) return true;
+            if (type === "tv" && tvdbIdNum > 0 && String(pids.Tvdb || "") === String(tvdbIdNum)) return true;
+            return false;
+          });
+          if (byId?.Id) {
+            return res.json({ url: buildDetailsUrl(String(byId.Id)), found: true });
+          }
+          const norm = (s?: string) => (s || "").trim().toLowerCase().replace(/\s+/g, " ");
+          const exactMatches = items.filter((it) => norm(it?.Name) === norm(title));
+          if (exactMatches.length === 1 && exactMatches[0]?.Id) {
+            return res.json({ url: buildDetailsUrl(String(exactMatches[0].Id)), found: true });
+          }
+        }
+      } catch {
+        // Fall through to search URL
+      }
+    }
+    return res.json({
+      url: title ? `${base}/web/index.html#!/search.html?query=${encodeURIComponent(title)}` : base,
+      found: false,
+    });
+  }
+
   if (type === "movie") {
     const base = cleanUrl(settings.radarrUrl || "");
     if (!base) {
