@@ -1808,6 +1808,13 @@ export default function App() {
               }}
               onRequest={() => setIsRequestModalOpen(true)}
               onRequestMedia={(mediaItem) => openRequestModal(mediaItem)}
+              onMediaChanged={() => {
+                fetchRequests();
+                fetchStats();
+                if (activeTab === 'discover' || activeTab === 'movies' || activeTab === 'series') {
+                  fetchDiscover(activeTab, 1);
+                }
+              }}
               settings={settings}
               currentUser={currentUser}
               onSelectMedia={(mediaItem) => openRequestModal(mediaItem)}

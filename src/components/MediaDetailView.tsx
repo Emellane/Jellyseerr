@@ -269,6 +269,8 @@ interface MediaDetailViewProps {
   onBack: () => void;
   onRequest: () => void;
   onRequestMedia?: (media: MediaItem) => void;
+  /** Called after a request/agent media change (delete, reset, grab) so parent lists can refresh without opening the request modal. */
+  onMediaChanged?: () => void;
   settings: AppSettings;
   currentUser: any;
   onSelectMedia?: (media: MediaItem) => void;
@@ -284,6 +286,7 @@ export default function MediaDetailView({
   onBack,
   onRequest,
   onRequestMedia,
+  onMediaChanged,
   settings,
   currentUser,
   onSelectMedia,
@@ -1151,7 +1154,7 @@ export default function MediaDetailView({
                 media={media}
                 settings={settings}
                 onMediaUpdated={() => {
-                  onRequest();
+                  onMediaChanged?.();
                 }}
               />
             </div>
@@ -2061,7 +2064,7 @@ export default function MediaDetailView({
         episodeTitle={searchTargetEpisode?.episodeTitle}
         onGrabSuccess={() => {
           setShowInteractiveSearch(false);
-          if (onRequest) onRequest();
+          onMediaChanged?.();
         }}
       />
 
