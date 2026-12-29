@@ -262,19 +262,52 @@ function getRequestSession(req: express.Request): SessionPayload | null {
   return verifySessionToken(cookies[SESSION_COOKIE_NAME]);
 }
 
-function requireAuth(req: express.Request, res: express.Response, next: express.NextFunction) {
+// Resolve the signed session against the live user database so a demoted, renamed or
+// deleted user never keeps stale privileges for the remaining lifetime of the token.
+function resolveSessionUser(req: express.Request): SessionPayload | null {
   const session = getRequestSession(req);
-  if (!session) {
+  if (!session) return null;
+  const db = getDB();
+  const user = (db.users || []).find(
+    (u: User) =>
+      u.id === session.id ||
+      (u.username || "").toLowerCase() === (session.username || "").toLowerCase()
+  );
+  if (!user) return null;
+  const fresh: SessionPayload = {
+    ...session,
+    id: user.id,
+    username: user.username,
+    email: user.email,
+    role: user.role === "admin" ? "admin" : "user",
+  };
+  (req as any).sessionDbUser = user;
+  return fresh;
+}
+
+function requireAuth(req: express.Request, res: express.Response, next: express.NextFunction) {
+  const hasToken = Boolean(getRequestSession(req));
+  if (!hasToken) {
     return sendApiError(res, 401, "UNAUTHORIZED", "Authentification requise. Veuillez vous reconnecter.");
+  }
+  const session = resolveSessionUser(req);
+  if (!session) {
+    clearSessionCookie(res);
+    return sendApiError(res, 401, "UNAUTHORIZED", "Session invalide. Veuillez vous reconnecter.");
   }
   (req as any).sessionUser = session;
   next();
 }
 
 function requireAdmin(req: express.Request, res: express.Response, next: express.NextFunction) {
-  const session = getRequestSession(req);
-  if (!session) {
+  const hasToken = Boolean(getRequestSession(req));
+  if (!hasToken) {
     return sendApiError(res, 401, "UNAUTHORIZED", "Authentification requise. Veuillez vous reconnecter.");
+  }
+  const session = resolveSessionUser(req);
+  if (!session) {
+    clearSessionCookie(res);
+    return sendApiError(res, 401, "UNAUTHORIZED", "Session invalide. Veuillez vous reconnecter.");
   }
   if (session.role !== "admin") {
     return sendApiError(res, 403, "FORBIDDEN", "Action réservée aux administrateurs.");

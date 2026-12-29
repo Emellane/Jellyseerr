@@ -199,12 +199,14 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
     jellyfinMock = await startMockServer(async (req, res, url) => {
       if (url.pathname === "/Users/AuthenticateByName" && req.method === "POST") {
         const body = await readJsonBody(req);
-        const isAdmin = body?.Username !== "UserB";
+        const username = String(body?.Username || "TestAdmin");
+        const isAdmin = username !== "UserB";
+        const id = username === "TestAdmin" ? "jf-admin-1" : username === "UserB" ? "jf-user-b" : `jf-${username.toLowerCase()}`;
         return sendJson(res, 200, {
           AccessToken: "mock-jf-token",
           User: {
-            Id: isAdmin ? "jf-admin-1" : "jf-user-b",
-            Name: isAdmin ? "TestAdmin" : "UserB",
+            Id: id,
+            Name: username,
             Policy: { IsAdministrator: isAdmin },
           },
         });
@@ -1949,6 +1951,63 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
     } finally {
       mockState.sonarr.failMode = "ok";
       mockState.sonarr.slowMs = 0;
+    }
+  });
+
+  // Scenario 35: Demoted or deleted users lose active session privileges immediately
+  it("35. demoted or deleted admin loses privileges on an existing session immediately", async () => {
+    const loginAs = async (username: string): Promise<string> => {
+      const r = await fetch(`${baseUrl}/api/auth/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jellyfinUrl: jellyfinMock.url, username, password: "any" }),
+      });
+      assert.equal(r.status, 200, `Login for ${username} should succeed`);
+      return (r.headers.get("set-cookie") || "").split(";")[0];
+    };
+    const fetchWithCookie = async (cookie: string, pathname: string, init: RequestInit = {}) => {
+      const headers = new Headers(init.headers || {});
+      headers.set("Cookie", cookie);
+      if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+      const res = await fetch(`${baseUrl}${pathname}`, { ...init, headers });
+      return { status: res.status, json: await res.json().catch(() => null) };
+    };
+
+    // A second Jellyfin admin allows demoting/deleting TestAdmin without hitting the last-admin guard.
+    const helperCookie = await loginAs("AdminHelper");
+    const adminCookieBeforeChange = sessionCookie;
+    try {
+      const usersRes = await apiFetch("/api/users");
+      const testAdmin = (usersRes.json.users || []).find((u: any) => u.username === "TestAdmin");
+      const helper = (usersRes.json.users || []).find((u: any) => u.username === "AdminHelper");
+      assert.ok(testAdmin, "TestAdmin must exist");
+      assert.ok(helper, "AdminHelper must exist");
+
+      // 1. Demote TestAdmin; the already-issued admin cookie must lose admin access immediately.
+      const demoteRes = await apiFetch(`/api/users/${testAdmin.id}`, {
+        method: "PUT",
+        body: JSON.stringify({ role: "user" }),
+      });
+      assert.equal(demoteRes.status, 200);
+      const logsAfterDemote = await fetchWithCookie(adminCookieBeforeChange, "/api/logs");
+      assert.equal(logsAfterDemote.status, 403, "Demoted admin session must not keep admin access");
+
+      // 2. Restore role via the other admin session, then delete TestAdmin.
+      const restoreRes = await fetchWithCookie(helperCookie, `/api/users/${testAdmin.id}`, {
+        method: "PUT",
+        body: JSON.stringify({ role: "admin" }),
+      });
+      assert.equal(restoreRes.status, 200);
+      const delRes = await fetchWithCookie(helperCookie, `/api/users/${testAdmin.id}`, { method: "DELETE" });
+      assert.equal(delRes.status, 200);
+      const afterDelete = await fetchWithCookie(adminCookieBeforeChange, "/api/requests");
+      assert.equal(afterDelete.status, 401, "Deleted user's existing session must be rejected");
+    } finally {
+      // Re-login to restore the shared admin session cookie and clean up the helper account.
+      sessionCookie = await loginAs("TestAdmin");
+      const usersRes = await apiFetch("/api/users");
+      const helper = (usersRes.json.users || []).find((u: any) => u.username === "AdminHelper");
+      if (helper) await apiFetch(`/api/users/${helper.id}`, { method: "DELETE" });
     }
   });
 });
