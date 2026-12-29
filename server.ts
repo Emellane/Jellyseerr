@@ -3592,7 +3592,7 @@ app.get("/api/media/details", async (req, res) => {
           release_date: fallbackItem.releaseDate,
           first_air_date: fallbackItem.releaseDate,
           vote_average: fallbackItem.rating,
-          genres: fallbackItem.genres.map(g => ({ name: g })),
+          genres: (fallbackItem.genres || []).map((g: any) => ({ name: typeof g === "string" ? g : g?.name || "" })).filter((g: any) => g.name),
           seasons: fallbackItem.seasons ? fallbackItem.seasons.map((s: any) => ({
             season_number: s.seasonNumber || s.season_number || 1,
             name: s.name || `Saison ${s.seasonNumber || s.season_number || 1}`,

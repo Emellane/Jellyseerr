@@ -2266,4 +2266,24 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
     assert.equal(authedSeries.status, 200, "Authenticated series catalog access must keep working");
   });
 
+
+  // Scenario 40: /api/media/details fallback must not crash when the stored request has no genres array
+  it("40. media details returns 200 with fallback data when TMDB has no match and the request has no genres", async () => {
+    const tmdbId = 999999999999;
+    const title = "Fallback Details Movie Zzz";
+    const created = await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({ tmdbId, title, type: "movie" }),
+    });
+    assert.equal(created.status, 201);
+    const reqId = created.json.request.id;
+
+    const details = await apiFetch(`/api/media/details?type=movie&id=${tmdbId}&title=${encodeURIComponent(title)}`);
+    assert.equal(details.status, 200, "Details fallback must not fail with 500 when the fallback request lacks genres");
+    assert.equal(details.json.title, title);
+    assert.ok(Array.isArray(details.json.genres), "genres must be an array");
+    assert.equal(details.json.status, "pending");
+
+    await apiFetch(`/api/requests/${reqId}`, { method: "DELETE" });
+  });
 });
