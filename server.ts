@@ -18,16 +18,8 @@ import {
   resolveArrImageUrl,
   sanitizeArrImageUrl,
   isSafeArrCoverPath,
-  buildJellyfinHeaders,
-  JellyfinClient
+  buildJellyfinHeaders
 } from "./server/clients/index.js";
-import {
-  createQBittorrentClient,
-  formatQBitSpeed,
-  formatQBitEta,
-  mapQBitState,
-  QBitTorrent
-} from "./server/qbittorrent";
 import {
   getSQLiteDB,
   dbGetMovies,
@@ -40,7 +32,6 @@ import {
   dbGetScanState,
   dbUpsertMovie,
   dbUpsertSeries,
-  dbGetJobs,
   dbGetUserWatchlist,
   dbUpsertUserWatchlistItem,
   dbBulkImportUserWatchlist,
@@ -51,10 +42,7 @@ import {
 import {
   setJobSettingsGetter,
   setJobActionCallbacks,
-  initJobsScheduler,
-  executeJob,
-  updateAndRescheduleJob,
-  decorateJob
+  initJobsScheduler
 } from "./server/jobs.js";
 import {
   syncJellyfinLibraries,
@@ -65,9 +53,7 @@ import {
   tmdbCacheStore,
   radarrCacheStore,
   sonarrCacheStore,
-  jellyfinCacheStore,
-  getAllCacheStats,
-  clearCacheById
+  jellyfinCacheStore
 } from "./server/cache.js";
 import compression from "compression";
 import {
@@ -78,26 +64,12 @@ import {
   authLoginRateLimiter,
   validateBody,
   paginateArray,
-  maskSettingsSecrets,
-  mergeSettingsSafely,
-  loginSchema,
   createRequestSchema,
   updateRequestSchema,
-  createUserSchema,
-  updateUserSchema,
-  settingsPatchSchema,
-  updateJobSchema,
-  qbitActionBodySchema,
   watchlistPostSchema,
   deleteAgentSchema,
   resetRequestSchema,
-  releaseValidateSchema,
-  releaseGrabSchema,
-  testConnectionSchema,
-  isSameServerOrigin,
-  shouldReplaceJellyfinApiKey,
   classifyJellyfinAuthError,
-  pruneExpiringMap,
   nextEntityId,
 } from "./server/api";
 import { matchesMovieIdentity, matchesSeriesIdentity } from "./server/media-match";
