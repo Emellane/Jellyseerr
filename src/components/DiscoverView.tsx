@@ -282,69 +282,81 @@ export default function DiscoverView({
 
     // 1. Fetch Recently Added
     fetch(`/api/media/recently-added?lang=${lang}`)
-      .then(r => r.json())
+      .then(r => (r.ok ? r.json() : null))
       .then(d => {
-        if (isMounted && d.results) {
+        if (isMounted && d?.results) {
           setRecentlyAdded(d.results);
-          setLoadingStates(prev => ({ ...prev, recentlyAdded: false }));
         }
       })
-      .catch(() => setLoadingStates(prev => ({ ...prev, recentlyAdded: false })));
+      .catch(() => {})
+      .finally(() => {
+        if (isMounted) setLoadingStates(prev => ({ ...prev, recentlyAdded: false }));
+      });
 
     // 2. Fetch Trending (All week)
     fetch(`/api/media/trending?lang=${lang}`)
-      .then(r => r.json())
+      .then(r => (r.ok ? r.json() : null))
       .then(d => {
-        if (isMounted && d.results) {
+        if (isMounted && d?.results) {
           setTrending(d.results);
-          setLoadingStates(prev => ({ ...prev, trending: false }));
         }
       })
-      .catch(() => setLoadingStates(prev => ({ ...prev, trending: false })));
+      .catch(() => {})
+      .finally(() => {
+        if (isMounted) setLoadingStates(prev => ({ ...prev, trending: false }));
+      });
 
     // 3. Fetch Popular Movies
     fetch(`/api/media/movies/popular?lang=${lang}`)
-      .then(r => r.json())
+      .then(r => (r.ok ? r.json() : null))
       .then(d => {
-        if (isMounted && d.results) {
+        if (isMounted && d?.results) {
           setPopularMovies(d.results);
-          setLoadingStates(prev => ({ ...prev, popularMovies: false }));
         }
       })
-      .catch(() => setLoadingStates(prev => ({ ...prev, popularMovies: false })));
+      .catch(() => {})
+      .finally(() => {
+        if (isMounted) setLoadingStates(prev => ({ ...prev, popularMovies: false }));
+      });
 
     // 4. Fetch Upcoming Movies
     fetch(`/api/media/movies/upcoming?lang=${lang}`)
-      .then(r => r.json())
+      .then(r => (r.ok ? r.json() : null))
       .then(d => {
-        if (isMounted && d.results) {
+        if (isMounted && d?.results) {
           setUpcomingMovies(d.results);
-          setLoadingStates(prev => ({ ...prev, upcomingMovies: false }));
         }
       })
-      .catch(() => setLoadingStates(prev => ({ ...prev, upcomingMovies: false })));
+      .catch(() => {})
+      .finally(() => {
+        if (isMounted) setLoadingStates(prev => ({ ...prev, upcomingMovies: false }));
+      });
 
     // 5. Fetch Popular Series
     fetch(`/api/media/series/popular?lang=${lang}`)
-      .then(r => r.json())
+      .then(r => (r.ok ? r.json() : null))
       .then(d => {
-        if (isMounted && d.results) {
+        if (isMounted && d?.results) {
           setPopularSeries(d.results);
-          setLoadingStates(prev => ({ ...prev, popularSeries: false }));
         }
       })
-      .catch(() => setLoadingStates(prev => ({ ...prev, popularSeries: false })));
+      .catch(() => {})
+      .finally(() => {
+        if (isMounted) setLoadingStates(prev => ({ ...prev, popularSeries: false }));
+      });
 
     // 6. Fetch Upcoming Series
     fetch(`/api/media/series/upcoming?lang=${lang}`)
-      .then(r => r.json())
+      .then(r => (r.ok ? r.json() : null))
       .then(d => {
-        if (isMounted && d.results) {
+        if (isMounted && d?.results) {
           setUpcomingSeries(d.results);
-          setLoadingStates(prev => ({ ...prev, upcomingSeries: false }));
         }
       })
-      .catch(() => setLoadingStates(prev => ({ ...prev, upcomingSeries: false })));
+      .catch(() => {})
+      .finally(() => {
+        if (isMounted) setLoadingStates(prev => ({ ...prev, upcomingSeries: false }));
+      });
 
     return () => { isMounted = false; };
   }, [lang]);
