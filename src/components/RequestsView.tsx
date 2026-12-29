@@ -38,6 +38,9 @@ interface RequestsViewProps {
   onDelete: (id: string) => void;
   onSync: (id: string) => void;
   onUpdateSeasonStatus: (reqId: string, seasonNumber: number, status: 'approved' | 'declined') => void;
+  movieFolders?: Array<{ id?: number | string; path: string; freeSpace?: number }>;
+  tvFolders?: Array<{ id?: number | string; path: string; freeSpace?: number }>;
+  onUpdateRootFolder?: (id: string, newRootFolder: string) => Promise<void> | void;
   onSelectMedia: (media: MediaItem) => void;
   onNavigateToDownloads?: () => void;
 }
@@ -68,6 +71,9 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
   onDelete,
   onSync,
   onUpdateSeasonStatus,
+  movieFolders = [],
+  tvFolders = [],
+  onUpdateRootFolder,
   onSelectMedia,
   onNavigateToDownloads
 }) => {
@@ -80,6 +86,7 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
   const [showDiskSpace, setShowDiskSpace] = useState(false);
   const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [updatingFolderId, setUpdatingFolderId] = useState<string | null>(null);
 
   const isAdmin = Boolean(
     currentUser && (currentUser.role === 'admin' || currentUser.permissions?.canManageSettings)
@@ -634,15 +641,65 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
                               </span>
                             </>
                           )}
-                          {req.rootFolder && req.rootFolder !== 'Inconnu' && (
-                            <>
-                              <span className="text-zinc-400 hidden sm:inline">·</span>
-                              <span className="hidden sm:flex items-center gap-1 text-zinc-500 truncate max-w-[240px]" title={req.rootFolder}>
-                                <Folder size={10} />
-                                <span className="truncate">{req.rootFolder}</span>
-                              </span>
-                            </>
-                          )}
+                          {(() => {
+                            const folderOptions = req.type === 'movie' ? movieFolders : tvFolders;
+                            const canEditFolder = Boolean(
+                              canApprove && req.status === 'pending' && onUpdateRootFolder && folderOptions.length > 0
+                            );
+                            const currentFolder = req.rootFolder && req.rootFolder !== 'Inconnu' ? req.rootFolder : '';
+
+                            if (canEditFolder) {
+                              const hasCurrent = folderOptions.some((f) => f.path === currentFolder);
+                              return (
+                                <>
+                                  <span className="text-zinc-400">·</span>
+                                  <label
+                                    className="inline-flex items-center gap-1 bg-[#09090b] hover:bg-zinc-900 border border-zinc-800 hover:border-zinc-600 focus-within:border-zinc-400 rounded-md px-1.5 py-0.5 text-[11px] font-mono text-zinc-300 transition-colors max-w-[280px]"
+                                    title={t('requests.changeRootFolder')}
+                                  >
+                                    <Folder size={10} className="text-zinc-400 shrink-0" />
+                                    <select
+                                      value={currentFolder || folderOptions[0]?.path || ''}
+                                      disabled={updatingFolderId === req.id}
+                                      aria-label={t('requests.changeRootFolder')}
+                                      onChange={async (e) => {
+                                        const nextFolder = e.target.value;
+                                        setUpdatingFolderId(req.id);
+                                        try {
+                                          await onUpdateRootFolder(req.id, nextFolder);
+                                        } finally {
+                                          setUpdatingFolderId(null);
+                                        }
+                                      }}
+                                      className="bg-transparent text-zinc-200 focus:outline-none cursor-pointer truncate max-w-[240px] pr-1 disabled:opacity-50"
+                                    >
+                                      {!hasCurrent && currentFolder && (
+                                        <option value={currentFolder} className="bg-[#111113] text-zinc-200">
+                                          {currentFolder}
+                                        </option>
+                                      )}
+                                      {folderOptions.map((f) => (
+                                        <option key={f.path} value={f.path} className="bg-[#111113] text-zinc-200">
+                                          {f.path}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </label>
+                                </>
+                              );
+                            }
+
+                            if (!currentFolder) return null;
+                            return (
+                              <>
+                                <span className="text-zinc-400 hidden sm:inline">·</span>
+                                <span className="hidden sm:flex items-center gap-1 text-zinc-500 truncate max-w-[240px]" title={currentFolder}>
+                                  <Folder size={10} />
+                                  <span className="truncate">{currentFolder}</span>
+                                </span>
+                              </>
+                            );
+                          })()}
                         </div>
                       </div>
 

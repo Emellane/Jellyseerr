@@ -794,10 +794,10 @@ export default function App() {
   }, [sessionChecked, currentUser?.id, isAdmin, activeTab]);
 
   useEffect(() => {
-    if (isRequestModalOpen && movieFolders.length === 0 && tvFolders.length === 0) {
+    if ((isRequestModalOpen || (activeTab === 'requests' && isAdmin)) && movieFolders.length === 0 && tvFolders.length === 0) {
       fetchRootFolders();
     }
-  }, [isRequestModalOpen]);
+  }, [isRequestModalOpen, activeTab, isAdmin]);
 
   // Refresh requests whenever UI language switches (FR <-> EN) so titles & posters localize immediately
   useEffect(() => {
@@ -1116,6 +1116,37 @@ export default function App() {
       triggerNotification('error', err.message || t('toast.requestSendError'));
     } finally {
       setIsSubmitingRequest(false);
+    }
+  };
+
+  // Admin triggers: Update root folder of a pending request before approval
+  const handleUpdateRootFolder = async (id: string, newRootFolder: string) => {
+    if (!newRootFolder) return;
+    if (currentUser && !currentUser.permissions.canApprove && currentUser.role !== 'admin') {
+      triggerNotification('error', t('toast.permNoModify'));
+      return;
+    }
+    const prevReq = requests.find(r => r.id === id);
+    if (!prevReq || prevReq.rootFolder === newRootFolder) return;
+
+    setRequests(prev => prev.map(r => r.id === id ? { ...r, rootFolder: newRootFolder } : r));
+    try {
+      const res = await fetch(`/api/requests/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rootFolder: newRootFolder })
+      });
+      if (res.ok) {
+        triggerNotification('success', t('toast.rootFolderUpdated', { folder: newRootFolder }));
+      } else {
+        const errData = await res.json().catch(() => null);
+        setRequests(prev => prev.map(r => r.id === id ? { ...r, rootFolder: prevReq.rootFolder } : r));
+        triggerNotification('error', getApiErrorMessage(errData, t('toast.rootFolderUpdateFailed')));
+      }
+    } catch (err) {
+      console.error(err);
+      setRequests(prev => prev.map(r => r.id === id ? { ...r, rootFolder: prevReq.rootFolder } : r));
+      triggerNotification('error', t('toast.rootFolderUpdateFailed'));
     }
   };
 
@@ -2112,6 +2143,9 @@ export default function App() {
             onDelete={handleDelete}
             onSync={handleSyncRequest}
             onUpdateSeasonStatus={handleUpdateSeasonStatus}
+            movieFolders={movieFolders}
+            tvFolders={tvFolders}
+            onUpdateRootFolder={handleUpdateRootFolder}
             onSelectMedia={(mediaItem) => openRequestModal(mediaItem)}
             onNavigateToDownloads={() => handleTabSelect('downloads')}
           />
