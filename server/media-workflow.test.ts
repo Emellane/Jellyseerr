@@ -28,6 +28,8 @@ interface MockState {
     movies: Array<Record<string, any>>;
     queue: Array<Record<string, any>>;
     addCalls: number;
+    deleteCalls: string[];
+    deleteFail: boolean;
   };
   sonarr: {
     failMode: "ok" | "500" | "slow";
@@ -39,6 +41,7 @@ interface MockState {
     putCalls: Array<Record<string, any>>;
     commandCalls: Array<Record<string, any>>;
     deleteCalls: string[];
+    deleteFail: boolean;
     lookupResults: Array<Record<string, any>> | null;
   };
 }
@@ -126,8 +129,8 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
 
   const mockState: MockState = {
     jellyfin: { failMode: "ok", slowMs: 0, items: [] },
-    radarr: { failMode: "ok", slowMs: 0, movies: [], queue: [], addCalls: 0 },
-    sonarr: { failMode: "ok", slowMs: 0, series: [], queue: [], addCalls: 0, postCalls: [], putCalls: [], commandCalls: [], deleteCalls: [], lookupResults: null },
+    radarr: { failMode: "ok", slowMs: 0, movies: [], queue: [], addCalls: 0, deleteCalls: [], deleteFail: false },
+    sonarr: { failMode: "ok", slowMs: 0, series: [], queue: [], addCalls: 0, postCalls: [], putCalls: [], commandCalls: [], deleteCalls: [], deleteFail: false, lookupResults: null },
   };
 
   async function apiFetch(pathname: string, init: RequestInit = {}) {
@@ -179,6 +182,8 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
     mockState.radarr.movies = [];
     mockState.radarr.queue = [];
     mockState.radarr.addCalls = 0;
+    mockState.radarr.deleteCalls = [];
+    mockState.radarr.deleteFail = false;
     mockState.sonarr.failMode = "ok";
     mockState.sonarr.slowMs = 0;
     mockState.sonarr.series = [];
@@ -188,6 +193,7 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
     mockState.sonarr.putCalls = [];
     mockState.sonarr.commandCalls = [];
     mockState.sonarr.deleteCalls = [];
+    mockState.sonarr.deleteFail = false;
     mockState.sonarr.lookupResults = null;
     await clearServerCache();
   }
@@ -249,6 +255,13 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
         const added = { id: Math.floor(Math.random() * 10000) + 1, ...body, hasFile: false };
         mockState.radarr.movies.push(added);
         return sendJson(res, 201, added);
+      }
+      if (url.pathname.startsWith("/api/v3/movie/") && req.method === "DELETE") {
+        mockState.radarr.deleteCalls.push(url.pathname);
+        if (mockState.radarr.deleteFail) return sendJson(res, 500, { error: "Mock Radarr delete failure" });
+        const id = Number(url.pathname.split("/").pop());
+        mockState.radarr.movies = mockState.radarr.movies.filter((m) => m.id !== id);
+        return sendJson(res, 200, {});
       }
       if (url.pathname === "/api/v3/movie/lookup/tmdb") {
         const tmdbId = Number(url.searchParams.get("tmdbId") || 0);
@@ -312,6 +325,9 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
       }
       if (url.pathname.startsWith("/api/v3/series/") && req.method === "DELETE") {
         mockState.sonarr.deleteCalls.push(url.pathname);
+        if (mockState.sonarr.deleteFail) return sendJson(res, 500, { error: "Mock Sonarr delete failure" });
+        const id = Number(url.pathname.split("/").pop());
+        mockState.sonarr.series = mockState.sonarr.series.filter((s) => s.id !== id);
         return sendJson(res, 200, {});
       }
       if (url.pathname === "/api/v3/command" && req.method === "POST") {
@@ -2692,5 +2708,88 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
     assert.ok(afterSlow2);
     assert.equal(afterSlow2.status, "downloading", "Older sync must not reset fresher downloading to its stale approved snapshot");
     assert.equal(afterSlow2.progress, 50, "Older sync must not reset fresher progress to its stale 0 snapshot");
+  });
+
+  // Scenario 48: delete-agent must fail honestly when Radarr/Sonarr deletion fails
+  it("48. delete-agent keeps the local request and reports an error when Radarr or Sonarr deletion fails", async () => {
+    // Radarr delete fails with HTTP 500
+    mockState.radarr.movies = [
+      { id: 501, tmdbId: 888501, title: "Delete Fail Movie", year: 2024, hasFile: true },
+    ];
+    await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({
+        tmdbId: 888501,
+        title: "Delete Fail Movie",
+        releaseYear: "2024",
+        type: "movie",
+      }),
+    });
+    mockState.radarr.deleteFail = true;
+    const radarrFail = await apiFetch("/api/media/manage/delete-agent", {
+      method: "POST",
+      body: JSON.stringify({
+        mediaId: "movie_888501",
+        tmdbId: 888501,
+        title: "Delete Fail Movie",
+        releaseYear: "2024",
+        type: "movie",
+      }),
+    });
+    assert.equal(radarrFail.status, 502, "Failed Radarr deletion must not return 200 success");
+    let list = await apiFetch("/api/requests");
+    assert.ok(
+      list.json.requests.some((r: any) => String(r.tmdbId) === "888501"),
+      "Local request must be preserved when Radarr deletion fails"
+    );
+
+    // Once Radarr succeeds, the same call removes both the Radarr movie and the local request
+    mockState.radarr.deleteFail = false;
+    const radarrOk = await apiFetch("/api/media/manage/delete-agent", {
+      method: "POST",
+      body: JSON.stringify({
+        mediaId: "movie_888501",
+        tmdbId: 888501,
+        title: "Delete Fail Movie",
+        releaseYear: "2024",
+        type: "movie",
+      }),
+    });
+    assert.equal(radarrOk.status, 200);
+    assert.equal(radarrOk.json.agentDeleted, true);
+    list = await apiFetch("/api/requests");
+    assert.ok(!list.json.requests.some((r: any) => String(r.tmdbId) === "888501"));
+
+    // Sonarr delete fails with HTTP 500
+    mockState.sonarr.series = [
+      { id: 601, tmdbId: 888502, tvdbId: 601, title: "Delete Fail Series", year: 2024, monitored: true },
+    ];
+    await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({
+        tmdbId: 888502,
+        title: "Delete Fail Series",
+        releaseYear: "2024",
+        type: "tv",
+        seasons: [{ seasonNumber: 1, episodeCount: 8 }],
+      }),
+    });
+    mockState.sonarr.deleteFail = true;
+    const sonarrFail = await apiFetch("/api/media/manage/delete-agent", {
+      method: "POST",
+      body: JSON.stringify({
+        mediaId: "tv_888502",
+        tmdbId: 888502,
+        title: "Delete Fail Series",
+        releaseYear: "2024",
+        type: "tv",
+      }),
+    });
+    assert.equal(sonarrFail.status, 502, "Failed Sonarr deletion must not return 200 success");
+    list = await apiFetch("/api/requests");
+    assert.ok(
+      list.json.requests.some((r: any) => String(r.tmdbId) === "888502"),
+      "Local request must be preserved when Sonarr deletion fails"
+    );
   });
 });

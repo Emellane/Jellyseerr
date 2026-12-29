@@ -6210,62 +6210,104 @@ app.post("/api/media/manage/delete-agent", requireAdmin, async (req, res) => {
       const radarrClient = createRadarrClient(settings);
       if (radarrClient) {
         const moviesRes = await radarrClient.getMovies();
-        if (moviesRes.ok && Array.isArray(moviesRes.data)) {
-          const { match: rMovie, reason } = findUniqueSafeMatch(moviesRes.data, {
-            targetTmdbId: tmdbIdNum,
-            targetTitle: title,
-            targetYear,
-            getTmdbId: (m: any) => Number(m.tmdbId) || 0,
-            getTitle: (m: any) => String(m.title || ""),
-            getYear: (m: any) => String(m.year || ""),
-          });
-          if (reason === "ambiguous") {
+        if (!moviesRes.ok || !Array.isArray(moviesRes.data)) {
+          return sendApiError(
+            res,
+            502,
+            "UPSTREAM_ERROR",
+            `Impossible de vérifier la bibliothèque Radarr (HTTP ${moviesRes.status || 0}). Suppression annulée et demande locale conservée.`
+          );
+        }
+        const { match: rMovie, reason } = findUniqueSafeMatch(moviesRes.data, {
+          targetTmdbId: tmdbIdNum,
+          targetTitle: title,
+          targetYear,
+          getTmdbId: (m: any) => Number(m.tmdbId) || 0,
+          getTitle: (m: any) => String(m.title || ""),
+          getYear: (m: any) => String(m.year || ""),
+        });
+        if (reason === "ambiguous") {
+          return sendApiError(
+            res,
+            409,
+            "AMBIGUOUS_MATCH",
+            `Suppression annulée : correspondance Radarr ambiguë ou sans identifiant/année concordants pour "${title || mediaId}".`
+          );
+        }
+        if (rMovie) {
+          const deleteRes = await radarrClient.deleteMovie(rMovie.id, true);
+          if (!deleteRes.ok) {
+            console.error(`[Radarr API Error] Delete movie ${rMovie.id} failed: status ${deleteRes.status} - ${deleteRes.error || ""}`);
             return sendApiError(
               res,
-              409,
-              "AMBIGUOUS_MATCH",
-              `Suppression annulée : correspondance Radarr ambiguë ou sans identifiant/année concordants pour "${title || mediaId}".`
+              502,
+              "UPSTREAM_ERROR",
+              `Échec de la suppression dans Radarr (HTTP ${deleteRes.status || 0}). La demande locale a été conservée.`
             );
           }
-          if (rMovie) {
-            await radarrClient.deleteMovie(rMovie.id, true);
-            agentDeleted = true;
-          }
+          agentDeleted = true;
         }
       }
     } catch (err) {
       console.error("Error deleting movie from Radarr:", err);
+      return sendApiError(
+        res,
+        502,
+        "UPSTREAM_ERROR",
+        "Impossible de supprimer le film dans Radarr. La demande locale a été conservée."
+      );
     }
   } else if (mediaType === "tv" && settings.sonarrEnabled) {
     try {
       const sonarrClient = createSonarrClient(settings);
       if (sonarrClient) {
         const seriesRes = await sonarrClient.getSeries();
-        if (seriesRes.ok && Array.isArray(seriesRes.data)) {
-          const { match: sSeries, reason } = findUniqueSafeMatch(seriesRes.data, {
-            targetTmdbId: tmdbIdNum,
-            targetTitle: title,
-            targetYear,
-            getTmdbId: (s: any) => Number(s.tmdbId) || 0,
-            getTitle: (s: any) => String(s.title || ""),
-            getYear: (s: any) => String(s.year || ""),
-          });
-          if (reason === "ambiguous") {
+        if (!seriesRes.ok || !Array.isArray(seriesRes.data)) {
+          return sendApiError(
+            res,
+            502,
+            "UPSTREAM_ERROR",
+            `Impossible de vérifier la bibliothèque Sonarr (HTTP ${seriesRes.status || 0}). Suppression annulée et demande locale conservée.`
+          );
+        }
+        const { match: sSeries, reason } = findUniqueSafeMatch(seriesRes.data, {
+          targetTmdbId: tmdbIdNum,
+          targetTitle: title,
+          targetYear,
+          getTmdbId: (s: any) => Number(s.tmdbId) || 0,
+          getTitle: (s: any) => String(s.title || ""),
+          getYear: (s: any) => String(s.year || ""),
+        });
+        if (reason === "ambiguous") {
+          return sendApiError(
+            res,
+            409,
+            "AMBIGUOUS_MATCH",
+            `Suppression annulée : correspondance Sonarr ambiguë ou sans identifiant/année concordants pour "${title || mediaId}".`
+          );
+        }
+        if (sSeries) {
+          const deleteRes = await sonarrClient.deleteSeries(sSeries.id, true);
+          if (!deleteRes.ok) {
+            console.error(`[Sonarr API Error] Delete series ${sSeries.id} failed: status ${deleteRes.status} - ${deleteRes.error || ""}`);
             return sendApiError(
               res,
-              409,
-              "AMBIGUOUS_MATCH",
-              `Suppression annulée : correspondance Sonarr ambiguë ou sans identifiant/année concordants pour "${title || mediaId}".`
+              502,
+              "UPSTREAM_ERROR",
+              `Échec de la suppression dans Sonarr (HTTP ${deleteRes.status || 0}). La demande locale a été conservée.`
             );
           }
-          if (sSeries) {
-            await sonarrClient.deleteSeries(sSeries.id, true);
-            agentDeleted = true;
-          }
+          agentDeleted = true;
         }
       }
     } catch (err) {
       console.error("Error deleting series from Sonarr:", err);
+      return sendApiError(
+        res,
+        502,
+        "UPSTREAM_ERROR",
+        "Impossible de supprimer la série dans Sonarr. La demande locale a été conservée."
+      );
     }
   }
 
