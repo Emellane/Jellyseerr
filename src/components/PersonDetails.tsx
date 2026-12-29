@@ -396,10 +396,14 @@ export const PersonDetails: React.FC<PersonDetailsProps> = ({
                     width={200}
                     height={300}
                     onError={(e) => {
-                      (e.target as HTMLElement).setAttribute(
-                        'src',
-                        'https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=600'
-                      );
+                      const img = e.currentTarget;
+                      // Never loop when even the fallback fails to load.
+                      if (img.dataset.fallbackApplied === 'true') {
+                        img.onerror = null;
+                        return;
+                      }
+                      img.dataset.fallbackApplied = 'true';
+                      img.src = 'https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=600';
                     }}
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                   />

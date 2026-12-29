@@ -619,7 +619,16 @@ export default function DiscoverView({
           loading="lazy"
           decoding="async"
           onError={(e) => {
-            (e.target as HTMLElement).setAttribute('src', 'https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=360&q=75&auto=format');
+            const img = e.currentTarget;
+            // Drop srcSet/sizes so the fallback src is actually used, and never loop on a broken fallback.
+            if (img.dataset.fallbackApplied === 'true') {
+              img.onerror = null;
+              return;
+            }
+            img.dataset.fallbackApplied = 'true';
+            img.removeAttribute('srcset');
+            img.removeAttribute('sizes');
+            img.src = 'https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=360&q=75&auto=format';
           }}
         />
 
