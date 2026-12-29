@@ -1619,7 +1619,8 @@ app.post("/api/media/localize", async (req, res) => {
     if (rawItems.length === 0) return res.json({ items: [] });
     const db = getDB();
     const localized = await localizeMediaListFromTMDB(rawItems, db.settings, true);
-    return res.json({ items: localized });
+    const crossReferenced = await crossReferenceWithJellyfinAndRequests(localized, db.settings, db);
+    return res.json({ items: crossReferenced });
   } catch (err) {
     console.warn("Error in /api/media/localize:", err);
     return res.json({ items: Array.isArray(req.body?.items) ? req.body.items : [] });
@@ -1635,7 +1636,8 @@ app.get("/api/watchlist", requireAuth, async (req, res) => {
     if (rawItems.length === 0) return res.json({ items: [] });
     const db = getDB();
     const localized = await localizeMediaListFromTMDB(rawItems, db.settings, true);
-    return res.json({ items: localized });
+    const crossReferenced = await crossReferenceWithJellyfinAndRequests(localized, db.settings, db);
+    return res.json({ items: crossReferenced });
   } catch (err) {
     console.error("Error in GET /api/watchlist:", err);
     return sendApiError(res, 500, "INTERNAL_ERROR", "Erreur lors de la lecture de la liste de suivi.");
@@ -1656,7 +1658,8 @@ app.post("/api/watchlist", requireAuth, async (req, res) => {
     const rawItems = dbGetUserWatchlist(sqliteDB, sessionUser.id);
     const db = getDB();
     const localized = rawItems.length > 0 ? await localizeMediaListFromTMDB(rawItems, db.settings, true) : [];
-    return res.json({ items: localized });
+    const crossReferenced = localized.length > 0 ? await crossReferenceWithJellyfinAndRequests(localized, db.settings, db) : [];
+    return res.json({ items: crossReferenced });
   } catch (err) {
     console.error("Error in POST /api/watchlist:", err);
     return sendApiError(res, 500, "INTERNAL_ERROR", "Erreur lors de l'enregistrement dans la liste de suivi.");
