@@ -1706,29 +1706,40 @@ async function refreshRecentlyAddedFromJellyfin(force = false) {
 
 async function localizeMediaListFromTMDB(items: MediaItem[], settings: AppSettings, force = false): Promise<MediaItem[]> {
   if ((!force && getRequestLang() !== "en") || items.length === 0) return items;
-  const localized = await Promise.all(
-    items.map(async (item) => {
-      const cleanId = String(item.tmdbId || item.id).replace(/^(movie_|tv_|jellyfin_)/, "");
-      if (!/^\d+$/.test(cleanId)) return item;
-      try {
-        const mediaType = item.type === "tv" ? "tv" : "movie";
-        const data = await fetchFromTMDB(`/${mediaType}/${cleanId}`, "&language=fr-FR", settings);
-        if (!data) return item;
-        return {
-          ...item,
-          title: data.title || data.name || item.title,
-          overview: data.overview || item.overview,
-          posterUrl: data.poster_path
-            ? `https://image.tmdb.org/t/p/w500${data.poster_path}`
-            : item.posterUrl,
-          genres: Array.isArray(data.genres) && data.genres.length > 0
-            ? data.genres.map((g: any) => g.name)
-            : item.genres,
-        };
-      } catch {
-        return item;
-      }
-    })
+  const localizeOne = async (item: MediaItem): Promise<MediaItem> => {
+    const cleanId = String(item.tmdbId || item.id).replace(/^(movie_|tv_|jellyfin_)/, "");
+    if (!/^\d+$/.test(cleanId)) return item;
+    try {
+      const mediaType = item.type === "tv" ? "tv" : "movie";
+      const data = await fetchFromTMDB(`/${mediaType}/${cleanId}`, "&language=fr-FR", settings);
+      if (!data) return item;
+      return {
+        ...item,
+        title: data.title || data.name || item.title,
+        overview: data.overview || item.overview,
+        posterUrl: data.poster_path
+          ? `https://image.tmdb.org/t/p/w500${data.poster_path}`
+          : item.posterUrl,
+        genres: Array.isArray(data.genres) && data.genres.length > 0
+          ? data.genres.map((g: any) => g.name)
+          : item.genres,
+      };
+    } catch {
+      return item;
+    }
+  };
+  // Bounded concurrency: Promise.all over a full list fired one TMDB request per
+  // item simultaneously (up to the watchlist cap), spiking upstream load and memory.
+  const localized = new Array<MediaItem>(items.length);
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < items.length) {
+      const index = cursor++;
+      localized[index] = await localizeOne(items[index]);
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(6, items.length) }, () => worker())
   );
   return localized;
 }

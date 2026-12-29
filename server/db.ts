@@ -1111,11 +1111,29 @@ function buildWatchlistKey(item: Partial<MediaItem>): string {
   return String(item.id || `${type}_unknown`).trim();
 }
 
+// Hard cap per user so a watchlist can never grow without bound (unbounded rows
+// would bloat SQLite and multiply TMDB lookups on every GET/POST /api/watchlist).
+export const WATCHLIST_MAX_ITEMS = 200;
+
+export function dbTrimUserWatchlist(db: any, userId: string) {
+  db.run(
+    `DELETE FROM user_watchlist
+     WHERE user_id = ?
+       AND media_key NOT IN (
+         SELECT media_key FROM user_watchlist
+         WHERE user_id = ?
+         ORDER BY added_at DESC, rowid DESC
+         LIMIT ?
+       )`,
+    [userId, userId, WATCHLIST_MAX_ITEMS]
+  );
+}
+
 export function dbGetUserWatchlist(db: any, userId: string): MediaItem[] {
   const rows = queryAll(
     db,
-    "SELECT item_json FROM user_watchlist WHERE user_id = ? ORDER BY added_at DESC",
-    [userId]
+    "SELECT item_json FROM user_watchlist WHERE user_id = ? ORDER BY added_at DESC, rowid DESC LIMIT ?",
+    [userId, WATCHLIST_MAX_ITEMS]
   );
   const items: MediaItem[] = [];
   for (const row of rows) {
@@ -1143,6 +1161,7 @@ export function dbUpsertUserWatchlistItem(db: any, userId: string, item: MediaIt
        tmdb_id = COALESCE(excluded.tmdb_id, user_watchlist.tmdb_id)`,
     [userId, key, type, tmdbId, JSON.stringify(item), now]
   );
+  dbTrimUserWatchlist(db, userId);
   saveSQLiteDB(db);
 }
 
@@ -1163,6 +1182,7 @@ export function dbBulkImportUserWatchlist(db: any, userId: string, items: MediaI
       [userId, key, type, tmdbId, JSON.stringify(item), addedAt]
     );
   });
+  dbTrimUserWatchlist(db, userId);
   saveSQLiteDB(db);
 }
 

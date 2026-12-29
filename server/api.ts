@@ -368,14 +368,29 @@ export const qbitActionBodySchema = z.object({
   deleteFiles: z.boolean().optional(),
 });
 
+// Watchlist rows are stored as raw JSON and returned to the client; cap each
+// serialized item so a caller cannot persist megabytes of arbitrary data per row.
+const WATCHLIST_MAX_ITEM_JSON_CHARS = 20_000;
+const watchlistItemIsBounded = (item: Record<string, unknown> | unknown) => {
+  try {
+    return JSON.stringify(item).length <= WATCHLIST_MAX_ITEM_JSON_CHARS;
+  } catch {
+    return false;
+  }
+};
+const watchlistBulkItemSchema = z
+  .record(z.string(), z.unknown())
+  .refine(watchlistItemIsBounded, { message: "Élément de liste de suivi trop volumineux." });
+
 export const watchlistPostSchema = z.union([
   z.object({
-    items: z.array(z.record(z.string(), z.unknown())).max(100),
+    items: z.array(watchlistBulkItemSchema).max(100),
   }),
   z.object({
     item: z
-      .object({ id: z.union([z.string(), z.number()]) })
-      .passthrough(),
+      .object({ id: z.union([z.string().max(128), z.number()]) })
+      .passthrough()
+      .refine(watchlistItemIsBounded, { message: "Élément de liste de suivi trop volumineux." }),
   }),
 ]);
 
