@@ -77,25 +77,24 @@ export const PersonDetails: React.FC<PersonDetailsProps> = ({
     return () => { isMounted = false; };
   }, [personId, lang]);
 
-  // IntersectionObserver for continuous infinite loading of filmography items
+  // IntersectionObserver for continuous infinite loading of filmography items (matching Movies page)
   useEffect(() => {
+    if (!observerTarget.current) return;
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries[0].isIntersecting) {
-          setVisibleCount((prev) => Math.min(prev + 18, 200));
+          setVisibleCount((prev) => prev + 18);
         }
       },
-      { threshold: 0.2 }
+      { rootMargin: '900px 0px' }
     );
 
-    if (observerTarget.current) {
-      observer.observe(observerTarget.current);
-    }
+    observer.observe(observerTarget.current);
 
     return () => {
-      if (observerTarget.current) observer.unobserve(observerTarget.current);
+      observer.disconnect();
     };
-  }, [appearances]);
+  }, [appearances, selectedFilter, sortBy, visibleCount]);
 
   if (loading) {
     return <HeroDetailSkeleton />;
@@ -141,7 +140,10 @@ export const PersonDetails: React.FC<PersonDetailsProps> = ({
       return (b.popularity || 0) - (a.popularity || 0);
     });
 
-  const displayedAppearances = filteredAppearances.slice(0, visibleCount);
+  const hasMoreAppearances = visibleCount < filteredAppearances.length;
+  const displayedAppearances = hasMoreAppearances && filteredAppearances.length >= 6
+    ? filteredAppearances.slice(0, Math.floor(Math.min(visibleCount, filteredAppearances.length) / 6) * 6)
+    : filteredAppearances.slice(0, visibleCount);
 
   // Status Indicator pill
   const renderStatusPill = (status?: string) => {
@@ -372,7 +374,7 @@ export const PersonDetails: React.FC<PersonDetailsProps> = ({
 
         {loadingCredits ? (
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
-            {Array.from({ length: 16 }).map((_, idx) => (
+            {Array.from({ length: 18 }).map((_, idx) => (
               <div key={idx} className="aspect-[2/3] rounded-xl bg-zinc-900 animate-pulse border border-zinc-800" />
             ))}
           </div>
@@ -446,7 +448,7 @@ export const PersonDetails: React.FC<PersonDetailsProps> = ({
         )}
 
         {/* IntersectionObserver trigger target */}
-        <div ref={observerTarget} className="h-8 w-full" />
+        {hasMoreAppearances && <div ref={observerTarget} className="h-2 w-full" />}
       </div>
     </div>
   );

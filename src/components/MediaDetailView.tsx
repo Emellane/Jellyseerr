@@ -359,6 +359,7 @@ export default function MediaDetailView({
 
   const carouselRef = useRef<HTMLDivElement>(null);
   const loadMoreSentinelRef = useRef<HTMLDivElement>(null);
+  const loadingMoreSimilarLockRef = useRef(false);
 
   const fetchSeasonEpisodes = async (seasonNumber: number) => {
     if (!media || episodesCache[seasonNumber] || loadingSeasons[seasonNumber]) return;
@@ -478,6 +479,7 @@ export default function MediaDetailView({
     } finally {
       setLoadingSimilar(false);
       setLoadingMoreSimilar(false);
+      loadingMoreSimilarLockRef.current = false;
     }
   };
 
@@ -542,17 +544,18 @@ export default function MediaDetailView({
     };
   }, [showTrailerModal, media?.id]);
 
-  // Infinite Scroll Trigger for Recommendations View
+  // Infinite Scroll Trigger for Recommendations View (matching Movies page)
   useEffect(() => {
     if (!showFullRecommendations || !hasMoreRecommendations || loadingMoreSimilar || loadingSimilar) return;
 
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries[0].isIntersecting) {
+        if (entries[0].isIntersecting && !loadingMoreSimilarLockRef.current && !loadingMoreSimilar && !loadingSimilar) {
+          loadingMoreSimilarLockRef.current = true;
           fetchSimilar(recommendationsPage + 1, false);
         }
       },
-      { threshold: 0.01, rootMargin: '800px' }
+      { rootMargin: '900px 0px' }
     );
 
     const currentSentinel = loadMoreSentinelRef.current;
@@ -561,7 +564,6 @@ export default function MediaDetailView({
     }
 
     return () => {
-      if (currentSentinel) observer.unobserve(currentSentinel);
       observer.disconnect();
     };
   }, [showFullRecommendations, hasMoreRecommendations, loadingMoreSimilar, loadingSimilar, recommendationsPage]);
@@ -709,7 +711,10 @@ export default function MediaDetailView({
         ) : (
           <div className="space-y-6">
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
-              {similarMedia.map((simItem) => {
+              {(hasMoreRecommendations && similarMedia.length >= 6
+                ? similarMedia.slice(0, Math.floor(similarMedia.length / 6) * 6)
+                : similarMedia
+              ).map((simItem) => {
                 const itemStatusInfo = getItemStatus(simItem);
                 return (
                   <div

@@ -54,6 +54,8 @@ export const GenreView: React.FC<GenreViewProps> = ({
   const [sortBy, setSortBy] = useState<'popularity' | 'date' | 'rating' | 'title'>('popularity');
   
   const observerTarget = useRef<HTMLDivElement>(null);
+  const loadingMoreLockRef = useRef(false);
+  const loadMoreDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Map Movie <-> TV TMDB genre IDs when switching mediaType toggle
   const resolveEffectiveGenreId = (id: number, targetType: 'movie' | 'tv'): number => {
@@ -136,6 +138,7 @@ export const GenreView: React.FC<GenreViewProps> = ({
     } finally {
       setLoading(false);
       setLoadingMore(false);
+      loadingMoreLockRef.current = false;
     }
   };
 
@@ -143,28 +146,40 @@ export const GenreView: React.FC<GenreViewProps> = ({
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
     setPage(1);
+    loadingMoreLockRef.current = false;
     fetchPage(1, true);
   }, [filterType, filterId, mediaType, lang]);
 
-  // Infinite Scroll Observer
+  // Infinite Scroll Observer (anticipated trigger + debounce + sync lock, matching Movies page)
   useEffect(() => {
+    const hasMore = page < totalPages;
+    if (!observerTarget.current || !hasMore || loading) return;
+
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries[0].isIntersecting && !loading && !loadingMore && page < totalPages) {
-          const nextPage = page + 1;
-          setPage(nextPage);
-          fetchPage(nextPage, false);
+        if (entries[0].isIntersecting && !loading && !loadingMore && !loadingMoreLockRef.current && page < totalPages) {
+          if (loadMoreDebounceRef.current) clearTimeout(loadMoreDebounceRef.current);
+          loadMoreDebounceRef.current = setTimeout(() => {
+            if (loadingMoreLockRef.current || loading || loadingMore || page >= totalPages) return;
+            loadingMoreLockRef.current = true;
+            const nextPage = page + 1;
+            setPage(nextPage);
+            fetchPage(nextPage, false);
+          }, 120);
         }
       },
-      { threshold: 0.2 }
+      { rootMargin: '900px 0px' }
     );
 
-    if (observerTarget.current) {
-      observer.observe(observerTarget.current);
-    }
+    const target = observerTarget.current;
+    observer.observe(target);
 
     return () => {
-      if (observerTarget.current) observer.unobserve(observerTarget.current);
+      observer.disconnect();
+      if (loadMoreDebounceRef.current) {
+        clearTimeout(loadMoreDebounceRef.current);
+        loadMoreDebounceRef.current = null;
+      }
     };
   }, [loading, loadingMore, page, totalPages]);
 
@@ -359,7 +374,10 @@ export const GenreView: React.FC<GenreViewProps> = ({
       ) : sortedItems.length > 0 ? (
         <>
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
-            {sortedItems.map((item) => {
+            {(page < totalPages && sortedItems.length >= 6
+              ? sortedItems.slice(0, Math.floor(sortedItems.length / 6) * 6)
+              : sortedItems
+            ).map((item) => {
               const year = item.releaseDate ? item.releaseDate.split('-')[0] : '';
               return (
                 <div
@@ -430,7 +448,7 @@ export const GenreView: React.FC<GenreViewProps> = ({
           )}
 
           {/* Trigger div for IntersectionObserver */}
-          <div ref={observerTarget} className="h-12 w-full" />
+          {page < totalPages && <div ref={observerTarget} className="h-2 w-full" />}
         </>
       ) : (
         <div className="p-12 text-center text-gray-400 text-sm bg-[#111113]/40 rounded-xl border border-zinc-800">
