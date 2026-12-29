@@ -37,13 +37,23 @@ export default function ManageMediaModal({
   const [confirmAction, setConfirmAction] = useState<'deleteAgent' | 'resetRequest' | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
+  const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useDialogFocusTrap(isOpen, dialogRef);
+
+  const clearFeedbackTimer = () => {
+    if (feedbackTimerRef.current !== null) {
+      clearTimeout(feedbackTimerRef.current);
+      feedbackTimerRef.current = null;
+    }
+  };
 
   useEffect(() => {
     if (isOpen) {
+      clearFeedbackTimer();
       setConfirmAction(null);
       setFeedback(null);
     }
+    return clearFeedbackTimer;
   }, [isOpen, media?.id]);
 
   useEffect(() => {
@@ -74,7 +84,11 @@ export default function ManageMediaModal({
         type: 'error',
         message: `L'URL de ${label} n'est pas configurée dans les paramètres.`,
       });
-      setTimeout(() => setFeedback(null), 4000);
+      clearFeedbackTimer();
+      feedbackTimerRef.current = setTimeout(() => {
+        feedbackTimerRef.current = null;
+        setFeedback(null);
+      }, 4000);
     }
   };
 
@@ -106,7 +120,9 @@ export default function ManageMediaModal({
         });
         setConfirmAction(null);
         if (onMediaUpdated) onMediaUpdated();
-        setTimeout(() => {
+        clearFeedbackTimer();
+        feedbackTimerRef.current = setTimeout(() => {
+          feedbackTimerRef.current = null;
           setFeedback(null);
           onClose();
         }, 1400);
@@ -154,7 +170,9 @@ export default function ManageMediaModal({
         });
         setConfirmAction(null);
         if (onMediaUpdated) onMediaUpdated();
-        setTimeout(() => {
+        clearFeedbackTimer();
+        feedbackTimerRef.current = setTimeout(() => {
+          feedbackTimerRef.current = null;
           setFeedback(null);
           onClose();
         }, 1400);
