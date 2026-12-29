@@ -37,6 +37,7 @@ export const PersonDetails: React.FC<PersonDetailsProps> = ({
   const [selectedFilter, setSelectedFilter] = useState<'all' | 'movie' | 'tv'>('all');
   const [sortBy, setSortBy] = useState<'popularity' | 'date'>('popularity');
   const [imageLoaded, setImageLoaded] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
 
   // Pagination / Lazy loading state for long filmography lists
   const [visibleCount, setVisibleCount] = useState(24);
@@ -75,7 +76,7 @@ export const PersonDetails: React.FC<PersonDetailsProps> = ({
 
     fetchPerson();
     return () => { isMounted = false; };
-  }, [personId, lang]);
+  }, [personId, lang, reloadKey]);
 
   // IntersectionObserver for continuous infinite loading of filmography items (matching Movies page)
   useEffect(() => {
@@ -107,7 +108,7 @@ export const PersonDetails: React.FC<PersonDetailsProps> = ({
         <div className="flex items-center justify-center gap-2.5">
           <button
             type="button"
-            onClick={() => window.location.reload()}
+            onClick={() => setReloadKey((k) => k + 1)}
             className="px-4 py-2 bg-white hover:bg-zinc-200 text-zinc-950 font-bold rounded-xl text-xs transition-colors cursor-pointer"
           >
             Réessayer
