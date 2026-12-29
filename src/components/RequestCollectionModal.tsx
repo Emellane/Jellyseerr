@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { X, Check, Loader2, Folder, UserCheck, Tag, ShieldCheck, CheckSquare, Square, Layers, Sparkles, HardDrive } from 'lucide-react';
 import { CollectionItem, User, RootFolderInfo } from '../types';
 import { useI18n } from '../i18n';
+import { getApiErrorMessage } from '../lib/apiError';
 
 interface RequestCollectionModalProps {
   isOpen: boolean;
@@ -113,9 +114,15 @@ export const RequestCollectionModal: React.FC<RequestCollectionModalProps> = ({
       return;
     }
 
+    if (currentUser && currentUser.role !== 'admin' && currentUser.permissions?.canRequest === false) {
+      triggerNotification('error', t('toast.permNoRequest'));
+      return;
+    }
+
     setIsSubmitting(true);
     let successCount = 0;
     let failCount = 0;
+    let abortMessage: string | null = null;
 
     const selectedParts = collection.parts.filter(p => selectedMovieIds.includes(p.tmdbId));
 
@@ -131,7 +138,8 @@ export const RequestCollectionModal: React.FC<RequestCollectionModalProps> = ({
       }
     }
 
-    for (const part of selectedParts) {
+    for (let i = 0; i < selectedParts.length; i++) {
+      const part = selectedParts[i];
       try {
         const releaseYear = part.releaseDate ? part.releaseDate.substring(0, 4) : '2024';
         const res = await fetch('/api/requests', {
@@ -147,7 +155,7 @@ export const RequestCollectionModal: React.FC<RequestCollectionModalProps> = ({
             releaseDate: part.releaseDate || '2024-01-01',
             releaseYear,
             qualityProfile: 'HD-1080p',
-            rootFolder: rootFolder || '/media/movies',
+            ...(rootFolder ? { rootFolder } : {}),
             requestedBy: requestByVal,
             tags: customTags ? customTags.split(',').map(t => t.trim()).filter(Boolean) : undefined
           })
@@ -157,6 +165,13 @@ export const RequestCollectionModal: React.FC<RequestCollectionModalProps> = ({
           successCount++;
         } else {
           failCount++;
+          if (res.status === 403) {
+            // Permission denied: stop hammering the endpoint for every remaining movie.
+            const data = await res.json().catch(() => null);
+            abortMessage = getApiErrorMessage(data, t('toast.collectionSubmitError'));
+            failCount += selectedParts.length - i - 1;
+            break;
+          }
         }
       } catch (err) {
         console.error(`Erreur lors de la demande pour ${part.title}:`, err);
@@ -165,6 +180,11 @@ export const RequestCollectionModal: React.FC<RequestCollectionModalProps> = ({
     }
 
     setIsSubmitting(false);
+
+    if (abortMessage && successCount === 0) {
+      triggerNotification('error', abortMessage);
+      return;
+    }
 
     if (successCount > 0) {
       if (failCount > 0) {
