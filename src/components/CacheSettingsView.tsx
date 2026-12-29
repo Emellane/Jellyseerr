@@ -38,7 +38,14 @@ export function CacheSettingsView() {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [clearingId, setClearingId] = useState<string | null>(null);
+  const [confirmClearAll, setConfirmClearAll] = useState<boolean>(false);
   const [toast, setToast] = useState<ToastState | null>(null);
+
+  useEffect(() => {
+    if (!confirmClearAll) return;
+    const timer = setTimeout(() => setConfirmClearAll(false), 4000);
+    return () => clearTimeout(timer);
+  }, [confirmClearAll]);
 
   useEffect(() => {
     if (!toast) return;
@@ -207,12 +214,23 @@ export function CacheSettingsView() {
             </button>
 
             <button
-              onClick={() => handleClearCache('all', t('settings.cacheClearAll'))}
+              onClick={() => {
+                if (!confirmClearAll) {
+                  setConfirmClearAll(true);
+                  return;
+                }
+                setConfirmClearAll(false);
+                handleClearCache('all', t('settings.cacheClearAll'));
+              }}
               disabled={clearingId === 'all'}
-              className="px-3.5 py-1.5 text-xs font-bold rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30 transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              className={`px-3.5 py-1.5 text-xs font-bold rounded-lg border transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
+                confirmClearAll
+                  ? 'bg-rose-500/20 hover:bg-rose-500/30 text-rose-100 border-rose-500/60'
+                  : 'bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border-rose-500/30'
+              }`}
             >
               {clearingId === 'all' ? <Loader2 size={12} className="animate-spin" /> : <Trash2 size={12} />}
-              <span>{t('settings.cacheClearAll')}</span>
+              <span>{confirmClearAll ? t('requests.confirmDelete') : t('settings.cacheClearAll')}</span>
             </button>
           </div>
         </div>
