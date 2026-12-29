@@ -458,6 +458,7 @@ function setDiscoverCacheEntry(key: string, payload: any) {
 
 function invalidateDiscoverCache() {
   discoverResponseCache.clear();
+  jellyfinCacheStore.delete("cross_ref_integrations_data");
 }
 
 // Helper to save DB safely with debounced async atomic temp-file rename (non-blocking event loop)
@@ -1183,7 +1184,19 @@ async function searchTMDB(query: string, settings: AppSettings): Promise<MediaIt
   return [];
 }
 
-async function fetchRadarrMovies(settings: AppSettings): Promise<any[]> {
+const CROSS_REF_READ_TIMEOUT_MS = 5000;
+
+function withReadTimeout<T>(promise: Promise<T>, label: string, timeoutMs = CROSS_REF_READ_TIMEOUT_MS): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${label} timed out after ${timeoutMs}ms`)), timeoutMs);
+  });
+  return Promise.race([promise, timeoutPromise]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+}
+
+async function fetchRadarrMovies(settings: AppSettings, throwOnError = false): Promise<any[]> {
   const cacheKey = "radarr_movies_list";
   const cached = radarrCacheStore.get(cacheKey);
   if (cached) return cached;
@@ -1197,13 +1210,15 @@ async function fetchRadarrMovies(settings: AppSettings): Promise<any[]> {
       if (data.length > 0) radarrCacheStore.set(cacheKey, data, 60000);
       return data;
     }
+    if (throwOnError) throw new Error(`Radarr movies HTTP ${res.status}`);
   } catch (err) {
+    if (throwOnError) throw err;
     console.warn("Error fetching Radarr movies list:", err);
   }
   return [];
 }
 
-async function fetchSonarrSeries(settings: AppSettings): Promise<any[]> {
+async function fetchSonarrSeries(settings: AppSettings, throwOnError = false): Promise<any[]> {
   const cacheKey = "sonarr_series_list";
   const cached = sonarrCacheStore.get(cacheKey);
   if (cached) return cached;
@@ -1217,13 +1232,15 @@ async function fetchSonarrSeries(settings: AppSettings): Promise<any[]> {
       if (data.length > 0) sonarrCacheStore.set(cacheKey, data, 60000);
       return data;
     }
+    if (throwOnError) throw new Error(`Sonarr series HTTP ${res.status}`);
   } catch (err) {
+    if (throwOnError) throw err;
     console.warn("Error fetching Sonarr series list:", err);
   }
   return [];
 }
 
-async function fetchRadarrQueue(settings: AppSettings): Promise<any[]> {
+async function fetchRadarrQueue(settings: AppSettings, throwOnError = false): Promise<any[]> {
   const cacheKey = "radarr_queue_list";
   const cached = radarrCacheStore.get(cacheKey);
   if (cached) return cached;
@@ -1237,13 +1254,15 @@ async function fetchRadarrQueue(settings: AppSettings): Promise<any[]> {
       radarrCacheStore.set(cacheKey, data, 3000);
       return data;
     }
+    if (throwOnError) throw new Error(`Radarr queue HTTP ${res.status}`);
   } catch (err) {
+    if (throwOnError) throw err;
     console.warn("Error fetching Radarr queue:", err);
   }
   return [];
 }
 
-async function fetchSonarrQueue(settings: AppSettings): Promise<any[]> {
+async function fetchSonarrQueue(settings: AppSettings, throwOnError = false): Promise<any[]> {
   const cacheKey = "sonarr_queue_list";
   const cached = sonarrCacheStore.get(cacheKey);
   if (cached) return cached;
@@ -1257,7 +1276,9 @@ async function fetchSonarrQueue(settings: AppSettings): Promise<any[]> {
       sonarrCacheStore.set(cacheKey, data, 3000);
       return data;
     }
+    if (throwOnError) throw new Error(`Sonarr queue HTTP ${res.status}`);
   } catch (err) {
+    if (throwOnError) throw err;
     console.warn("Error fetching Sonarr queue:", err);
   }
   return [];
@@ -1294,6 +1315,9 @@ async function crossReferenceWithJellyfinAndRequests(items: MediaItem[], setting
   let radarrQueue: any[] = [];
   let sonarrQueue: any[] = [];
 
+  let radarrFailed = false;
+  let sonarrFailed = false;
+
   const cacheKey = "cross_ref_integrations_data";
   const cachedData = jellyfinCacheStore.get(cacheKey);
 
@@ -1312,23 +1336,30 @@ async function crossReferenceWithJellyfinAndRequests(items: MediaItem[], setting
       sqliteSeries = dbGetSeries(sqliteDB, 5000, 0);
 
       const results = await Promise.allSettled([
-        fetchRadarrMovies(settings),
-        fetchSonarrSeries(settings),
-        fetchRadarrQueue(settings),
-        fetchSonarrQueue(settings)
+        withReadTimeout(fetchRadarrMovies(settings, true), "Radarr movies"),
+        withReadTimeout(fetchSonarrSeries(settings, true), "Sonarr series"),
+        withReadTimeout(fetchRadarrQueue(settings, true), "Radarr queue"),
+        withReadTimeout(fetchSonarrQueue(settings, true), "Sonarr queue")
       ]);
       if (results[0].status === "fulfilled") radarrMovies = results[0].value;
       if (results[1].status === "fulfilled") sonarrSeries = results[1].value;
       if (results[2].status === "fulfilled") radarrQueue = results[2].value;
       if (results[3].status === "fulfilled") sonarrQueue = results[3].value;
 
-      const hadUpstreamFailure = results.some((r) => r.status === "rejected");
-      jellyfinCacheStore.set(
-        cacheKey,
-        { jItems, sqliteMovies, sqliteSeries, radarrMovies, sonarrSeries, radarrQueue, sonarrQueue },
-        hadUpstreamFailure ? 5000 : 30000
-      );
+      radarrFailed = results[0].status === "rejected" || results[2].status === "rejected";
+      sonarrFailed = results[1].status === "rejected" || results[3].status === "rejected";
+
+      // Never cache incomplete results when an upstream timed out or failed
+      if (!radarrFailed && !sonarrFailed) {
+        jellyfinCacheStore.set(
+          cacheKey,
+          { jItems, sqliteMovies, sqliteSeries, radarrMovies, sonarrSeries, radarrQueue, sonarrQueue },
+          30000
+        );
+      }
     } catch (err) {
+      radarrFailed = true;
+      sonarrFailed = true;
       console.error("Error fetching integration items during cross-referencing:", err);
     }
   }
@@ -1388,11 +1419,63 @@ async function crossReferenceWithJellyfinAndRequests(items: MediaItem[], setting
       };
     }
 
-    // 2. Check if actively downloading (or stalled) in Radarr queue (movie) — takes priority over 'approved'
+    // Helper: match request in db.requests by type + TMDB ID first, then mediaId/title
+    const existingReq = db.requests.find((r: MediaRequest) => {
+      if (r.type !== item.type) return false;
+      const rTmdb = String(r.tmdbId || "").trim();
+      if (/^\d+$/.test(rTmdb) && /^\d+$/.test(cleanNumericId)) {
+        return rTmdb === cleanNumericId;
+      }
+      return (
+        r.mediaId === item.id ||
+        Boolean(itemTitleLower && (r.title || "").trim().toLowerCase() === itemTitleLower)
+      );
+    });
+
+    // Helper: match Radarr movie / Sonarr series once
+    const cleanNumericInt = parseInt(cleanNumericId, 10);
+    const rMovie =
+      item.type === "movie" && radarrMovies.length > 0
+        ? radarrMovies.find((m: any) =>
+            (!isNaN(cleanNumericInt) && m.tmdbId === cleanNumericInt) ||
+            Boolean(itemTitleLower && m.title && m.title.trim().toLowerCase() === itemTitleLower)
+          )
+        : null;
+    const sSeries =
+      item.type === "tv" && sonarrSeries.length > 0
+        ? sonarrSeries.find((s: any) =>
+            (!isNaN(cleanNumericInt) && (s.tvdbId === cleanNumericInt || s.tmdbId === cleanNumericInt)) ||
+            Boolean(itemTitleLower && s.title && s.title.trim().toLowerCase() === itemTitleLower)
+          )
+        : null;
+    const sonarrStats = sSeries?.statistics || {};
+    const sonarrTotalEp = Number(sonarrStats.totalEpisodeCount || 0);
+    const sonarrFileEp = Number(sonarrStats.episodeFileCount || 0);
+    // A series with 0 episodes is NEVER considered fully available
+    const isSonarrComplete = Boolean(sSeries && sonarrTotalEp > 0 && sonarrFileEp >= sonarrTotalEp);
+    const isSonarrPartial = Boolean(sSeries && sonarrFileEp > 0 && !isSonarrComplete);
+
+    // Priority 1: declined request stays declined
+    if (existingReq?.status === "declined") {
+      return {
+        ...item,
+        status: "declined" as const,
+        progress: existingReq.progress || 0
+      };
+    }
+
+    // Priority 2: true real availability (Radarr hasFile or complete Sonarr series)
+    if (rMovie?.hasFile) {
+      return { ...item, status: "available" as const, progress: 100 };
+    }
+    if (isSonarrComplete) {
+      return { ...item, status: "available" as const, progress: 100 };
+    }
+
+    // Priority 3: active download or error in Radarr/Sonarr queue
     if (item.type === "movie" && radarrQueue.length > 0) {
-      const cleanTmdbId = parseInt(cleanNumericId, 10);
       const qMatch = radarrQueue.find((q: any) =>
-        (!isNaN(cleanTmdbId) && q.movie?.tmdbId === cleanTmdbId) ||
+        (!isNaN(cleanNumericInt) && q.movie?.tmdbId === cleanNumericInt) ||
         (q.movie?.title && q.movie.title.toLowerCase() === itemTitleLower) ||
         (q.title && q.title.toLowerCase().includes(itemTitleLower))
       );
@@ -1408,11 +1491,9 @@ async function crossReferenceWithJellyfinAndRequests(items: MediaItem[], setting
       }
     }
 
-    // Check if actively downloading (or stalled/errored) in Sonarr queue (series) — takes priority over 'approved'
     if (item.type === "tv" && sonarrQueue.length > 0) {
-      const cleanTvdbOrTmdbId = parseInt(cleanNumericId, 10);
       const qMatch = sonarrQueue.find((q: any) =>
-        (!isNaN(cleanTvdbOrTmdbId) && (q.series?.tvdbId === cleanTvdbOrTmdbId || q.series?.tmdbId === cleanTvdbOrTmdbId)) ||
+        (!isNaN(cleanNumericInt) && (q.series?.tvdbId === cleanNumericInt || q.series?.tmdbId === cleanNumericInt)) ||
         (q.series?.title && q.series.title.toLowerCase() === itemTitleLower) ||
         (q.title && q.title.toLowerCase().includes(itemTitleLower))
       );
@@ -1428,27 +1509,22 @@ async function crossReferenceWithJellyfinAndRequests(items: MediaItem[], setting
       }
     }
 
-    // 2b. If present in SQLite with a non-available status (e.g. 'partially_available' or 'approved' monitored), return it
-    if (inLocalCatalog && (inLocalCatalog as any).status && (inLocalCatalog as any).status !== "none") {
+    // Priority 4: incomplete TV series with no active download -> partially_available
+    if (isSonarrPartial) {
+      const pct = sonarrTotalEp > 0
+        ? Math.round((sonarrFileEp / sonarrTotalEp) * 100)
+        : Math.round(Number(sonarrStats.percentOfEpisodes || 50));
+      return { ...item, status: "partially_available" as const, progress: pct };
+    }
+    if (inLocalCatalog && (inLocalCatalog as any).status === "partially_available") {
       return {
         ...item,
-        status: (inLocalCatalog as any).status,
+        status: "partially_available" as const,
         progress: inLocalCatalog.progress || 50
       };
     }
 
-    // 2. Check if it exists in db.requests (match by type + TMDB ID first, then mediaId/title)
-    const existingReq = db.requests.find((r: MediaRequest) => {
-      if (r.type !== item.type) return false;
-      const rTmdb = String(r.tmdbId || "").trim();
-      if (/^\d+$/.test(rTmdb) && /^\d+$/.test(cleanNumericId)) {
-        return rTmdb === cleanNumericId;
-      }
-      return (
-        r.mediaId === item.id ||
-        Boolean(itemTitleLower && (r.title || "").trim().toLowerCase() === itemTitleLower)
-      );
-    });
+    // Priority 5: otherwise request status (pending, approved, requested), SQLite non-available, or Radarr/Sonarr monitored
     if (existingReq) {
       return {
         ...item,
@@ -1456,44 +1532,23 @@ async function crossReferenceWithJellyfinAndRequests(items: MediaItem[], setting
         progress: existingReq.progress
       };
     }
-
-    // 3. Check if it exists in Radarr (for movies)
-    if (item.type === "movie" && radarrMovies.length > 0) {
-      const cleanTmdbId = parseInt(cleanNumericId, 10);
-      const rMovie = radarrMovies.find((m: any) =>
-        (!isNaN(cleanTmdbId) && m.tmdbId === cleanTmdbId) ||
-        Boolean(itemTitleLower && m.title && m.title.trim().toLowerCase() === itemTitleLower)
-      );
-      if (rMovie) {
-        if (rMovie.hasFile) {
-          return { ...item, status: "available" as const, progress: 100 };
-        } else {
-          return { ...item, status: "requested" as const, progress: 50 };
-        }
-      }
+    if (inLocalCatalog && (inLocalCatalog as any).status && (inLocalCatalog as any).status !== "none") {
+      return {
+        ...item,
+        status: (inLocalCatalog as any).status,
+        progress: inLocalCatalog.progress || 50
+      };
+    }
+    if (rMovie) {
+      return { ...item, status: "requested" as const, progress: 50 };
+    }
+    if (sSeries) {
+      return { ...item, status: "requested" as const, progress: 50 };
     }
 
-    // 4. Check if it exists in Sonarr (for series)
-    if (item.type === "tv" && sonarrSeries.length > 0) {
-      const cleanTvdbOrTmdbId = parseInt(cleanNumericId, 10);
-      const sSeries = sonarrSeries.find((s: any) =>
-        (!isNaN(cleanTvdbOrTmdbId) && (s.tvdbId === cleanTvdbOrTmdbId || s.tmdbId === cleanTvdbOrTmdbId)) ||
-        Boolean(itemTitleLower && s.title && s.title.trim().toLowerCase() === itemTitleLower)
-      );
-      if (sSeries) {
-        const stats = sSeries.statistics || {};
-        const isFullyAvailable = stats.totalEpisodeCount > 0
-        ? stats.episodeFileCount >= stats.totalEpisodeCount
-        : stats.percentOfEpisodes >= 100;
-        const isPartial = stats.episodeFileCount > 0;
-        if (isFullyAvailable) {
-          return { ...item, status: "available" as const, progress: 100 };
-        } else if (isPartial) {
-          return { ...item, status: "partially_available" as const, progress: Math.round(stats.percentOfEpisodes || 50) };
-        } else {
-          return { ...item, status: "requested" as const, progress: 50 };
-        }
-      }
+    // A timeout/outage is NOT an empty response: preserve last known status for affected media type
+    if ((item.type === "movie" && radarrFailed) || (item.type === "tv" && sonarrFailed)) {
+      return item;
     }
 
     return {
@@ -4813,6 +4868,23 @@ async function forwardRequestToAgent(request: MediaRequest, settings: AppSetting
       const tmdbIdStr = request.mediaId.replace("movie_", "").replace("tv_", "");
       const tmdbId = parseInt(tmdbIdStr);
 
+      // 0. Check existing Radarr library first to avoid duplicate adds
+      try {
+        const existingRes = await radarrClient.getMovies();
+        if (existingRes.ok && Array.isArray(existingRes.data)) {
+          const alreadyInRadarr = existingRes.data.find((m: any) =>
+            (!isNaN(tmdbId) && m.tmdbId === tmdbId) ||
+            (request.title && m.title && m.title.trim().toLowerCase() === request.title.trim().toLowerCase())
+          );
+          if (alreadyInRadarr) {
+            console.log(`Movie ${request.title} already exists in Radarr database with ID ${alreadyInRadarr.id}`);
+            return { success: true, message: "Le film existe déjà dans Radarr.", agentId: alreadyInRadarr.id };
+          }
+        }
+      } catch (err) {
+        console.warn("Radarr existing movies check failed:", err);
+      }
+
       // 1. Lookup movie in Radarr
       let movieData: any = null;
       if (!isNaN(tmdbId)) {
@@ -4887,6 +4959,23 @@ async function forwardRequestToAgent(request: MediaRequest, settings: AppSetting
 
       const idStr = request.mediaId.replace("tv_", "").replace("movie_", "");
       const mediaIdNum = parseInt(idStr);
+
+      // 0. Check existing Sonarr library first to avoid duplicate adds
+      try {
+        const existingRes = await sonarrClient.getSeries();
+        if (existingRes.ok && Array.isArray(existingRes.data)) {
+          const alreadyInSonarr = existingRes.data.find((s: any) =>
+            (!isNaN(mediaIdNum) && (s.tmdbId === mediaIdNum || s.tvdbId === mediaIdNum)) ||
+            (request.title && s.title && s.title.trim().toLowerCase() === request.title.trim().toLowerCase())
+          );
+          if (alreadyInSonarr) {
+            console.log(`Series ${request.title} already exists in Sonarr database with ID ${alreadyInSonarr.id}`);
+            return { success: true, message: "La série existe déjà dans Sonarr.", agentId: alreadyInSonarr.id };
+          }
+        }
+      } catch (err) {
+        console.warn("Sonarr existing series check failed:", err);
+      }
 
       // 1. Resolve TVDB ID via TMDB external_ids
       let realTvdbId: number | null = null;
@@ -5248,6 +5337,43 @@ app.get("/api/requests", requireAuth, async (req, res) => {
         }
       })
     );
+  }
+
+  // Live cross-reference against Jellyfin/Radarr/Sonarr/requests using the same helper as watchlist
+  // (read-only: never mutates SQLite or db.json during GET, never overwrites declined requests,
+  // and keeps stored status if upstream services fail/return none)
+  if (requestsList.length > 0) {
+    const crossRefInput: MediaItem[] = requestsList.map((r: MediaRequest) => ({
+      id: r.mediaId || `${r.type}_${r.tmdbId}`,
+      tmdbId: r.tmdbId !== undefined ? String(r.tmdbId) : undefined,
+      title: r.title,
+      type: r.type,
+      overview: r.overview || "",
+      releaseDate: r.releaseDate || "",
+      rating: 0,
+      genres: [],
+      posterUrl: r.posterUrl || "",
+      backdropUrl: r.posterUrl || "",
+      cast: [],
+      creator: "",
+      status: r.status,
+      progress: r.progress,
+    }));
+    const crossRefItems = await crossReferenceWithJellyfinAndRequests(crossRefInput, db.settings, db);
+    requestsList = requestsList.map((r: MediaRequest, idx: number) => {
+      const live = crossRefItems[idx];
+      if (!live) return r;
+      if (r.status === "declined") return r;
+      if (!live.status || live.status === "none") return r;
+      return {
+        ...r,
+        status: live.status as MediaRequest["status"],
+        progress: live.progress !== undefined ? live.progress : r.progress,
+        ...(r.status === "pending" && live.status !== "pending" && live.status !== "available"
+          ? { needsApproval: true }
+          : { needsApproval: false }),
+      };
+    });
   }
 
   const hasExplicitPagination = req.query.page !== undefined || req.query.pageSize !== undefined || req.query.limit !== undefined;

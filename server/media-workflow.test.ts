@@ -1,0 +1,1162 @@
+import { describe, it, before, after, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import net from "node:net";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawn, type ChildProcess } from "node:child_process";
+
+/**
+ * Isolated integration test suite covering all 11 requested scenarios
+ * for BOTH movies and TV series, against:
+ *  - a temporary SQLite database + db.json in os.tmpdir()
+ *  - mocked Jellyfin, Radarr, and Sonarr HTTP servers on ephemeral ports
+ *
+ * ZERO real services or user data files are ever touched.
+ */
+
+interface MockState {
+  jellyfin: {
+    failMode: "ok" | "500" | "slow";
+    slowMs: number;
+    items: Array<Record<string, any>>;
+  };
+  radarr: {
+    failMode: "ok" | "500" | "slow";
+    slowMs: number;
+    movies: Array<Record<string, any>>;
+    queue: Array<Record<string, any>>;
+    addCalls: number;
+  };
+  sonarr: {
+    failMode: "ok" | "500" | "slow";
+    slowMs: number;
+    series: Array<Record<string, any>>;
+    queue: Array<Record<string, any>>;
+    addCalls: number;
+  };
+}
+
+function getFreePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.listen(0, "127.0.0.1", () => {
+      const addr = srv.address();
+      if (addr && typeof addr === "object") {
+        const port = addr.port;
+        srv.close(() => resolve(port));
+      } else {
+        srv.close(() => reject(new Error("Could not allocate port")));
+      }
+    });
+    srv.on("error", reject);
+  });
+}
+
+function startMockServer(
+  handler: (req: http.IncomingMessage, res: http.ServerResponse, url: URL) => void
+): Promise<{ server: http.Server; url: string }> {
+  return new Promise((resolve, reject) => {
+    const server = http.createServer((req, res) => {
+      const url = new URL(req.url || "/", `http://${req.headers.host || "127.0.0.1"}`);
+      handler(req, res, url);
+    });
+    server.listen(0, "127.0.0.1", () => {
+      const addr = server.address();
+      if (addr && typeof addr === "object") {
+        resolve({ server, url: `http://127.0.0.1:${addr.port}` });
+      } else {
+        reject(new Error("Mock server failed to bind"));
+      }
+    });
+    server.on("error", reject);
+  });
+}
+
+function readJsonBody(req: http.IncomingMessage): Promise<any> {
+  return new Promise((resolve) => {
+    let raw = "";
+    req.on("data", (chunk) => (raw += chunk));
+    req.on("end", () => {
+      try {
+        resolve(raw ? JSON.parse(raw) : {});
+      } catch {
+        resolve({});
+      }
+    });
+  });
+}
+
+function sendJson(res: http.ServerResponse, status: number, body: any) {
+  res.writeHead(status, { "Content-Type": "application/json" });
+  res.end(JSON.stringify(body));
+}
+
+async function waitForHealth(baseUrl: string, timeoutMs = 20000): Promise<void> {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    try {
+      const res = await fetch(`${baseUrl}/api/v1/health`, { signal: AbortSignal.timeout(1500) });
+      if (res.ok) return;
+    } catch {
+      // retry
+    }
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  throw new Error(`Server at ${baseUrl} did not become healthy within ${timeoutMs}ms`);
+}
+
+describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
+  const projectRoot = process.cwd();
+  const distServerPath = path.join(projectRoot, "dist", "server.cjs");
+
+  let tmpDir = "";
+  let serverProc: ChildProcess | null = null;
+  let baseUrl = "";
+  let sessionCookie = "";
+  let jellyfinMock: { server: http.Server; url: string };
+  let radarrMock: { server: http.Server; url: string };
+  let sonarrMock: { server: http.Server; url: string };
+
+  const mockState: MockState = {
+    jellyfin: { failMode: "ok", slowMs: 0, items: [] },
+    radarr: { failMode: "ok", slowMs: 0, movies: [], queue: [], addCalls: 0 },
+    sonarr: { failMode: "ok", slowMs: 0, series: [], queue: [], addCalls: 0 },
+  };
+
+  async function apiFetch(pathname: string, init: RequestInit = {}) {
+    const headers = new Headers(init.headers || {});
+    if (sessionCookie) headers.set("Cookie", sessionCookie);
+    if (init.body && !headers.has("Content-Type")) {
+      headers.set("Content-Type", "application/json");
+    }
+    const res = await fetch(`${baseUrl}${pathname}`, { ...init, headers });
+    const text = await res.text();
+    let json: any = null;
+    try {
+      json = text ? JSON.parse(text) : null;
+    } catch {
+      json = text;
+    }
+    return { status: res.status, ok: res.ok, json, res };
+  }
+
+  async function clearServerCache() {
+    await apiFetch("/api/cache/clear/all", { method: "POST" });
+  }
+
+  async function resetAllRequestsAndWatchlist() {
+    const reqList = await apiFetch("/api/requests");
+    if (reqList.ok && Array.isArray(reqList.json?.requests)) {
+      for (const r of reqList.json.requests) {
+        await apiFetch(`/api/requests/${encodeURIComponent(r.id)}`, { method: "DELETE" });
+      }
+    }
+    await apiFetch("/api/watchlist", { method: "DELETE" });
+    mockState.jellyfin.failMode = "ok";
+    mockState.jellyfin.slowMs = 0;
+    mockState.jellyfin.items = [];
+    mockState.radarr.failMode = "ok";
+    mockState.radarr.slowMs = 0;
+    mockState.radarr.movies = [];
+    mockState.radarr.queue = [];
+    mockState.radarr.addCalls = 0;
+    mockState.sonarr.failMode = "ok";
+    mockState.sonarr.slowMs = 0;
+    mockState.sonarr.series = [];
+    mockState.sonarr.queue = [];
+    mockState.sonarr.addCalls = 0;
+    await clearServerCache();
+  }
+
+  before(async () => {
+    assert.ok(fs.existsSync(distServerPath), "dist/server.cjs must exist (run npm run build first)");
+
+    // 1. Mock Jellyfin
+    jellyfinMock = await startMockServer(async (req, res, url) => {
+      if (url.pathname === "/Users/AuthenticateByName" && req.method === "POST") {
+        await readJsonBody(req);
+        return sendJson(res, 200, {
+          AccessToken: "mock-jf-token",
+          User: {
+            Id: "jf-admin-1",
+            Name: "TestAdmin",
+            Policy: { IsAdministrator: true },
+          },
+        });
+      }
+      if (mockState.jellyfin.failMode === "500") {
+        return sendJson(res, 500, { error: "Mock Jellyfin outage" });
+      }
+      if (mockState.jellyfin.failMode === "slow") {
+        await new Promise((r) => setTimeout(r, mockState.jellyfin.slowMs));
+      }
+      if (url.pathname === "/System/Info" || url.pathname === "/System/Info/Public") {
+        return sendJson(res, 200, { ServerName: "MockJellyfin", Version: "10.10.0" });
+      }
+      if (url.pathname === "/Library/VirtualFolders") {
+        return sendJson(res, 200, []);
+      }
+      if (url.pathname === "/Users") {
+        return sendJson(res, 200, [{ Id: "jf-admin-1", Name: "TestAdmin", Policy: { IsAdministrator: true } }]);
+      }
+      if (url.pathname.endsWith("/Items") || url.pathname === "/Items") {
+        return sendJson(res, 200, { Items: mockState.jellyfin.items, TotalRecordCount: mockState.jellyfin.items.length });
+      }
+      return sendJson(res, 200, {});
+    });
+
+    // 2. Mock Radarr
+    radarrMock = await startMockServer(async (req, res, url) => {
+      if (mockState.radarr.failMode === "500") {
+        return sendJson(res, 500, { error: "Mock Radarr outage" });
+      }
+      if (mockState.radarr.failMode === "slow") {
+        await new Promise((r) => setTimeout(r, mockState.radarr.slowMs));
+      }
+      if (url.pathname === "/api/v3/movie" && req.method === "GET") {
+        return sendJson(res, 200, mockState.radarr.movies);
+      }
+      if (url.pathname === "/api/v3/movie" && req.method === "POST") {
+        mockState.radarr.addCalls++;
+        const body = await readJsonBody(req);
+        const added = { id: Math.floor(Math.random() * 10000) + 1, ...body, hasFile: false };
+        mockState.radarr.movies.push(added);
+        return sendJson(res, 201, added);
+      }
+      if (url.pathname === "/api/v3/movie/lookup") {
+        const term = url.searchParams.get("term") || "";
+        const m = term.match(/tmdb:(\d+)/);
+        const tmdbId = m ? Number(m[1]) : 0;
+        return sendJson(res, 200, [{ tmdbId, title: `Movie ${tmdbId}`, year: 2024 }]);
+      }
+      if (url.pathname === "/api/v3/queue") {
+        return sendJson(res, 200, {
+          page: 1,
+          pageSize: 100,
+          totalRecords: mockState.radarr.queue.length,
+          records: mockState.radarr.queue,
+        });
+      }
+      if (url.pathname === "/api/v3/rootfolder") {
+        return sendJson(res, 200, [{ id: 1, path: "C:\\MockMovies", freeSpace: 500_000_000_000 }]);
+      }
+      if (url.pathname === "/api/v3/qualityprofile") {
+        return sendJson(res, 200, [{ id: 1, name: "HD-1080p" }]);
+      }
+      if (url.pathname === "/api/v3/system/status") {
+        return sendJson(res, 200, { version: "5.0.0" });
+      }
+      return sendJson(res, 200, []);
+    });
+
+    // 3. Mock Sonarr
+    sonarrMock = await startMockServer(async (req, res, url) => {
+      if (mockState.sonarr.failMode === "500") {
+        return sendJson(res, 500, { error: "Mock Sonarr outage" });
+      }
+      if (mockState.sonarr.failMode === "slow") {
+        await new Promise((r) => setTimeout(r, mockState.sonarr.slowMs));
+      }
+      if (url.pathname === "/api/v3/series" && req.method === "GET") {
+        return sendJson(res, 200, mockState.sonarr.series);
+      }
+      if (url.pathname === "/api/v3/series" && req.method === "POST") {
+        mockState.sonarr.addCalls++;
+        const body = await readJsonBody(req);
+        const added = {
+          id: Math.floor(Math.random() * 10000) + 1,
+          ...body,
+          statistics: { episodeFileCount: 0, totalEpisodeCount: 10, percentOfEpisodes: 0 },
+        };
+        mockState.sonarr.series.push(added);
+        return sendJson(res, 201, added);
+      }
+      if (url.pathname === "/api/v3/series/lookup") {
+        const term = url.searchParams.get("term") || "";
+        return sendJson(res, 200, [{ tvdbId: 777001, tmdbId: 777001, title: term || "Mock Series", year: 2024 }]);
+      }
+      if (url.pathname === "/api/v3/queue") {
+        return sendJson(res, 200, {
+          page: 1,
+          pageSize: 100,
+          totalRecords: mockState.sonarr.queue.length,
+          records: mockState.sonarr.queue,
+        });
+      }
+      if (url.pathname === "/api/v3/rootfolder") {
+        return sendJson(res, 200, [{ id: 1, path: "C:\\MockSeries", freeSpace: 800_000_000_000 }]);
+      }
+      if (url.pathname === "/api/v3/qualityprofile") {
+        return sendJson(res, 200, [{ id: 1, name: "HD-1080p" }]);
+      }
+      if (url.pathname === "/api/v3/system/status") {
+        return sendJson(res, 200, { version: "4.0.0" });
+      }
+      return sendJson(res, 200, []);
+    });
+
+    // 4. Temporary isolated workspace with pre-seeded db.json (pointing only to mock servers)
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "jellyseerr-e2e-"));
+    const tmpDataDir = path.join(tmpDir, "data");
+    fs.mkdirSync(tmpDataDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(tmpDataDir, "db.json"),
+      JSON.stringify({
+        settings: {
+          jellyfinUrl: jellyfinMock.url,
+          jellyfinApiKey: "mock-jf-key",
+          jellyfinEnabled: true,
+          radarrUrl: radarrMock.url,
+          radarrApiKey: "mock-radarr-key",
+          radarrEnabled: true,
+          sonarrUrl: sonarrMock.url,
+          sonarrApiKey: "mock-sonarr-key",
+          sonarrEnabled: true,
+          qbittorrentEnabled: false,
+          tmdbApiKey: "",
+          autoApproveMovies: false,
+          autoApproveTV: false,
+        },
+        requests: [],
+        logs: [],
+        users: [],
+      }),
+      "utf-8"
+    );
+
+    const port = await getFreePort();
+    baseUrl = `http://127.0.0.1:${port}`;
+
+    serverProc = spawn(process.execPath, [distServerPath], {
+      cwd: tmpDir,
+      env: {
+        ...process.env,
+        NODE_ENV: "production",
+        PORT: String(port),
+        SESSION_SECRET: "isolated-test-session-secret-0123456789",
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+
+    await waitForHealth(baseUrl, 20000);
+
+    // Log in as mock admin to obtain HttpOnly signed session cookie
+    const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        jellyfinUrl: jellyfinMock.url,
+        username: "TestAdmin",
+        password: "any",
+      }),
+    });
+    assert.equal(loginRes.status, 200, "Mock admin login should succeed");
+    const rawSetCookie = loginRes.headers.get("set-cookie") || "";
+    sessionCookie = rawSetCookie.split(";")[0];
+    assert.ok(sessionCookie.includes("js_session="), "Session cookie should be issued");
+  });
+
+  after(async () => {
+    if (serverProc) {
+      serverProc.kill("SIGTERM");
+      await new Promise<void>((resolve) => {
+        serverProc?.once("exit", () => resolve());
+        setTimeout(() => resolve(), 3000);
+      });
+    }
+    jellyfinMock?.server.close();
+    radarrMock?.server.close();
+    sonarrMock?.server.close();
+    if (tmpDir && fs.existsSync(tmpDir)) {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  beforeEach(async () => {
+    await resetAllRequestsAndWatchlist();
+  });
+
+  // Scenario 1: Media never requested -> status "none"
+  it("1. never-requested movie & TV show return status 'none'", async () => {
+    const movie = { id: "movie_900001", tmdbId: "900001", title: "Never Requested Movie", type: "movie", status: "none" };
+    const series = { id: "tv_900002", tmdbId: "900002", title: "Never Requested Series", type: "tv", status: "none" };
+
+    const res = await apiFetch("/api/media/localize", {
+      method: "POST",
+      body: JSON.stringify({ items: [movie, series] }),
+    });
+    assert.equal(res.status, 200);
+    const outMovie = res.json.items.find((i: any) => i.id === movie.id);
+    const outSeries = res.json.items.find((i: any) => i.id === series.id);
+    assert.equal(outMovie.status, "none");
+    assert.equal(outSeries.status, "none");
+  });
+
+  // Scenario 2: New request saved + no duplicate when re-requested
+  it("2. new request persists 'pending' and blocks duplicate for movie & TV show", async () => {
+    const mCreate = await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({ tmdbId: 910001, title: "Req Movie", type: "movie" }),
+    });
+    assert.equal(mCreate.status, 201);
+    assert.equal(mCreate.json.request.status, "pending");
+
+    const mDup = await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({ tmdbId: 910001, title: "Req Movie", type: "movie" }),
+    });
+    assert.equal(mDup.status, 409);
+
+    const sCreate = await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({
+        tmdbId: 910002,
+        title: "Req Series",
+        type: "tv",
+        seasons: [{ seasonNumber: 1, status: "pending", episodeCount: 8 }],
+      }),
+    });
+    assert.equal(sCreate.status, 201);
+    assert.equal(sCreate.json.request.status, "pending");
+
+    const sDup = await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({ tmdbId: 910002, title: "Req Series", type: "tv" }),
+    });
+    assert.equal(sDup.status, 409);
+  });
+
+  // Scenario 3: Declined or canceled/deleted request
+  it("3. declined request reports 'declined' and deleted request reverts to 'none' (movie & TV)", async () => {
+    const mReq = await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({ tmdbId: 920001, title: "Decline Movie", type: "movie" }),
+    });
+    const mId = mReq.json.request.id;
+
+    const mDecline = await apiFetch(`/api/requests/${mId}`, {
+      method: "PUT",
+      body: JSON.stringify({ status: "declined" }),
+    });
+    assert.equal(mDecline.status, 200);
+    assert.equal(mDecline.json.request.status, "declined");
+
+    const locDeclined = await apiFetch("/api/media/localize", {
+      method: "POST",
+      body: JSON.stringify({
+        items: [{ id: "movie_920001", tmdbId: "920001", title: "Decline Movie", type: "movie", status: "pending" }],
+      }),
+    });
+    assert.equal(locDeclined.json.items[0].status, "declined");
+
+    const mDel = await apiFetch(`/api/requests/${mId}`, { method: "DELETE" });
+    assert.equal(mDel.status, 200);
+
+    const locDeleted = await apiFetch("/api/media/localize", {
+      method: "POST",
+      body: JSON.stringify({
+        items: [{ id: "movie_920001", tmdbId: "920001", title: "Decline Movie", type: "movie", status: "declined" }],
+      }),
+    });
+    assert.equal(locDeleted.json.items[0].status, "none");
+
+    // TV show decline & delete
+    const sReq = await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({
+        tmdbId: 920002,
+        title: "Decline Series",
+        type: "tv",
+        seasons: [{ seasonNumber: 1, status: "pending", episodeCount: 6 }],
+      }),
+    });
+    const sId = sReq.json.request.id;
+    const sDecline = await apiFetch(`/api/requests/${sId}`, {
+      method: "PUT",
+      body: JSON.stringify({ status: "declined" }),
+    });
+    assert.equal(sDecline.json.request.status, "declined");
+    await apiFetch(`/api/requests/${sId}`, { method: "DELETE" });
+    const locSeriesDeleted = await apiFetch("/api/media/localize", {
+      method: "POST",
+      body: JSON.stringify({
+        items: [{ id: "tv_920002", tmdbId: "920002", title: "Decline Series", type: "tv", status: "declined" }],
+      }),
+    });
+    assert.equal(locSeriesDeleted.json.items[0].status, "none");
+  });
+
+  // Scenario 4: Download queued -> downloading (progress) -> error -> completed (available)
+  it("4. download lifecycle (queued, downloading w/ progress, error, completed) for movie & TV", async () => {
+    const movieItem = { id: "movie_930001", tmdbId: "930001", title: "DL Movie", type: "movie", status: "none" };
+    const tvItem = { id: "tv_930002", tmdbId: "930002", title: "DL Series", type: "tv", status: "none" };
+
+    // 4a. Queued / downloading with 40% progress
+    mockState.radarr.queue = [
+      {
+        id: 1,
+        movieId: 101,
+        title: "DL.Movie.2024.1080p",
+        status: "queued",
+        trackedDownloadStatus: "ok",
+        trackedDownloadState: "downloading",
+        size: 1000,
+        sizeleft: 600,
+        movie: { id: 101, tmdbId: 930001, title: "DL Movie" },
+      },
+    ];
+    mockState.sonarr.queue = [
+      {
+        id: 2,
+        seriesId: 201,
+        title: "DL.Series.S01E01.1080p",
+        status: "downloading",
+        trackedDownloadStatus: "ok",
+        trackedDownloadState: "downloading",
+        size: 1000,
+        sizeleft: 250,
+        series: { id: 201, tmdbId: 930002, tvdbId: 930002, title: "DL Series" },
+      },
+    ];
+    await clearServerCache();
+
+    const dl1 = await apiFetch("/api/downloads");
+    assert.equal(dl1.status, 200);
+    assert.equal(dl1.json.downloads.length, 2);
+
+    const loc1 = await apiFetch("/api/media/localize", {
+      method: "POST",
+      body: JSON.stringify({ items: [movieItem, tvItem] }),
+    });
+    const m1 = loc1.json.items.find((i: any) => i.id === movieItem.id);
+    const s1 = loc1.json.items.find((i: any) => i.id === tvItem.id);
+    assert.equal(m1.status, "downloading");
+    assert.equal(m1.progress, 40);
+    assert.equal(s1.status, "downloading");
+    assert.equal(s1.progress, 75);
+
+    // 4b. Failed / errored queue items
+    mockState.radarr.queue[0] = {
+      ...mockState.radarr.queue[0],
+      status: "warning",
+      trackedDownloadStatus: "warning",
+      errorMessage: "Download stalled with no connections",
+    };
+    mockState.sonarr.queue[0] = {
+      ...mockState.sonarr.queue[0],
+      status: "warning",
+      trackedDownloadStatus: "error",
+      errorMessage: "Import failed",
+    };
+    await clearServerCache();
+
+    const locErr = await apiFetch("/api/media/localize", {
+      method: "POST",
+      body: JSON.stringify({ items: [movieItem, tvItem] }),
+    });
+    assert.equal(locErr.json.items.find((i: any) => i.id === movieItem.id).status, "error");
+    assert.equal(locErr.json.items.find((i: any) => i.id === tvItem.id).status, "error");
+
+    // 4c. Completed (removed from queue, file present in Radarr/Sonarr)
+    mockState.radarr.queue = [];
+    mockState.sonarr.queue = [];
+    mockState.radarr.movies = [{ id: 101, tmdbId: 930001, title: "DL Movie", hasFile: true }];
+    mockState.sonarr.series = [
+      {
+        id: 201,
+        tmdbId: 930002,
+        tvdbId: 930002,
+        title: "DL Series",
+        statistics: { episodeFileCount: 10, totalEpisodeCount: 10, percentOfEpisodes: 100 },
+      },
+    ];
+    await clearServerCache();
+
+    const locDone = await apiFetch("/api/media/localize", {
+      method: "POST",
+      body: JSON.stringify({ items: [movieItem, tvItem] }),
+    });
+    assert.equal(locDone.json.items.find((i: any) => i.id === movieItem.id).status, "available");
+    assert.equal(locDone.json.items.find((i: any) => i.id === tvItem.id).status, "available");
+  });
+
+  // Scenario 5: Media present in Radarr/Sonarr/Jellyfin -> available
+  it("5. media present in Jellyfin/Radarr/Sonarr reports 'available' (movie & TV)", async () => {
+    mockState.radarr.movies = [{ id: 301, tmdbId: 940001, title: "Avail Movie", hasFile: true }];
+    mockState.sonarr.series = [
+      {
+        id: 302,
+        tmdbId: 940002,
+        tvdbId: 940002,
+        title: "Avail Series",
+        statistics: { episodeFileCount: 8, totalEpisodeCount: 8, percentOfEpisodes: 100 },
+      },
+    ];
+    await clearServerCache();
+
+    const res = await apiFetch("/api/media/localize", {
+      method: "POST",
+      body: JSON.stringify({
+        items: [
+          { id: "movie_940001", tmdbId: "940001", title: "Avail Movie", type: "movie", status: "none" },
+          { id: "tv_940002", tmdbId: "940002", title: "Avail Series", type: "tv", status: "none" },
+        ],
+      }),
+    });
+    assert.equal(res.json.items.find((i: any) => i.id === "movie_940001").status, "available");
+    assert.equal(res.json.items.find((i: any) => i.id === "tv_940002").status, "available");
+  });
+
+  // Scenario 6: Media deleted -> old 'available' badge disappears
+  it("6. deleted media loses its old 'available' badge (movie & TV)", async () => {
+    mockState.radarr.movies = [{ id: 401, tmdbId: 950001, title: "Gone Movie", hasFile: true }];
+    mockState.sonarr.series = [
+      {
+        id: 402,
+        tmdbId: 950002,
+        tvdbId: 950002,
+        title: "Gone Series",
+        statistics: { episodeFileCount: 5, totalEpisodeCount: 5, percentOfEpisodes: 100 },
+      },
+    ];
+    await clearServerCache();
+
+    const beforeDel = await apiFetch("/api/media/localize", {
+      method: "POST",
+      body: JSON.stringify({
+        items: [
+          { id: "movie_950001", tmdbId: "950001", title: "Gone Movie", type: "movie", status: "available" },
+          { id: "tv_950002", tmdbId: "950002", title: "Gone Series", type: "tv", status: "available" },
+        ],
+      }),
+    });
+    assert.equal(beforeDel.json.items[0].status, "available");
+    assert.equal(beforeDel.json.items[1].status, "available");
+
+    // Delete from Radarr/Sonarr & Jellyfin
+    mockState.radarr.movies = [];
+    mockState.sonarr.series = [];
+    await clearServerCache();
+
+    const afterDel = await apiFetch("/api/media/localize", {
+      method: "POST",
+      body: JSON.stringify({
+        items: [
+          { id: "movie_950001", tmdbId: "950001", title: "Gone Movie", type: "movie", status: "available" },
+          { id: "tv_950002", tmdbId: "950002", title: "Gone Series", type: "tv", status: "available" },
+        ],
+      }),
+    });
+    assert.equal(afterDel.json.items.find((i: any) => i.id === "movie_950001").status, "none");
+    assert.equal(afterDel.json.items.find((i: any) => i.id === "tv_950002").status, "none");
+  });
+
+  // Scenario 7: Partial TV series -> 'partially_available'
+  it("7. partial TV series reports 'partially_available' with accurate progress", async () => {
+    mockState.sonarr.series = [
+      {
+        id: 501,
+        tmdbId: 960001,
+        tvdbId: 960001,
+        title: "Partial Series",
+        statistics: { episodeFileCount: 3, totalEpisodeCount: 10, percentOfEpisodes: 30 },
+      },
+    ];
+    await clearServerCache();
+
+    const res = await apiFetch("/api/media/localize", {
+      method: "POST",
+      body: JSON.stringify({
+        items: [{ id: "tv_960001", tmdbId: "960001", title: "Partial Series", type: "tv", status: "none" }],
+      }),
+    });
+    assert.equal(res.json.items[0].status, "partially_available");
+    assert.equal(res.json.items[0].progress, 30);
+  });
+
+  // Scenario 8: Watchlist item added while unavailable -> badge updates when available
+  it("8. watchlist item added before availability updates to 'available' live (movie & TV)", async () => {
+    await apiFetch("/api/watchlist", {
+      method: "POST",
+      body: JSON.stringify({
+        item: {
+          id: "movie_970001",
+          tmdbId: "970001",
+          title: "Watchlist Movie",
+          type: "movie",
+          posterUrl: "",
+          backdropUrl: "",
+          status: "none",
+        },
+      }),
+    });
+    await apiFetch("/api/watchlist", {
+      method: "POST",
+      body: JSON.stringify({
+        item: {
+          id: "tv_970002",
+          tmdbId: "970002",
+          title: "Watchlist Series",
+          type: "tv",
+          posterUrl: "",
+          backdropUrl: "",
+          status: "none",
+        },
+      }),
+    });
+
+    const wBefore = await apiFetch("/api/watchlist");
+    assert.equal(wBefore.json.items.find((i: any) => i.id === "movie_970001").status, "none");
+    assert.equal(wBefore.json.items.find((i: any) => i.id === "tv_970002").status, "none");
+
+    // Now make both available
+    mockState.radarr.movies = [{ id: 601, tmdbId: 970001, title: "Watchlist Movie", hasFile: true }];
+    mockState.sonarr.series = [
+      {
+        id: 602,
+        tmdbId: 970002,
+        tvdbId: 970002,
+        title: "Watchlist Series",
+        statistics: { episodeFileCount: 6, totalEpisodeCount: 6, percentOfEpisodes: 100 },
+      },
+    ];
+    await clearServerCache();
+
+    const wAfter = await apiFetch("/api/watchlist");
+    assert.equal(wAfter.json.items.find((i: any) => i.id === "movie_970001").status, "available");
+    assert.equal(wAfter.json.items.find((i: any) => i.id === "tv_970002").status, "available");
+  });
+
+  // Scenario 9: Consistent status across Watchlist (home/profile), Localize, Requests & Downloads (movie & TV)
+  it("9. same status across watchlist, localize, requests, and downloads endpoints (movie & TV)", async () => {
+    await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({ tmdbId: 980001, title: "Consistent Movie", type: "movie" }),
+    });
+    await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({
+        tmdbId: 980002,
+        title: "Consistent Series",
+        type: "tv",
+        seasons: [{ seasonNumber: 1, status: "pending", episodeCount: 10 }],
+      }),
+    });
+    await apiFetch("/api/watchlist", {
+      method: "POST",
+      body: JSON.stringify({
+        item: {
+          id: "movie_980001",
+          tmdbId: "980001",
+          title: "Consistent Movie",
+          type: "movie",
+          posterUrl: "",
+          backdropUrl: "",
+          status: "none",
+        },
+      }),
+    });
+    await apiFetch("/api/watchlist", {
+      method: "POST",
+      body: JSON.stringify({
+        item: {
+          id: "tv_980002",
+          tmdbId: "980002",
+          title: "Consistent Series",
+          type: "tv",
+          posterUrl: "",
+          backdropUrl: "",
+          status: "none",
+        },
+      }),
+    });
+
+    mockState.radarr.queue = [
+      {
+        id: 99,
+        movieId: 99,
+        title: "Consistent.Movie.1080p",
+        status: "downloading",
+        trackedDownloadStatus: "ok",
+        trackedDownloadState: "downloading",
+        size: 1000,
+        sizeleft: 500,
+        movie: { id: 99, tmdbId: 980001, title: "Consistent Movie" },
+      },
+    ];
+    mockState.sonarr.queue = [
+      {
+        id: 100,
+        seriesId: 100,
+        title: "Consistent.Series.S01E01.1080p",
+        status: "downloading",
+        trackedDownloadStatus: "ok",
+        trackedDownloadState: "downloading",
+        size: 1000,
+        sizeleft: 200,
+        series: { id: 100, tmdbId: 980002, tvdbId: 980002, title: "Consistent Series" },
+      },
+    ];
+    await clearServerCache();
+
+    const [locRes, wlRes, reqRes, dlRes] = await Promise.all([
+      apiFetch("/api/media/localize", {
+        method: "POST",
+        body: JSON.stringify({
+          items: [
+            { id: "movie_980001", tmdbId: "980001", title: "Consistent Movie", type: "movie", status: "none" },
+            { id: "tv_980002", tmdbId: "980002", title: "Consistent Series", type: "tv", status: "none" },
+          ],
+        }),
+      }),
+      apiFetch("/api/watchlist"),
+      apiFetch("/api/requests"),
+      apiFetch("/api/downloads"),
+    ]);
+
+    const locMovieStatus = locRes.json.items.find((i: any) => i.id === "movie_980001").status;
+    const locTvStatus = locRes.json.items.find((i: any) => i.id === "tv_980002").status;
+    const wlMovieStatus = wlRes.json.items.find((i: any) => i.id === "movie_980001").status;
+    const wlTvStatus = wlRes.json.items.find((i: any) => i.id === "tv_980002").status;
+    const reqMovie = reqRes.json.requests.find((r: any) => String(r.tmdbId) === "980001" && r.type === "movie");
+    const reqTv = reqRes.json.requests.find((r: any) => String(r.tmdbId) === "980002" && r.type === "tv");
+    const dlMovieFound = dlRes.json.downloads.some((d: any) => String(d.title).includes("Consistent Movie") || String(d.title).includes("Consistent.Movie"));
+    const dlTvFound = dlRes.json.downloads.some((d: any) => String(d.title).includes("Consistent Series") || String(d.title).includes("Consistent.Series"));
+
+    assert.equal(locMovieStatus, "downloading");
+    assert.equal(wlMovieStatus, "downloading");
+    assert.equal(dlMovieFound, true);
+    assert.equal(reqMovie.status, "downloading", `Expected movie /api/requests status 'downloading', got '${reqMovie.status}'`);
+    assert.equal(reqMovie.needsApproval, true, "Pending movie with active download should remain marked needsApproval");
+
+    assert.equal(locTvStatus, "downloading");
+    assert.equal(wlTvStatus, "downloading");
+    assert.equal(dlTvFound, true);
+    assert.equal(reqTv.status, "downloading", `Expected TV /api/requests status 'downloading', got '${reqTv.status}'`);
+    assert.equal(reqTv.needsApproval, true, "Pending TV request with active download should remain marked needsApproval");
+  });
+
+  // Scenario 10: Upstream services failing (500) -> no crash, no fake 'available' status
+  it("10. Radarr/Sonarr/Jellyfin 500 outage returns list without crash or fake status", async () => {
+    await apiFetch("/api/watchlist", {
+      method: "POST",
+      body: JSON.stringify({
+        item: {
+          id: "movie_990001",
+          tmdbId: "990001",
+          title: "Outage Movie",
+          type: "movie",
+          posterUrl: "",
+          backdropUrl: "",
+          status: "none",
+        },
+      }),
+    });
+
+    mockState.jellyfin.failMode = "500";
+    mockState.radarr.failMode = "500";
+    mockState.sonarr.failMode = "500";
+    await clearServerCache();
+
+    const wlRes = await apiFetch("/api/watchlist");
+    assert.equal(wlRes.status, 200);
+    assert.equal(wlRes.json.items.find((i: any) => i.id === "movie_990001").status, "none");
+
+    const dlRes = await apiFetch("/api/downloads");
+    assert.equal(dlRes.status, 200);
+    assert.ok(Array.isArray(dlRes.json.downloads));
+  });
+
+  // Scenario 11: Movie & TV show sharing the exact same TMDB ID -> no cross-contamination
+  it("11. movie and TV show with identical TMDB ID keep independent statuses", async () => {
+    const sharedTmdb = "555555";
+    await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({ tmdbId: Number(sharedTmdb), title: "Shared ID Movie", type: "movie" }),
+    });
+    mockState.sonarr.series = [
+      {
+        id: 701,
+        tmdbId: Number(sharedTmdb),
+        tvdbId: 701701,
+        title: "Shared ID Series",
+        statistics: { episodeFileCount: 10, totalEpisodeCount: 10, percentOfEpisodes: 100 },
+      },
+    ];
+    await clearServerCache();
+
+    const res = await apiFetch("/api/media/localize", {
+      method: "POST",
+      body: JSON.stringify({
+        items: [
+          { id: `movie_${sharedTmdb}`, tmdbId: sharedTmdb, title: "Shared ID Movie", type: "movie", status: "none" },
+          { id: `tv_${sharedTmdb}`, tmdbId: sharedTmdb, title: "Shared ID Series", type: "tv", status: "none" },
+        ],
+      }),
+    });
+    const outMovie = res.json.items.find((i: any) => i.type === "movie");
+    const outSeries = res.json.items.find((i: any) => i.type === "tv");
+    assert.equal(outMovie.status, "pending");
+    assert.equal(outSeries.status, "available");
+  });
+
+  // Scenario 12: Slow upstream services (Jellyfin/Radarr/Sonarr) -> returns within max delay, keeps saved status
+  it("12. slow Jellyfin/Radarr/Sonarr respond within max delay and keep stored request statuses (movie & TV)", async () => {
+    await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({ tmdbId: 995001, title: "Slow Movie", type: "movie" }),
+    });
+    await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({
+        tmdbId: 995002,
+        title: "Slow Series",
+        type: "tv",
+        seasons: [{ seasonNumber: 1, status: "pending", episodeCount: 8 }],
+      }),
+    });
+    await apiFetch("/api/watchlist", {
+      method: "POST",
+      body: JSON.stringify({
+        item: {
+          id: "movie_995001",
+          tmdbId: "995001",
+          title: "Slow Movie",
+          type: "movie",
+          posterUrl: "",
+          backdropUrl: "",
+          status: "none",
+        },
+      }),
+    });
+    await apiFetch("/api/watchlist", {
+      method: "POST",
+      body: JSON.stringify({
+        item: {
+          id: "tv_995002",
+          tmdbId: "995002",
+          title: "Slow Series",
+          type: "tv",
+          posterUrl: "",
+          backdropUrl: "",
+          status: "none",
+        },
+      }),
+    });
+
+    // Simulate very slow upstreams (15s > client timeout)
+    mockState.jellyfin.failMode = "slow";
+    mockState.jellyfin.slowMs = 15000;
+    mockState.radarr.failMode = "slow";
+    mockState.radarr.slowMs = 15000;
+    mockState.sonarr.failMode = "slow";
+    mockState.sonarr.slowMs = 15000;
+    await clearServerCache();
+
+    const reqStart = Date.now();
+    const reqRes = await apiFetch("/api/requests");
+    const reqElapsedMs = Date.now() - reqStart;
+
+    const wlStart = Date.now();
+    const wlRes = await apiFetch("/api/watchlist");
+    const wlElapsedMs = Date.now() - wlStart;
+
+    console.log(`[Scenario 12 timings] GET /api/requests=${reqElapsedMs}ms, GET /api/watchlist=${wlElapsedMs}ms`);
+
+    assert.equal(reqRes.status, 200);
+    assert.equal(wlRes.status, 200);
+    assert.ok(reqElapsedMs < 12000, `Expected GET /api/requests to time out under 12000ms, took ${reqElapsedMs}ms`);
+    assert.ok(wlElapsedMs < 12000, `Expected GET /api/watchlist to time out under 12000ms, took ${wlElapsedMs}ms`);
+
+    const reqMovie = reqRes.json.requests.find((r: any) => String(r.tmdbId) === "995001" && r.type === "movie");
+    const reqTv = reqRes.json.requests.find((r: any) => String(r.tmdbId) === "995002" && r.type === "tv");
+    assert.equal(reqMovie.status, "pending");
+    assert.equal(reqTv.status, "pending");
+
+    const wlMovie = wlRes.json.items.find((i: any) => i.id === "movie_995001");
+    const wlTv = wlRes.json.items.find((i: any) => i.id === "tv_995002");
+    assert.equal(wlMovie.status, "pending");
+    assert.equal(wlTv.status, "pending");
+
+    // Verify incomplete timeout result was NOT cached: once upstreams recover, live status updates immediately
+    mockState.jellyfin.failMode = "ok";
+    mockState.radarr.failMode = "ok";
+    mockState.sonarr.failMode = "ok";
+    mockState.radarr.movies = [{ id: 951, tmdbId: 995001, title: "Slow Movie", hasFile: true }];
+    mockState.sonarr.series = [
+      {
+        id: 952,
+        tmdbId: 995002,
+        tvdbId: 952952,
+        title: "Slow Series",
+        statistics: { episodeFileCount: 8, totalEpisodeCount: 8, percentOfEpisodes: 100 },
+      },
+    ];
+
+    const wlRecovered = await apiFetch("/api/watchlist");
+    assert.equal(wlRecovered.json.items.find((i: any) => i.id === "movie_995001").status, "available");
+    assert.equal(wlRecovered.json.items.find((i: any) => i.id === "tv_995002").status, "available");
+  });
+
+  // Scenario 13: Declined request must NEVER be overwritten by live available/downloading status
+  it("13. declined request is never overwritten even when present in Radarr/Sonarr queue or library", async () => {
+    const mCreate = await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({ tmdbId: 996001, title: "Declined Forever Movie", type: "movie" }),
+    });
+    const mId = mCreate.json.request.id;
+    await apiFetch(`/api/requests/${mId}`, {
+      method: "PUT",
+      body: JSON.stringify({ status: "declined" }),
+    });
+
+    mockState.radarr.movies = [{ id: 888, tmdbId: 996001, title: "Declined Forever Movie", hasFile: true }];
+    await clearServerCache();
+
+    const reqRes = await apiFetch("/api/requests");
+    const reqMovie = reqRes.json.requests.find((r: any) => r.id === mId);
+    assert.equal(reqMovie.status, "declined");
+  });
+
+  // Scenario 14: Approving a movie or TV series already present in Radarr/Sonarr causes zero duplicate adds
+  it("14. approving a movie & TV series already in Radarr/Sonarr succeeds with zero duplicate adds", async () => {
+    mockState.radarr.movies = [{ id: 1401, tmdbId: 997001, title: "Already In Radarr", hasFile: true }];
+    mockState.sonarr.series = [
+      {
+        id: 1402,
+        tmdbId: 997002,
+        tvdbId: 14021402,
+        title: "Already In Sonarr",
+        statistics: { episodeFileCount: 5, totalEpisodeCount: 5, percentOfEpisodes: 100 },
+      },
+    ];
+
+    const mCreate = await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({ tmdbId: 997001, title: "Already In Radarr", type: "movie" }),
+    });
+    const sCreate = await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({
+        tmdbId: 997002,
+        title: "Already In Sonarr",
+        type: "tv",
+        seasons: [{ seasonNumber: 1, status: "pending", episodeCount: 5 }],
+      }),
+    });
+
+    const mApprove = await apiFetch(`/api/requests/${mCreate.json.request.id}`, {
+      method: "PUT",
+      body: JSON.stringify({ status: "approved" }),
+    });
+    const sApprove = await apiFetch(`/api/requests/${sCreate.json.request.id}`, {
+      method: "PUT",
+      body: JSON.stringify({ status: "approved" }),
+    });
+
+    assert.equal(mApprove.status, 200);
+    assert.equal(mApprove.json.request.status, "approved");
+    assert.equal(sApprove.status, 200);
+    assert.equal(sApprove.json.request.status, "approved");
+
+    // Allow async forwardRequestToAgent to settle
+    await new Promise((r) => setTimeout(r, 400));
+
+    assert.equal(mockState.radarr.addCalls, 0, "Radarr POST /api/v3/movie must NOT be called for existing movie");
+    assert.equal(mockState.sonarr.addCalls, 0, "Sonarr POST /api/v3/series must NOT be called for existing series");
+  });
+
+  // Scenario 15: Request that becomes 'available' must NOT show Approve (needsApproval: false)
+  it("15. pending request that becomes 'available' sets needsApproval to false (movie & TV)", async () => {
+    await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({ tmdbId: 998001, title: "Now Available Movie", type: "movie" }),
+    });
+    await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({
+        tmdbId: 998002,
+        title: "Now Available Series",
+        type: "tv",
+        seasons: [{ seasonNumber: 1, status: "pending", episodeCount: 6 }],
+      }),
+    });
+
+    mockState.radarr.movies = [{ id: 1501, tmdbId: 998001, title: "Now Available Movie", hasFile: true }];
+    mockState.sonarr.series = [
+      {
+        id: 1502,
+        tmdbId: 998002,
+        tvdbId: 15021502,
+        title: "Now Available Series",
+        statistics: { episodeFileCount: 6, totalEpisodeCount: 6, percentOfEpisodes: 100 },
+      },
+    ];
+    await clearServerCache();
+
+    const reqRes = await apiFetch("/api/requests");
+    const reqMovie = reqRes.json.requests.find((r: any) => String(r.tmdbId) === "998001" && r.type === "movie");
+    const reqTv = reqRes.json.requests.find((r: any) => String(r.tmdbId) === "998002" && r.type === "tv");
+    assert.equal(reqMovie.status, "available");
+    assert.equal(Boolean(reqMovie.needsApproval), false);
+    assert.equal(reqTv.status, "available");
+    assert.equal(Boolean(reqTv.needsApproval), false);
+  });
+
+  // Scenario 16: Partial TV series with pending request for more seasons remains approvable
+  it("16. partial TV series with pending request reports 'partially_available' with needsApproval true", async () => {
+    await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({
+        tmdbId: 998101,
+        title: "Partial Pending Series",
+        type: "tv",
+        seasons: [
+          { seasonNumber: 1, status: "available", episodeCount: 5 },
+          { seasonNumber: 2, status: "pending", episodeCount: 5 },
+        ],
+      }),
+    });
+
+    mockState.sonarr.series = [
+      {
+        id: 1601,
+        tmdbId: 998101,
+        tvdbId: 16011601,
+        title: "Partial Pending Series",
+        statistics: { episodeFileCount: 5, totalEpisodeCount: 10, percentOfEpisodes: 50 },
+      },
+    ];
+    await clearServerCache();
+
+    const reqRes = await apiFetch("/api/requests");
+    const reqTv = reqRes.json.requests.find((r: any) => String(r.tmdbId) === "998101" && r.type === "tv");
+    assert.equal(reqTv.status, "partially_available");
+    assert.equal(reqTv.needsApproval, true);
+  });
+
+  // Scenario 17: TV series with 0 episodes in Sonarr is NEVER marked 'available'
+  it("17. TV series with 0 episodes is never considered complete ('available')", async () => {
+    mockState.sonarr.series = [
+      {
+        id: 1701,
+        tmdbId: 998201,
+        tvdbId: 17011701,
+        title: "Zero Episodes Series",
+        statistics: { episodeFileCount: 0, totalEpisodeCount: 0, percentOfEpisodes: 100 },
+      },
+    ];
+    await clearServerCache();
+
+    const locRes = await apiFetch("/api/media/localize", {
+      method: "POST",
+      body: JSON.stringify({
+        items: [{ id: "tv_998201", tmdbId: "998201", title: "Zero Episodes Series", type: "tv", status: "none" }],
+      }),
+    });
+    assert.notEqual(locRes.json.items[0].status, "available");
+    assert.equal(locRes.json.items[0].status, "requested");
+  });
+});

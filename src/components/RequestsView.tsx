@@ -130,7 +130,7 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
 
   const counts = useMemo(() => ({
     all: requests.length,
-    pending: requests.filter(r => r.status === 'pending').length,
+    pending: requests.filter(r => r.status === 'pending' || r.needsApproval).length,
     approved: requests.filter(r => r.status === 'approved' || r.status === 'requested').length,
     downloading: requests.filter(r => r.status === 'downloading').length,
     error: requests.filter(r => r.status === 'error').length,
@@ -171,6 +171,8 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
           if (req.status !== 'available' && req.status !== 'partially_available') return false;
         } else if (statusFilter === 'approved') {
           if (req.status !== 'approved' && req.status !== 'requested') return false;
+        } else if (statusFilter === 'pending') {
+          if (req.status !== 'pending' && !req.needsApproval) return false;
         } else if (req.status !== statusFilter) {
           return false;
         }
@@ -667,7 +669,7 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
                           {(() => {
                             const folderOptions = req.type === 'movie' ? movieFolders : tvFolders;
                             const canEditFolder = Boolean(
-                              canApprove && req.status === 'pending' && onUpdateRootFolder && folderOptions.length > 0
+                              canApprove && (req.status === 'pending' || req.needsApproval) && onUpdateRootFolder && folderOptions.length > 0
                             );
                             const currentFolder = req.rootFolder && req.rootFolder !== 'Inconnu' ? req.rootFolder : '';
 
@@ -711,7 +713,7 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
                       <div className="flex items-center gap-2 shrink-0 flex-wrap">
                         {renderStatusBadge(req.status, req.progress)}
 
-                        {canApprove && req.status === 'pending' && (
+                        {canApprove && (req.status === 'pending' || req.needsApproval) && (
                           <button
                             id={`approve-btn-${req.id}`}
                             onClick={() => onApprove(req.id)}
