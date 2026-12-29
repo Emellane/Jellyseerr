@@ -1794,4 +1794,96 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
       });
     }
   });
+
+  // Scenario 32: Two TV series with identical title — never delete/reset on title alone
+  it("32. delete-agent and reset-request refuse title-only deletes with two same-title series and delete only exact ID/title+year match", async () => {
+    mockState.sonarr.series = [
+      { id: 101, title: "Twin Show", year: 1995, tvdbId: 1001, tmdbId: 5001, monitored: true },
+      { id: 102, title: "Twin Show", year: 2022, tvdbId: 1002, tmdbId: 5002, monitored: true },
+    ];
+    await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({ tmdbId: 5001, title: "Twin Show", releaseYear: "1995", type: "tv", seasons: [{ seasonNumber: 1, episodeCount: 10 }] }),
+    });
+    await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({ tmdbId: 5002, title: "Twin Show", releaseYear: "2022", type: "tv", seasons: [{ seasonNumber: 1, episodeCount: 8 }] }),
+    });
+
+    // A. Title-only delete-agent must be refused (409), 0 deletes
+    const badDel = await apiFetch("/api/media/manage/delete-agent", {
+      method: "POST",
+      body: JSON.stringify({ title: "Twin Show", type: "tv" }),
+    });
+    assert.equal(badDel.status, 409, "Title-only delete-agent must be rejected with 409");
+    assert.equal(mockState.sonarr.deleteCalls.length, 0);
+
+    // B. Title-only reset-request must be refused (409), both requests survive
+    const badReset = await apiFetch("/api/media/manage/reset-request", {
+      method: "POST",
+      body: JSON.stringify({ title: "Twin Show", type: "tv" }),
+    });
+    assert.equal(badReset.status, 409, "Title-only reset-request must be rejected with 409");
+    let listRes = await apiFetch("/api/requests");
+    assert.equal(listRes.json.requests.filter((r: any) => r.title === "Twin Show").length, 2);
+
+    // C. Exact title + year (no conflicting ID) deletes ONLY the 2022 series
+    const okDel = await apiFetch("/api/media/manage/delete-agent", {
+      method: "POST",
+      body: JSON.stringify({ title: "Twin Show", releaseYear: "2022", type: "tv" }),
+    });
+    assert.equal(okDel.status, 200);
+    assert.deepEqual(mockState.sonarr.deleteCalls, ["/api/v3/series/102"]);
+    listRes = await apiFetch("/api/requests");
+    const remaining = listRes.json.requests.filter((r: any) => r.title === "Twin Show");
+    assert.equal(remaining.length, 1);
+    assert.equal(String(remaining[0].tmdbId), "5001", "1995 series request must remain intact");
+  });
+
+  // Scenario 33: Concurrent POST /api/requests during slow POST /api/requests/sync must NOT be lost
+  it("33. preserves concurrent requests created while POST /api/requests/sync awaits slow Sonarr", async () => {
+    // Seed an existing series that will be updated by sync
+    await apiFetch("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({ tmdbId: 777100, title: "SyncTarget Series", type: "tv", seasons: [{ seasonNumber: 1, episodeCount: 10 }] }),
+    });
+    mockState.sonarr.series = [
+      {
+        id: 710,
+        title: "SyncTarget Series",
+        tmdbId: 777100,
+        tvdbId: 777100,
+        monitored: true,
+        statistics: { episodeFileCount: 10, totalEpisodeCount: 10, percentOfEpisodes: 100 },
+      },
+    ];
+    mockState.sonarr.failMode = "slow";
+    mockState.sonarr.slowMs = 350;
+
+    try {
+      const syncPromise = apiFetch("/api/requests/sync", { method: "POST" });
+      // Wait briefly so sync has read initial DB snapshot and is awaiting Sonarr
+      await new Promise((r) => setTimeout(r, 80));
+      const concurrentCreate = await apiFetch("/api/requests", {
+        method: "POST",
+        body: JSON.stringify({ tmdbId: 777199, title: "Concurrent During Sync Movie", type: "movie" }),
+      });
+      assert.equal(concurrentCreate.status, 201);
+
+      const syncRes = await syncPromise;
+      assert.equal(syncRes.status, 200);
+      assert.ok(
+        (syncRes.json.requests || []).some((r: any) => String(r.tmdbId) === "777199"),
+        "Concurrent request must survive sync saveDB"
+      );
+      const listRes = await apiFetch("/api/requests");
+      assert.ok(
+        listRes.json.requests.some((r: any) => String(r.tmdbId) === "777199"),
+        "Concurrent request must persist in GET /api/requests"
+      );
+    } finally {
+      mockState.sonarr.failMode = "ok";
+      mockState.sonarr.slowMs = 0;
+    }
+  });
 });

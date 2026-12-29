@@ -381,17 +381,22 @@ export const watchlistPostSchema = z.union([
 export const deleteAgentSchema = z
   .object({
     mediaId: z.string().max(128).optional(),
+    tmdbId: z.union([z.string(), z.number()]).optional(),
     title: z.string().max(500).optional(),
+    releaseYear: z.union([z.string(), z.number()]).optional(),
     type: z.enum(["movie", "tv"]).optional(),
   })
-  .refine((data) => Boolean(data.mediaId || data.title), {
+  .refine((data) => Boolean(data.mediaId || data.tmdbId !== undefined || data.title), {
     message: "Identifiant du média manquant.",
     path: ["mediaId"],
   });
 
 export const resetRequestSchema = z.object({
   mediaId: z.string().max(128).optional(),
+  tmdbId: z.union([z.string(), z.number()]).optional(),
   title: z.string().max(500).optional(),
+  releaseYear: z.union([z.string(), z.number()]).optional(),
+  type: z.enum(["movie", "tv"]).optional(),
 });
 
 export const releaseValidateSchema = z.object({

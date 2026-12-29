@@ -5455,24 +5455,49 @@ app.get("/api/requests", requireAuth, async (req, res) => {
 // Force immediate availability sync across Jellyfin SQLite + Radarr + Sonarr
 app.post("/api/requests/sync", requireAdmin, async (_req, res) => {
   try {
-    const db = getDB();
-    const beforeMap = new Map(db.requests.map((r: MediaRequest) => [r.id, r.status]));
-    const modified = await syncRequestsWithAgents(db);
-    if (modified) {
-      saveDB(db);
-      invalidateDiscoverCache();
-    }
+    const initialDb = getDB();
+    const snapshotDb = {
+      ...initialDb,
+      requests: (initialDb.requests || []).map((r: MediaRequest) => ({ ...r })),
+    };
+    const beforeMap = new Map(snapshotDb.requests.map((r: MediaRequest) => [r.id, r.status]));
+    const modified = await syncRequestsWithAgents(snapshotDb);
+
+    // Reload fresh DB after await so concurrent request/setting/user writes are never lost
+    const liveDb = getDB();
     let updatedCount = 0;
-    for (const r of db.requests) {
-      if (beforeMap.get(r.id) !== r.status) updatedCount++;
+    if (modified) {
+      const syncedById = new Map<string, MediaRequest>(
+        snapshotDb.requests.map((r: MediaRequest) => [r.id, r])
+      );
+      let liveChanged = false;
+      for (const reqItem of liveDb.requests || []) {
+        const synced = syncedById.get(reqItem.id);
+        if (!synced) continue;
+        if (beforeMap.get(reqItem.id) !== synced.status || reqItem.progress !== synced.progress) {
+          if (reqItem.status !== synced.status) {
+            reqItem.status = synced.status;
+            updatedCount++;
+            liveChanged = true;
+          }
+          if (synced.progress !== undefined && reqItem.progress !== synced.progress) {
+            reqItem.progress = synced.progress;
+            liveChanged = true;
+          }
+        }
+      }
+      if (liveChanged) {
+        saveDB(liveDb);
+        invalidateDiscoverCache();
+      }
     }
-    const availableCount = db.requests.filter((r: MediaRequest) => r.status === "available").length;
+    const availableCount = (liveDb.requests || []).filter((r: MediaRequest) => r.status === "available").length;
     res.json({
       success: true,
       updatedCount,
       availableCount,
-      totalRequests: db.requests.length,
-      requests: db.requests,
+      totalRequests: (liveDb.requests || []).length,
+      requests: liveDb.requests || [],
     });
   } catch (err: any) {
     return sendApiError(res, 500, "INTERNAL_ERROR", err?.message || "Erreur lors de la synchronisation des disponibilités.");
@@ -5892,30 +5917,108 @@ app.delete("/api/requests/:id", requireAuth, (req, res) => {
   res.json({ success: true, message: "Demande rejetée/supprimée avec succès." });
 });
 
+// Helper: safely match exactly ONE media item by ID or (normalized title + releaseYear) without conflicting IDs.
+// Never matches on title alone.
+function findUniqueSafeMatch<T>(
+  candidates: T[],
+  opts: {
+    targetMediaId?: string;
+    targetTmdbId?: number;
+    targetTitle?: string;
+    targetYear?: string;
+    getMediaId?: (c: T) => string;
+    getTmdbId?: (c: T) => number;
+    getTitle?: (c: T) => string;
+    getYear?: (c: T) => string;
+    getType?: (c: T) => string;
+    targetType?: string;
+  }
+): { match: T | null; reason: "ok" | "not_found" | "ambiguous" } {
+  const norm = (s?: string) => (s || "").trim().toLowerCase().replace(/\s+/g, " ");
+  const hasTargetId = Boolean(opts.targetTmdbId && opts.targetTmdbId > 0);
+  const targetTitle = norm(opts.targetTitle);
+  const targetYear = (opts.targetYear || "").trim().slice(0, 4);
+
+  const scoped = opts.targetType && opts.getType
+    ? candidates.filter((c) => opts.getType!(c) === opts.targetType)
+    : candidates;
+
+  // 1. Exact mediaId match
+  if (opts.targetMediaId && opts.getMediaId) {
+    const byMediaId = scoped.filter((c) => opts.getMediaId!(c) === opts.targetMediaId);
+    if (byMediaId.length === 1) return { match: byMediaId[0], reason: "ok" };
+    if (byMediaId.length > 1) return { match: null, reason: "ambiguous" };
+  }
+
+  // 2. Exact positive numeric TMDB ID match
+  if (hasTargetId && opts.getTmdbId) {
+    const byTmdb = scoped.filter((c) => Number(opts.getTmdbId!(c)) === opts.targetTmdbId);
+    if (byTmdb.length === 1) return { match: byTmdb[0], reason: "ok" };
+    if (byTmdb.length > 1) return { match: null, reason: "ambiguous" };
+  }
+
+  // 3. Title + Year fallback (ONLY when both present, unique result, and NO conflicting TMDB ID)
+  if (targetTitle && targetYear && opts.getTitle && opts.getYear) {
+    const byTitleYear = scoped.filter((c) => {
+      if (norm(opts.getTitle!(c)) !== targetTitle) return false;
+      const candYear = (opts.getYear!(c) || "").trim().slice(0, 4);
+      if (!candYear || candYear !== targetYear) return false;
+      if (hasTargetId && opts.getTmdbId) {
+        const candTmdb = Number(opts.getTmdbId!(c));
+        if (candTmdb > 0 && candTmdb !== opts.targetTmdbId) return false;
+      }
+      return true;
+    });
+    if (byTitleYear.length === 1) return { match: byTitleYear[0], reason: "ok" };
+    if (byTitleYear.length > 1) return { match: null, reason: "ambiguous" };
+  }
+
+  // Check if title alone would have been ambiguous/unsafe
+  if (targetTitle && opts.getTitle) {
+    const titleOnly = scoped.filter((c) => norm(opts.getTitle!(c)) === targetTitle);
+    if (titleOnly.length > 0) return { match: null, reason: "ambiguous" };
+  }
+
+  return { match: null, reason: "not_found" };
+}
+
 // Management Endpoint: Delete from Radarr / Sonarr
 app.post("/api/media/manage/delete-agent", requireAdmin, async (req, res) => {
   const body = validateBody(deleteAgentSchema, req.body, res);
   if (!body) return;
-  const { mediaId, title, type } = body;
+  const { mediaId, tmdbId, title, releaseYear, type } = body;
 
-  const db = getDB();
-  const cleanId = String(mediaId || "").replace("movie_", "").replace("tv_", "").replace("jellyfin_", "");
-  const tmdbIdNum = parseInt(cleanId);
+  const settings = getDB().settings;
+  const cleanId = String(tmdbId ?? mediaId ?? "").replace(/^(movie_|tv_|jellyfin_|radarr_|sonarr_)/, "");
+  const tmdbIdNum = /^\d+$/.test(cleanId) ? parseInt(cleanId, 10) : 0;
+  const targetYear = releaseYear !== undefined ? String(releaseYear).trim().slice(0, 4) : "";
   const mediaType = type === "tv" ? "tv" : "movie";
 
   let agentDeleted = false;
   let serviceName = mediaType === "movie" ? "Radarr" : "Sonarr";
 
-  if (mediaType === "movie" && db.settings.radarrEnabled) {
+  if (mediaType === "movie" && settings.radarrEnabled) {
     try {
-      const radarrClient = createRadarrClient(db.settings);
+      const radarrClient = createRadarrClient(settings);
       if (radarrClient) {
         const moviesRes = await radarrClient.getMovies();
         if (moviesRes.ok && Array.isArray(moviesRes.data)) {
-          const rMovie = moviesRes.data.find((m: any) => 
-            (!isNaN(tmdbIdNum) && m.tmdbId === tmdbIdNum) ||
-            (m.title && m.title.toLowerCase() === (title || "").toLowerCase())
-          );
+          const { match: rMovie, reason } = findUniqueSafeMatch(moviesRes.data, {
+            targetTmdbId: tmdbIdNum,
+            targetTitle: title,
+            targetYear,
+            getTmdbId: (m: any) => Number(m.tmdbId) || 0,
+            getTitle: (m: any) => String(m.title || ""),
+            getYear: (m: any) => String(m.year || ""),
+          });
+          if (reason === "ambiguous") {
+            return sendApiError(
+              res,
+              409,
+              "AMBIGUOUS_MATCH",
+              `Suppression annulée : correspondance Radarr ambiguë ou sans identifiant/année concordants pour "${title || mediaId}".`
+            );
+          }
           if (rMovie) {
             await radarrClient.deleteMovie(rMovie.id, true);
             agentDeleted = true;
@@ -5925,17 +6028,28 @@ app.post("/api/media/manage/delete-agent", requireAdmin, async (req, res) => {
     } catch (err) {
       console.error("Error deleting movie from Radarr:", err);
     }
-  } else if (mediaType === "tv" && db.settings.sonarrEnabled) {
+  } else if (mediaType === "tv" && settings.sonarrEnabled) {
     try {
-      const sonarrClient = createSonarrClient(db.settings);
+      const sonarrClient = createSonarrClient(settings);
       if (sonarrClient) {
         const seriesRes = await sonarrClient.getSeries();
         if (seriesRes.ok && Array.isArray(seriesRes.data)) {
-          const cleanTitle = (title || "").trim().toLowerCase();
-          const sSeries = seriesRes.data.find((s: any) =>
-            (!isNaN(tmdbIdNum) && Number(s.tmdbId) > 0 && Number(s.tmdbId) === tmdbIdNum) ||
-            (cleanTitle && s.title && s.title.trim().toLowerCase() === cleanTitle)
-          );
+          const { match: sSeries, reason } = findUniqueSafeMatch(seriesRes.data, {
+            targetTmdbId: tmdbIdNum,
+            targetTitle: title,
+            targetYear,
+            getTmdbId: (s: any) => Number(s.tmdbId) || 0,
+            getTitle: (s: any) => String(s.title || ""),
+            getYear: (s: any) => String(s.year || ""),
+          });
+          if (reason === "ambiguous") {
+            return sendApiError(
+              res,
+              409,
+              "AMBIGUOUS_MATCH",
+              `Suppression annulée : correspondance Sonarr ambiguë ou sans identifiant/année concordants pour "${title || mediaId}".`
+            );
+          }
           if (sSeries) {
             await sonarrClient.deleteSeries(sSeries.id, true);
             agentDeleted = true;
@@ -5947,14 +6061,35 @@ app.post("/api/media/manage/delete-agent", requireAdmin, async (req, res) => {
     }
   }
 
-  // Also remove matching requests (check type and avoid matching empty titles; reload DB to avoid stale snapshot overwrite)
-  const cleanTitleForReq = (title || "").trim().toLowerCase();
+  // Reload DB after await and remove ONLY a safely matched request (never by title alone)
   const liveDb = getDB();
-  liveDb.requests = liveDb.requests.filter((r: MediaRequest) => {
-    if (r.mediaId === mediaId) return false;
-    if (r.type === mediaType && cleanTitleForReq && (r.title || "").trim().toLowerCase() === cleanTitleForReq) return false;
-    return true;
+  const { match: reqMatch, reason: reqReason } = findUniqueSafeMatch<MediaRequest>(liveDb.requests, {
+    targetMediaId: mediaId,
+    targetTmdbId: tmdbIdNum,
+    targetTitle: title,
+    targetYear,
+    targetType: mediaType,
+    getMediaId: (r) => r.mediaId,
+    getTmdbId: (r) => parseInt(String(r.tmdbId || "0"), 10) || 0,
+    getTitle: (r) => r.title || "",
+    getYear: (r) => (r.releaseYear || r.releaseDate || "").slice(0, 4),
+    getType: (r) => r.type,
   });
+
+  if (!agentDeleted && !reqMatch) {
+    return sendApiError(
+      res,
+      reqReason === "ambiguous" ? 409 : 404,
+      reqReason === "ambiguous" ? "AMBIGUOUS_MATCH" : "NOT_FOUND",
+      reqReason === "ambiguous"
+        ? `Suppression annulée : plusieurs entrées correspondent à "${title || mediaId}" ou identifiant/année insuffisants.`
+        : `Aucun média correspondant trouvé de manière sûre pour "${title || mediaId}".`
+    );
+  }
+
+  if (reqMatch) {
+    liveDb.requests = liveDb.requests.filter((r: MediaRequest) => r.id !== reqMatch.id);
+  }
 
   liveDb.logs.unshift({
     id: "log_agent_del_" + Date.now(),
@@ -5977,22 +6112,44 @@ app.post("/api/media/manage/delete-agent", requireAdmin, async (req, res) => {
 app.post("/api/media/manage/reset-request", requireAdmin, (req, res) => {
   const body = validateBody(resetRequestSchema, req.body, res);
   if (!body) return;
-  const { mediaId, title } = body;
+  const { mediaId, tmdbId, title, releaseYear, type } = body;
   const db = getDB();
+  const cleanId = String(tmdbId ?? mediaId ?? "").replace(/^(movie_|tv_|jellyfin_|radarr_|sonarr_)/, "");
+  const tmdbIdNum = /^\d+$/.test(cleanId) ? parseInt(cleanId, 10) : 0;
+  const targetYear = releaseYear !== undefined ? String(releaseYear).trim().slice(0, 4) : "";
 
-  const cleanTitleForReset = (title || "").trim().toLowerCase();
-  db.requests = db.requests.filter((r: MediaRequest) => {
-    if (r.mediaId === mediaId) return false;
-    if (cleanTitleForReset && (r.title || "").trim().toLowerCase() === cleanTitleForReset) return false;
-    return true;
+  const { match: reqMatch, reason } = findUniqueSafeMatch<MediaRequest>(db.requests, {
+    targetMediaId: mediaId,
+    targetTmdbId: tmdbIdNum,
+    targetTitle: title,
+    targetYear,
+    targetType: type,
+    getMediaId: (r) => r.mediaId,
+    getTmdbId: (r) => parseInt(String(r.tmdbId || "0"), 10) || 0,
+    getTitle: (r) => r.title || "",
+    getYear: (r) => (r.releaseYear || r.releaseDate || "").slice(0, 4),
+    getType: (r) => r.type,
   });
+
+  if (!reqMatch) {
+    return sendApiError(
+      res,
+      reason === "ambiguous" ? 409 : 404,
+      reason === "ambiguous" ? "AMBIGUOUS_MATCH" : "NOT_FOUND",
+      reason === "ambiguous"
+        ? `Réinitialisation annulée : correspondance ambiguë ou titre seul insuffisant pour "${title || mediaId}".`
+        : `Aucune demande correspondante trouvée pour "${title || mediaId}".`
+    );
+  }
+
+  db.requests = db.requests.filter((r: MediaRequest) => r.id !== reqMatch.id);
 
   db.logs.unshift({
     id: "log_reset_" + Date.now(),
     timestamp: new Date().toISOString(),
     service: "Jellyseerr",
     level: "info",
-    message: `Les données et demandes pour "${title || mediaId}" ont été réinitialisées.`
+    message: `Les données et demandes pour "${reqMatch.title || title || mediaId}" ont été réinitialisées.`
   });
 
   saveDB(db);
@@ -6888,14 +7045,33 @@ app.post("/api/auth/login", authLoginRateLimiter, async (req, res) => {
       return sendApiError(res, 502, "UPSTREAM_ERROR", "Le serveur Jellyfin n'a pas renvoyé de jeton de session valide.");
     }
 
-    // Sync user with local database
+    // Perform Jellyfin API key probe BEFORE loading live DB snapshot to avoid stale saveDB after await
+    const initialSettings = getDB().settings;
+    const isJellyfinAdmin = jUser.Policy?.IsAdministrator || false;
+    const cleanedJUrl = cleanUrl(jellyfinUrl);
+    const storedUrl = cleanUrl(initialSettings.jellyfinUrl || cleanedJUrl);
+    const existingKey = String(initialSettings.jellyfinApiKey || "");
+    let existingKeyCheckStatus: number | null = null;
+    if (isJellyfinAdmin && existingKey && isSameServerOrigin(storedUrl, cleanedJUrl)) {
+      // Probe only the already-configured Jellyfin URL, never an arbitrary typed URL
+      try {
+        const checkRes = await fetch(`${storedUrl}/System/Info`, {
+          headers: buildJellyfinHeaders(existingKey),
+          signal: AbortSignal.timeout(5000),
+        });
+        existingKeyCheckStatus = checkRes.status;
+      } catch {
+        existingKeyCheckStatus = null;
+      }
+    }
+
+    // Reload fresh DB immediately before synchronous mutation + saveDB
     const db = getDB();
     if (!db.users) {
       db.users = [];
     }
 
     let localUser = db.users.find((u: any) => u.id === jUser.Id || u.username.toLowerCase() === jUser.Name.toLowerCase());
-    const isJellyfinAdmin = jUser.Policy?.IsAdministrator || false;
 
     if (!localUser) {
       localUser = {
@@ -6922,48 +7098,31 @@ app.post("/api/auth/login", authLoginRateLimiter, async (req, res) => {
       };
     }
 
-    const cleanedJUrl = cleanUrl(jellyfinUrl);
     if (!db.settings.jellyfinUrl) {
       db.settings.jellyfinUrl = cleanedJUrl;
     }
-    if (isJellyfinAdmin) {
-      const storedUrl = cleanUrl(db.settings.jellyfinUrl || "");
-      const existingKey = String(db.settings.jellyfinApiKey || "");
-      let existingKeyCheckStatus: number | null = null;
-      if (existingKey && isSameServerOrigin(storedUrl, cleanedJUrl)) {
-        // Probe only the already-configured Jellyfin URL, never an arbitrary typed URL
-        try {
-          const checkRes = await fetch(`${storedUrl}/System/Info`, {
-            headers: buildJellyfinHeaders(existingKey),
-            signal: AbortSignal.timeout(5000),
-          });
-          existingKeyCheckStatus = checkRes.status;
-        } catch {
-          existingKeyCheckStatus = null;
-        }
-      }
-      if (
-        shouldReplaceJellyfinApiKey({
-          isAdmin: isJellyfinAdmin,
-          existingUrl: storedUrl,
-          targetUrl: cleanedJUrl,
-          existingKey,
-          existingKeyCheckStatus,
-        })
-      ) {
-        const hadKey = Boolean(existingKey.trim());
-        db.settings.jellyfinApiKey = accessToken;
-        cachedJellyfinUserId = null;
-        db.logs.unshift({
-          id: "log_jf_key_refresh_" + Date.now(),
-          timestamp: new Date().toISOString(),
-          service: "Jellyfin",
-          level: "warn",
-          message: hadKey
-            ? "Clé API Jellyfin expirée (HTTP 401) : remplacée temporairement par le jeton de session admin. Pensez à configurer une clé API statique dans Jellyfin → Clés API."
-            : "Aucune clé API Jellyfin définie : jeton de session admin enregistré temporairement. Pensez à configurer une clé API statique.",
-        });
-      }
+    if (
+      isJellyfinAdmin &&
+      shouldReplaceJellyfinApiKey({
+        isAdmin: isJellyfinAdmin,
+        existingUrl: cleanUrl(db.settings.jellyfinUrl || ""),
+        targetUrl: cleanedJUrl,
+        existingKey: String(db.settings.jellyfinApiKey || ""),
+        existingKeyCheckStatus,
+      })
+    ) {
+      const hadKey = Boolean(String(db.settings.jellyfinApiKey || "").trim());
+      db.settings.jellyfinApiKey = accessToken;
+      cachedJellyfinUserId = null;
+      db.logs.unshift({
+        id: "log_jf_key_refresh_" + Date.now(),
+        timestamp: new Date().toISOString(),
+        service: "Jellyfin",
+        level: "warn",
+        message: hadKey
+          ? "Clé API Jellyfin expirée (HTTP 401) : remplacée temporairement par le jeton de session admin. Pensez à configurer une clé API statique dans Jellyfin → Clés API."
+          : "Aucune clé API Jellyfin définie : jeton de session admin enregistré temporairement. Pensez à configurer une clé API statique.",
+      });
     }
 
     // Log connection
@@ -7246,6 +7405,59 @@ app.post("/api/cache/clear/:id?", requireAdmin, (req, res) => {
 });
 
 
+function syncJellyfinUsersFromList(jellyfinUsers: any[], db: any): void {
+  if (!db.users) db.users = [];
+
+  const liveIds = new Set(jellyfinUsers.map((ju: any) => String(ju.Id)));
+  const liveNames = new Set(jellyfinUsers.map((ju: any) => String(ju.Name || "").toLowerCase()));
+  const hasJellyfinAdmin = jellyfinUsers.some((ju: any) => ju.Policy?.IsAdministrator);
+
+  // Prune stale Jellyfin users removed from the Jellyfin server, and remove the old mock admin once real Jellyfin admins exist
+  db.users = db.users.filter((u: any) => {
+    if (hasJellyfinAdmin && (u.id === "user_admin" || u.email === "hley59@gmail.com")) {
+      return false;
+    }
+    if (u.email && u.email.endsWith("@jellyfin.local")) {
+      return liveIds.has(String(u.id)) || liveNames.has(String(u.username || "").toLowerCase());
+    }
+    return true;
+  });
+
+  jellyfinUsers.forEach((ju: any) => {
+    const isJellyfinAdmin = ju.Policy?.IsAdministrator || false;
+    const role = isJellyfinAdmin ? "admin" : "user";
+
+    let localUser = db.users.find((u: any) => u.id === ju.Id || u.username.toLowerCase() === ju.Name.toLowerCase());
+    if (!localUser) {
+      localUser = {
+        id: ju.Id,
+        username: ju.Name,
+        email: `${ju.Name.toLowerCase()}@jellyfin.local`,
+        role: role,
+        permissions: {
+          canRequest: true,
+          canApprove: isJellyfinAdmin,
+          canReject: isJellyfinAdmin,
+          canManageSettings: isJellyfinAdmin
+        }
+      };
+      db.users.push(localUser);
+    } else {
+      localUser.id = ju.Id;
+      localUser.username = ju.Name;
+      localUser.role = role;
+      if (!localUser.permissions) {
+        localUser.permissions = {
+          canRequest: true,
+          canApprove: isJellyfinAdmin,
+          canReject: isJellyfinAdmin,
+          canManageSettings: isJellyfinAdmin
+        };
+      }
+    }
+  });
+}
+
 // Helper to sync real users from Jellyfin if integration is enabled
 async function syncJellyfinUsers(settings: AppSettings, db: any): Promise<void> {
   const client = createJellyfinClient(settings);
@@ -7254,57 +7466,7 @@ async function syncJellyfinUsers(settings: AppSettings, db: any): Promise<void> 
   try {
     const res = await client.getUsers();
     if (!res.ok || !Array.isArray(res.data)) return;
-
-    if (!db.users) db.users = [];
-
-    const liveIds = new Set(res.data.map((ju: any) => String(ju.Id)));
-    const liveNames = new Set(res.data.map((ju: any) => String(ju.Name || "").toLowerCase()));
-    const hasJellyfinAdmin = res.data.some((ju: any) => ju.Policy?.IsAdministrator);
-
-    // Prune stale Jellyfin users removed from the Jellyfin server, and remove the old mock admin once real Jellyfin admins exist
-    db.users = db.users.filter((u: any) => {
-      if (hasJellyfinAdmin && (u.id === "user_admin" || u.email === "hley59@gmail.com")) {
-        return false;
-      }
-      if (u.email && u.email.endsWith("@jellyfin.local")) {
-        return liveIds.has(String(u.id)) || liveNames.has(String(u.username || "").toLowerCase());
-      }
-      return true;
-    });
-
-    res.data.forEach((ju: any) => {
-      const isJellyfinAdmin = ju.Policy?.IsAdministrator || false;
-      const role = isJellyfinAdmin ? "admin" : "user";
-
-      let localUser = db.users.find((u: any) => u.id === ju.Id || u.username.toLowerCase() === ju.Name.toLowerCase());
-      if (!localUser) {
-        localUser = {
-          id: ju.Id,
-          username: ju.Name,
-          email: `${ju.Name.toLowerCase()}@jellyfin.local`,
-          role: role,
-          permissions: {
-            canRequest: true,
-            canApprove: isJellyfinAdmin,
-            canReject: isJellyfinAdmin,
-            canManageSettings: isJellyfinAdmin
-          }
-        };
-        db.users.push(localUser);
-      } else {
-        localUser.id = ju.Id;
-        localUser.username = ju.Name;
-        localUser.role = role;
-        if (!localUser.permissions) {
-          localUser.permissions = {
-            canRequest: true,
-            canApprove: isJellyfinAdmin,
-            canReject: isJellyfinAdmin,
-            canManageSettings: isJellyfinAdmin
-          };
-        }
-      }
-    });
+    syncJellyfinUsersFromList(res.data, db);
   } catch (err) {
     console.error("Error syncing users from Jellyfin:", err);
   }
@@ -7343,10 +7505,20 @@ app.get("/api/users", requireAdmin, (req, res) => {
 // Explicitly sync users from Jellyfin (separated from GET to avoid side effects on read)
 app.post("/api/users/sync", requireAdmin, async (_req, res) => {
   try {
-    const db = getDB();
-    await syncJellyfinUsers(db.settings, db);
-    saveDB(db);
-    return res.json({ success: true, users: db.users || [] });
+    const settings = getDB().settings;
+    const client = createJellyfinClient(settings);
+    if (!client) {
+      return res.json({ success: true, users: getDB().users || [] });
+    }
+    const usersRes = await client.getUsers();
+    if (!usersRes.ok || !Array.isArray(usersRes.data)) {
+      return sendApiError(res, 502, "UPSTREAM_ERROR", usersRes.error || "Impossible de récupérer les utilisateurs Jellyfin.");
+    }
+    // Reload fresh DB after await so concurrent requests/settings/users edits are never lost
+    const liveDb = getDB();
+    await syncJellyfinUsersFromList(usersRes.data, liveDb);
+    saveDB(liveDb);
+    return res.json({ success: true, users: liveDb.users || [] });
   } catch (err: any) {
     return sendApiError(res, 502, "UPSTREAM_ERROR", err?.message || "Erreur lors de la synchronisation des utilisateurs Jellyfin.");
   }
