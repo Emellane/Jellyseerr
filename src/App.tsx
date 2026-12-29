@@ -1347,8 +1347,6 @@ export default function App() {
   // Sync request with Sonarr / Radarr directly
   const handleSyncRequest = async (id: string) => {
     setSyncingId(id);
-    // Optimistically mark as approved
-    setRequests(prev => prev.map(r => r.id === id ? { ...r, status: 'approved' as const } : r));
 
     try {
       const res = await fetch(`/api/requests/${id}/sync`, { method: 'POST' });
