@@ -58,7 +58,6 @@ export async function requestWithTimeout<T = any>(
         signal: controller.signal,
       });
 
-      clearTimeout(timer);
       lastStatus = response.status;
 
       if (response.ok) {
@@ -79,12 +78,14 @@ export async function requestWithTimeout<T = any>(
         return { ok: false, status: response.status, error: lastError };
       }
     } catch (err: any) {
-      clearTimeout(timer);
       if (err.name === "AbortError") {
         lastError = `Request timed out after ${timeoutMs}ms`;
       } else {
         lastError = err.message || String(err);
       }
+    } finally {
+      // Keep the timeout armed while reading the response body, then always release it.
+      clearTimeout(timer);
     }
 
     // Wait 300ms before retrying if attempts remain

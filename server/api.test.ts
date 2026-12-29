@@ -1,5 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import http from "node:http";
+import { requestWithTimeout } from "./clients/http";
 import {
   SECRET_MASK,
   maskSettingsSecrets,
@@ -318,5 +320,41 @@ describe("Jellyfin auth & playback policy helpers", () => {
     const e500 = classifyJellyfinAuthError(500);
     assert.equal(e500.httpStatus, 502);
     assert.equal(e500.code, "UPSTREAM_ERROR");
+  });
+});
+
+describe("requestWithTimeout body timeout", () => {
+  it("aborts when the upstream sends headers then stalls the response body", async () => {
+    const sockets = new Set<import("node:net").Socket>();
+    const server = http.createServer((_req, res) => {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.write('{"partial":');
+      // Deliberately never end the response body.
+    });
+    server.on("connection", (socket) => {
+      sockets.add(socket);
+      socket.on("close", () => sockets.delete(socket));
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    assert.ok(address && typeof address === "object");
+    const port = address.port;
+
+    try {
+      const startedAt = Date.now();
+      const result = await Promise.race([
+        requestWithTimeout(`http://127.0.0.1:${port}/stall`, { timeoutMs: 150, retries: 0 }),
+        new Promise<any>((resolve) => setTimeout(() => resolve({ hung: true }), 1500)),
+      ]);
+      const elapsed = Date.now() - startedAt;
+
+      assert.equal((result as any).hung, undefined, "request must not hang when the body never ends");
+      assert.equal((result as any).ok, false);
+      assert.match(String((result as any).error), /timed out/i);
+      assert.ok(elapsed < 1200, `timeout should fire near 150ms, took ${elapsed}ms`);
+    } finally {
+      for (const socket of sockets) socket.destroy();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 });

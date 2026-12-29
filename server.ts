@@ -2111,7 +2111,9 @@ async function resolveTmdbArtworkBuffer(
     if (!imgPath) return null;
 
     const size = isBackdrop ? "w1280" : "w342";
-    const imgRes = await fetch(`https://image.tmdb.org/t/p/${size}${imgPath}`);
+    const imgRes = await fetch(`https://image.tmdb.org/t/p/${size}${imgPath}`, {
+      signal: AbortSignal.timeout(12000),
+    });
     if (!imgRes.ok) return null;
 
     return {
@@ -2745,7 +2747,7 @@ app.post("/api/jellyfin/stop-transcode", requireAuth, async (req, res) => {
   try {
     await fetch(
       `${baseUrl}/Videos/ActiveEncodings?PlaySessionId=${encodeURIComponent(playSessionId)}&api_key=${encodeURIComponent(apiKey)}`,
-      { method: "DELETE", headers: buildJellyfinHeaders(apiKey) }
+      { method: "DELETE", headers: buildJellyfinHeaders(apiKey), signal: AbortSignal.timeout(5000) }
     );
   } catch {
     // ignore cleanup errors
@@ -5028,7 +5030,9 @@ async function forwardRequestToAgent(request: MediaRequest, settings: AppSetting
       if (!isNaN(mediaIdNum)) {
         try {
           const tmdbKey = getTMDBApiKey(settings);
-          const extRes = await fetch(`https://api.themoviedb.org/3/tv/${mediaIdNum}/external_ids?api_key=${tmdbKey}`);
+          const extRes = await fetch(`https://api.themoviedb.org/3/tv/${mediaIdNum}/external_ids?api_key=${tmdbKey}`, {
+            signal: AbortSignal.timeout(10000),
+          });
           if (extRes.ok) {
             const extData = await extRes.json();
             if (extData.tvdb_id) {
@@ -7694,24 +7698,13 @@ async function startServer() {
   setJobSettingsGetter(() => getDB().settings);
   setJobActionCallbacks({
     syncRequestsAvailability: async () => {
-      const initialDb = getDB();
-      const snapshotDb = {
-        ...initialDb,
-        requests: (initialDb.requests || []).map((r: MediaRequest) => ({ ...r })),
-      };
-      const beforeMap = new Map<string, MediaRequest["status"]>(
-        snapshotDb.requests.map((r: MediaRequest) => [r.id, r.status])
-      );
-      const modified = await syncRequestsWithAgents(snapshotDb);
-      const liveDb = getDB();
+      const db = getDB();
+      const modified = await syncRequestsWithAgents(db);
       if (modified) {
-        const { liveChanged } = applySyncedRequestDiffs(snapshotDb.requests, beforeMap, liveDb);
-        if (liveChanged) {
-          saveDB(liveDb);
-          invalidateDiscoverCache();
-        }
+        saveDB(db);
+        invalidateDiscoverCache();
       }
-      return (liveDb.requests || []).filter((r: MediaRequest) => r.status === "available").length;
+      return db.requests.filter((r: MediaRequest) => r.status === "available").length;
     },
     cleanImageCache: () => {
       jellyfinCacheStore.clear();
