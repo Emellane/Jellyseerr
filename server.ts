@@ -5474,20 +5474,26 @@ app.put("/api/requests/:id", requireAdmin, (req, res) => {
     } else if (anyApproved) {
       request.status = "approved";
     }
+  } else if (status === "approved" && request.type === "tv" && Array.isArray(request.seasons)) {
+    // Approving the whole TV request automatically approves all pending seasons
+    request.seasons = request.seasons.map((s: any) =>
+      s.status === "pending" ? { ...s, status: "approved" } : s
+    );
   }
 
-  // Log administrative triggers
-  if (status && status !== oldStatus) {
+  // Log administrative triggers & forward whenever effective status transitions to approved
+  const nextStatus = request.status;
+  if (nextStatus && nextStatus !== oldStatus) {
     db.logs.unshift({
       id: "log_admin_" + Date.now(),
       timestamp: new Date().toISOString(),
       service: "Jellyseerr",
       level: "info",
-      message: `Demande pour "${request.title}" mise à jour par l'administrateur : ${oldStatus} -> ${status}.`
+      message: `Demande pour "${request.title}" mise à jour par l'administrateur : ${oldStatus} -> ${nextStatus}.`
     });
 
-    // If request has been manually approved, forward to Sonarr/Radarr!
-    if (status === "approved" && oldStatus !== "approved") {
+    // Forward to Sonarr/Radarr whether triggered by "Approve" button or approving the last pending season
+    if (nextStatus === "approved" && oldStatus !== "approved") {
       forwardRequestToAgent(request, db.settings).then(result => {
         const liveDb = getDB();
         const liveReq = liveDb.requests.find((r: any) => r.id === request.id);

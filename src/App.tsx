@@ -1156,8 +1156,15 @@ export default function App() {
       triggerNotification('error', t('toast.permNoApprove'));
       return;
     }
-    // Optimistically update request status in UI
-    setRequests(prev => prev.map(r => r.id === id ? { ...r, status: 'approved' as const } : r));
+    // Optimistically update request status (and pending TV seasons) in UI
+    setRequests(prev => prev.map(r => {
+      if (r.id !== id) return r;
+      const updatedSeasons =
+        r.type === 'tv' && Array.isArray(r.seasons)
+          ? r.seasons.map((s: any) => s.status === 'pending' ? { ...s, status: 'approved' as const } : s)
+          : r.seasons;
+      return { ...r, status: 'approved' as const, seasons: updatedSeasons };
+    }));
     try {
       const res = await fetch(`/api/requests/${id}`, {
         method: 'PUT',
