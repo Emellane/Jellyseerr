@@ -253,6 +253,13 @@ export function JobsView() {
   const handleOpenEditModal = (job: JobItem) => {
     setEditingJob(job);
 
+    // Reset every schedule field so values from the previously edited job never
+    // leak into this one (e.g. opening a custom job then a daily preset).
+    setDailyHour(4);
+    setWeeklyDay(0);
+    setWeeklyHour(0);
+    setCustomCron('');
+
     const currentCron = job.cron.trim();
 
     if (currentCron === '*/5 * * * *') {
