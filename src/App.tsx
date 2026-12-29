@@ -800,10 +800,14 @@ export default function App() {
   }, [sessionChecked, currentUser?.id, isAdmin, activeTab]);
 
   useEffect(() => {
-    if ((isRequestModalOpen || (activeTab === 'requests' && isAdmin)) && movieFolders.length === 0 && tvFolders.length === 0) {
+    if (
+      (isRequestModalOpen || selectedCollectionId !== null || (activeTab === 'requests' && isAdmin)) &&
+      movieFolders.length === 0 &&
+      tvFolders.length === 0
+    ) {
       fetchRootFolders();
     }
-  }, [isRequestModalOpen, activeTab, isAdmin]);
+  }, [isRequestModalOpen, selectedCollectionId, activeTab, isAdmin]);
 
   // Refresh requests whenever UI language switches (FR <-> EN) so titles & posters localize immediately
   useEffect(() => {

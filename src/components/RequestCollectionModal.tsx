@@ -356,14 +356,19 @@ export const RequestCollectionModal: React.FC<RequestCollectionModalProps> = ({
                     <select
                       id="rcm-root-folder"
                       value={rootFolder}
+                      disabled={folderList.length === 0}
                       onChange={(e) => setRootFolder(e.target.value)}
-                      className="w-full bg-[#09090b] border border-zinc-800 rounded-lg px-3 py-2 text-xs font-mono text-gray-300 focus:outline-none focus:border-zinc-400 cursor-pointer"
+                      className="w-full bg-[#09090b] border border-zinc-800 rounded-lg px-3 py-2 text-xs font-mono text-gray-300 focus:outline-none focus:border-zinc-400 cursor-pointer disabled:opacity-60"
                     >
-                      {folderList.map((f) => (
-                        <option key={f.path} value={f.path}>
-                          {f.path} {f.freeSpaceFormatted ? `(${f.freeSpaceFormatted})` : ''}
-                        </option>
-                      ))}
+                      {folderList.length === 0 ? (
+                        <option value="">{t('common.loading')}</option>
+                      ) : (
+                        folderList.map((f) => (
+                          <option key={f.path} value={f.path}>
+                            {f.path} {f.freeSpaceFormatted ? `(${f.freeSpaceFormatted})` : ''}
+                          </option>
+                        ))
+                      )}
                     </select>
                   </div>
 
