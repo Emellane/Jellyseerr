@@ -472,6 +472,33 @@ export function shouldReplaceJellyfinApiKey(params: {
  * Map a Jellyfin auth/upstream status into a uniform API error (always 502 so the frontend
  * never confuses a Jellyfin API key issue with an expired Jellyseerr session).
  */
+/**
+ * Evict expired entries and enforce a maximum size on a timestamped in-memory cache.
+ * Prevents Maps keyed by user-controlled input from growing without bound.
+ */
+export function pruneExpiringMap<K, V extends { ts: number }>(
+  map: Map<K, V>,
+  ttlMs: number,
+  maxEntries: number,
+  now: number = Date.now()
+): void {
+  for (const [key, entry] of map) {
+    if (now - entry.ts >= ttlMs) map.delete(key);
+  }
+  while (map.size > maxEntries) {
+    let oldestKey: K | null = null;
+    let oldestTs = Infinity;
+    for (const [key, entry] of map) {
+      if (entry.ts < oldestTs) {
+        oldestTs = entry.ts;
+        oldestKey = key;
+      }
+    }
+    if (oldestKey === null) break;
+    map.delete(oldestKey);
+  }
+}
+
 export function classifyJellyfinAuthError(status: number): {
   httpStatus: number;
   code: string;

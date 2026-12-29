@@ -93,6 +93,7 @@ import {
   isSameServerOrigin,
   shouldReplaceJellyfinApiKey,
   classifyJellyfinAuthError,
+  pruneExpiringMap,
 } from "./server/api";
 import { matchesMovieIdentity, matchesSeriesIdentity } from "./server/media-match";
 
@@ -6901,6 +6902,7 @@ app.post("/api/releases/validate", requireAdmin, (req, res) => {
 
 const releasesSearchCache = new Map<string, { ts: number; releases: any[] }>();
 const RELEASES_CACHE_TTL_MS = 180_000; // 3 minutes
+const RELEASES_CACHE_MAX_ENTRIES = 100;
 
 // Endpoint for Interactive Search of Releases (Sonarr/Radarr)
 app.get("/api/releases/search", requireAdmin, async (req, res) => {
@@ -6922,6 +6924,9 @@ app.get("/api/releases/search", requireAdmin, async (req, res) => {
   const episodeNumber = req.query.episodeNumber ? parseInt(req.query.episodeNumber as string) : null;
 
   const cacheKey = `${service}|${movieId || ""}|${seriesId || ""}|${episodeId || ""}|${tmdbId || ""}|${title.toLowerCase()}|${seasonNumber ?? ""}|${episodeNumber ?? ""}`;
+  // Keys include the free-form title query: evict stale entries and cap size so
+  // arbitrary searches cannot grow this Map forever.
+  pruneExpiringMap(releasesSearchCache, RELEASES_CACHE_TTL_MS, RELEASES_CACHE_MAX_ENTRIES);
   if (!forceRefresh) {
     const cached = releasesSearchCache.get(cacheKey);
     if (cached && Date.now() - cached.ts < RELEASES_CACHE_TTL_MS) {
@@ -7044,6 +7049,7 @@ app.get("/api/releases/search", requireAdmin, async (req, res) => {
     }
 
     releasesSearchCache.set(cacheKey, { ts: Date.now(), releases });
+    pruneExpiringMap(releasesSearchCache, RELEASES_CACHE_TTL_MS, RELEASES_CACHE_MAX_ENTRIES);
     return res.json({
       success: true,
       releases,

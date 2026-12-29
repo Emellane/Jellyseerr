@@ -19,6 +19,7 @@ import {
   isSameServerOrigin,
   shouldReplaceJellyfinApiKey,
   classifyJellyfinAuthError,
+  pruneExpiringMap,
 } from "./api";
 import type { AppSettings } from "../src/types";
 
@@ -509,5 +510,24 @@ describe("Jellyfin getLibraries", () => {
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
+  });
+});
+
+describe("pruneExpiringMap", () => {
+  it("evicts expired entries and caps the map to the newest entries", () => {
+    const now = 10_000;
+    const map = new Map<string, { ts: number; value: string }>([
+      ["expired", { ts: now - 5_000, value: "old" }],
+      ["a", { ts: now - 400, value: "a" }],
+      ["b", { ts: now - 300, value: "b" }],
+      ["c", { ts: now - 200, value: "c" }],
+      ["d", { ts: now - 100, value: "d" }],
+    ]);
+    pruneExpiringMap(map, 1_000, 2, now);
+    assert.deepEqual(Array.from(map.keys()).sort(), ["c", "d"]);
+    assert.equal(map.has("expired"), false);
+
+    pruneExpiringMap(map, 1_000, 10, now);
+    assert.equal(map.size, 2, "entries within ttl are kept when under the cap");
   });
 });
