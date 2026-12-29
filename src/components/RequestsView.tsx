@@ -73,8 +73,8 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
   onDelete,
   onSync,
   onUpdateSeasonStatus,
-  movieFolders = [],
-  tvFolders = [],
+  movieFolders = [] as Array<{ id?: number | string; path: string; freeSpace?: number }>,
+  tvFolders = [] as Array<{ id?: number | string; path: string; freeSpace?: number }>,
   onUpdateRootFolder,
   onSelectMedia,
   onNavigateToDownloads
@@ -666,7 +666,8 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
                             </>
                           )}
                           {(() => {
-                            const folderOptions = req.type === 'movie' ? movieFolders : tvFolders;
+                            const folderOptions: Array<{ id?: number | string; path: string; freeSpace?: number }> =
+                              req.type === 'movie' ? movieFolders : tvFolders;
                             const canEditFolder = Boolean(
                               canApprove && (req.status === 'pending' || req.needsApproval) && onUpdateRootFolder && folderOptions.length > 0
                             );
@@ -860,7 +861,8 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
 
       {/* Root Folder Editor Modal */}
       {editingFolderReq && (() => {
-        const options = editingFolderReq.type === 'movie' ? movieFolders : tvFolders;
+        const options: Array<{ id?: number | string; path: string; freeSpace?: number }> =
+          editingFolderReq.type === 'movie' ? movieFolders : tvFolders;
         const currentSaved =
           editingFolderReq.rootFolder && editingFolderReq.rootFolder !== 'Inconnu'
             ? editingFolderReq.rootFolder

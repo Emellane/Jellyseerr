@@ -2516,7 +2516,7 @@ app.get("/api/jellyfin/playback", requireAuth, async (req, res) => {
         const allEps: any[] = epsData?.Items || [];
         if (allEps.length === 0) return null;
 
-        let chosenEp = null;
+        let chosenEp: any = null;
         if (reqSeason !== null && reqEp !== null) {
           chosenEp = allEps.find((e) => e.ParentIndexNumber === reqSeason && e.IndexNumber === reqEp);
         } else if (reqSeason !== null) {
@@ -4466,7 +4466,7 @@ app.get("/api/collection/:id", async (req, res) => {
 
     const availableCount = parts.filter((p) => p.status === "available").length;
     const requestedOrPendingCount = parts.filter((p) =>
-      ["pending", "requested", "approved", "downloading"].includes(p.status)
+      Boolean(p.status && ["pending", "requested", "approved", "downloading"].includes(p.status))
     ).length;
 
     let collectionStatus: 'available' | 'partially_available' | 'not_available' = "not_available";

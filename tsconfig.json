@@ -23,6 +23,7 @@
     "allowImportingTsExtensions": true,
     "noEmit": true,
     "strict": false,
+    "strictNullChecks": true,
     "noUncheckedSideEffectImports": false
   }
 }
