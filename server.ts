@@ -5503,6 +5503,12 @@ app.post("/api/requests", requireAuth, (req, res) => {
   } = body;
 
   const db = getDB();
+  if (sessionUser.role !== "admin") {
+    const dbUser = (db.users || []).find((u: User) => u.id === sessionUser.id);
+    if (dbUser?.permissions?.canRequest === false) {
+      return sendApiError(res, 403, "FORBIDDEN", "Votre compte n'a pas l'autorisation de créer des demandes.");
+    }
+  }
   const cleanMediaId = mediaId || `${type}_${tmdbId}`;
   const cleanTmdbId =
     tmdbId !== undefined

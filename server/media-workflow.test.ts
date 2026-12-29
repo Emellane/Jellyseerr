@@ -1761,4 +1761,37 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
     assert.ok(listRes.json.requests.some((r: any) => r.mediaId === "movie_888001"), "Movie request with same title must survive TV delete");
     assert.ok(!listRes.json.requests.some((r: any) => r.mediaId === "tv_72514"), "Deleted TV request must be removed");
   });
+
+  // Scenario 31: Enforce canRequest=false permission on POST /api/requests for non-admin users
+  it("31. blocks POST /api/requests with 403 when non-admin user has canRequest set to false", async () => {
+    const userBCookie = await loginUserB();
+    const apiAsUserB = async (pathname: string, init: RequestInit = {}) => {
+      const headers = new Headers(init.headers || {});
+      headers.set("Cookie", userBCookie);
+      if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+      const res = await fetch(`${baseUrl}${pathname}`, { ...init, headers });
+      return { status: res.status, json: await res.json().catch(() => null) };
+    };
+
+    const usersRes = await apiFetch("/api/users");
+    const userB = (usersRes.json.users || []).find((u: any) => u.username === "UserB" || u.role !== "admin");
+    assert.ok(userB, "Non-admin UserB must exist in /api/users");
+
+    await apiFetch(`/api/users/${userB.id}`, {
+      method: "PUT",
+      body: JSON.stringify({ permissions: { ...userB.permissions, canRequest: false } }),
+    });
+    try {
+      const denied = await apiAsUserB("/api/requests", {
+        method: "POST",
+        body: JSON.stringify({ tmdbId: 888901, title: "Forbidden Req", type: "movie" }),
+      });
+      assert.equal(denied.status, 403, "User with canRequest=false must receive 403");
+    } finally {
+      await apiFetch(`/api/users/${userB.id}`, {
+        method: "PUT",
+        body: JSON.stringify({ permissions: { ...userB.permissions, canRequest: true } }),
+      });
+    }
+  });
 });
