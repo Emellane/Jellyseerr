@@ -64,6 +64,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   }, [initialSubTab]);
   const [watchlist, setWatchlist] = useState<MediaItem[]>([]);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [confirmClearWatchlist, setConfirmClearWatchlist] = useState(false);
+
+  useEffect(() => {
+    if (!confirmClearWatchlist) return;
+    const timer = setTimeout(() => setConfirmClearWatchlist(false), 4000);
+    return () => clearTimeout(timer);
+  }, [confirmClearWatchlist]);
   const [detectedProfiles, setDetectedProfiles] = useState<Array<{ name: string; services: Array<'Radarr' | 'Sonarr'> }>>([]);
   const [loadingProfiles, setLoadingProfiles] = useState(false);
 
@@ -148,9 +155,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     removeFromUserWatchlist(item, currentUser.id).then(setWatchlist);
   };
 
-  const handleClearWatchlist = () => {
-    setWatchlist([]);
-    clearUserWatchlist(currentUser.id);
+  const handleClearWatchlist = async () => {
+    if (!confirmClearWatchlist) {
+      setConfirmClearWatchlist(true);
+      return;
+    }
+    setConfirmClearWatchlist(false);
+    await clearUserWatchlist(currentUser.id);
   };
 
   const handleQualityChange = (q: string) => {
@@ -473,10 +484,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               <button
                 type="button"
                 onClick={handleClearWatchlist}
-                className="px-2.5 py-1 rounded-lg bg-[#09090b] hover:bg-rose-500/15 border border-zinc-800 hover:border-rose-500/40 text-[11px] font-semibold text-zinc-400 hover:text-rose-300 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  confirmClearWatchlist
+                    ? 'bg-rose-500/20 border-rose-500/60 text-rose-200 hover:bg-rose-500/30'
+                    : 'bg-[#09090b] hover:bg-rose-500/15 border-zinc-800 hover:border-rose-500/40 text-zinc-400 hover:text-rose-300'
+                }`}
               >
                 <Trash2 size={12} />
-                <span>{t('profile.clearWatchlist')}</span>
+                <span>{confirmClearWatchlist ? t('requests.confirmDelete') : t('profile.clearWatchlist')}</span>
               </button>
             )}
           </div>

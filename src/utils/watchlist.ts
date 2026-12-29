@@ -133,12 +133,18 @@ export async function removeFromUserWatchlist(item: MediaItem, userId?: string):
   return optimistic;
 }
 
-export async function clearUserWatchlist(userId?: string): Promise<void> {
+export async function clearUserWatchlist(userId?: string): Promise<boolean> {
+  const previous = readCachedWatchlist(userId);
   writeCachedWatchlist([], userId);
   window.dispatchEvent(new Event(WATCHLIST_UPDATED_EVENT));
   try {
-    await fetch('/api/watchlist', { method: 'DELETE' });
+    const res = await fetch('/api/watchlist', { method: 'DELETE' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return true;
   } catch {
-    // ignore
+    // Server refused or unreachable: restore the optimistic wipe so items are not silently lost.
+    writeCachedWatchlist(previous, userId);
+    window.dispatchEvent(new Event(WATCHLIST_UPDATED_EVENT));
+    return false;
   }
 }
