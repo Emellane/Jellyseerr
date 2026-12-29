@@ -2229,4 +2229,41 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
     }
   });
 
+  // Scenario 39: private library/catalog endpoints must never be readable without a session
+  it("39. catalog, library and image proxy endpoints reject unauthenticated requests", async () => {
+    const anonymousPaths: Array<{ path: string; method?: string; body?: string }> = [
+      { path: "/api/media/movies?availableOnly=true" },
+      { path: "/api/media/series?availableOnly=true" },
+      { path: "/api/media/recently-added" },
+      { path: "/api/media/discover" },
+      {
+        path: "/api/media/localize",
+        method: "POST",
+        body: JSON.stringify({ items: [{ id: "movie_550", tmdbId: "550", title: "Fight Club", type: "movie" }] }),
+      },
+      { path: "/api/media/poster?type=movie&tmdbId=550&title=Test" },
+      { path: "/api/jellyfin/image/item-123" },
+      { path: "/api/media/details?type=movie&id=550" },
+      { path: "/api/person/287" },
+      { path: "/api/collection/10" },
+    ];
+    for (const entry of anonymousPaths) {
+      const headers: Record<string, string> = {};
+      if (entry.body) headers["Content-Type"] = "application/json";
+      const res = await fetch(`${baseUrl}${entry.path}`, {
+        method: entry.method || "GET",
+        headers,
+        body: entry.body,
+      });
+      await res.text();
+      assert.equal(res.status, 401, `Unauthenticated ${entry.method || "GET"} ${entry.path} must be rejected with 401`);
+    }
+
+    // Authenticated sessions keep full access to the catalog
+    const authedMovies = await apiFetch("/api/media/movies?availableOnly=true");
+    assert.equal(authedMovies.status, 200, "Authenticated movie catalog access must keep working");
+    const authedSeries = await apiFetch("/api/media/series?availableOnly=true");
+    assert.equal(authedSeries.status, 200, "Authenticated series catalog access must keep working");
+  });
+
 });

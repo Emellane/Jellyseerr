@@ -1592,6 +1592,13 @@ async function crossReferenceWithJellyfinAndRequests(items: MediaItem[], setting
   });
 }
 
+// Catalog, library, image-proxy and metadata routes can expose the private Jellyfin/Radarr/Sonarr
+// library and per-user request statuses, so every one of them requires an authenticated session.
+app.use("/api/media", requireAuth);
+app.use("/api/jellyfin/image", requireAuth);
+app.use("/api/person", requireAuth);
+app.use("/api/collection", requireAuth);
+
 // Get Discover / Trending Media list (60s bounded response cache, local SQLite DB primary, TMDB fallback)
 app.get("/api/media/discover", async (req, res) => {
   const page = Math.min(MAX_DISCOVER_PAGE, Math.max(1, parseInt(req.query.page as string) || 1));
