@@ -73,7 +73,7 @@ export const RequestCollectionModal: React.FC<RequestCollectionModalProps> = ({
   useEffect(() => {
     if (collection && collection.parts) {
       const missingIds = collection.parts
-        .filter(p => p.status !== 'available' && p.status !== 'pending' && p.status !== 'approved' && p.status !== 'downloading')
+        .filter(p => p.status !== 'available' && p.status !== 'pending' && p.status !== 'requested' && p.status !== 'approved' && p.status !== 'downloading')
         .map(p => p.tmdbId);
       setSelectedMovieIds(missingIds);
     } else {
@@ -85,7 +85,7 @@ export const RequestCollectionModal: React.FC<RequestCollectionModalProps> = ({
 
   // Filter missing parts that can be requested
   const missingParts = collection.parts.filter(
-    p => p.status !== 'available' && p.status !== 'pending' && p.status !== 'approved' && p.status !== 'downloading'
+    p => p.status !== 'available' && p.status !== 'pending' && p.status !== 'requested' && p.status !== 'approved' && p.status !== 'downloading'
   );
 
   const allSelected = missingParts.length > 0 && missingParts.every(p => selectedMovieIds.includes(p.tmdbId));
@@ -167,14 +167,26 @@ export const RequestCollectionModal: React.FC<RequestCollectionModalProps> = ({
     setIsSubmitting(false);
 
     if (successCount > 0) {
-      triggerNotification(
-        'success',
-        `${successCount} film(s) de la saga "${collection.name}" ont été demandé(s) avec succès !`
-      );
+      if (failCount > 0) {
+        triggerNotification(
+          'error',
+          `${successCount} film(s) de la saga "${collection.name}" demandé(s), ${failCount} échec(s).`
+        );
+      } else {
+        triggerNotification(
+          'success',
+          `${successCount} film(s) de la saga "${collection.name}" ont été demandé(s) avec succès !`
+        );
+      }
       onRequestSubmitted();
       onClose();
     } else {
-      triggerNotification('error', t('toast.collectionSubmitError'));
+      triggerNotification(
+        'error',
+        failCount > 0
+          ? `${t('toast.collectionSubmitError')} (${failCount} échec(s))`
+          : t('toast.collectionSubmitError')
+      );
     }
   };
 
