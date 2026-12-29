@@ -6474,38 +6474,41 @@ app.post("/api/downloads/qbit/:action", requireAdmin, async (req, res) => {
     }
 
     if (!ok) {
-      db.logs.unshift({
+      const liveDb = getDB();
+      liveDb.logs.unshift({
         id: "log_qbit_err_" + Date.now(),
         timestamp: new Date().toISOString(),
         service: "qBittorrent",
         level: "error",
         message: `qBittorrent a refusé la commande "${action}" pour le torrent ${hash.slice(0, 8)}...`
       });
-      if (db.logs.length > 150) db.logs = db.logs.slice(0, 150);
-      saveDB(db);
+      if (liveDb.logs.length > 150) liveDb.logs = liveDb.logs.slice(0, 150);
+      saveDB(liveDb);
       return sendApiError(res, 502, "UPSTREAM_ERROR", "qBittorrent a refusé la commande.");
     }
     const actionLabel = action === "pause" ? "mis en pause" : action === "resume" ? "repris" : deleteFiles ? "supprimé (+ fichiers)" : "supprimé";
-    db.logs.unshift({
+    const liveDb = getDB();
+    liveDb.logs.unshift({
       id: "log_qbit_act_" + Date.now(),
       timestamp: new Date().toISOString(),
       service: "qBittorrent",
       level: "info",
       message: `Torrent ${hash.slice(0, 8)}... ${actionLabel} via qBittorrent.`
     });
-    if (db.logs.length > 150) db.logs = db.logs.slice(0, 150);
-    saveDB(db);
+    if (liveDb.logs.length > 150) liveDb.logs = liveDb.logs.slice(0, 150);
+    saveDB(liveDb);
     return res.json({ success: true });
   } catch (err: any) {
-    db.logs.unshift({
+    const liveDb = getDB();
+    liveDb.logs.unshift({
       id: "log_qbit_exc_" + Date.now(),
       timestamp: new Date().toISOString(),
       service: "qBittorrent",
       level: "error",
       message: `Erreur qBittorrent (${action}) : ${err?.message || "Erreur de communication"}`
     });
-    if (db.logs.length > 150) db.logs = db.logs.slice(0, 150);
-    saveDB(db);
+    if (liveDb.logs.length > 150) liveDb.logs = liveDb.logs.slice(0, 150);
+    saveDB(liveDb);
     return sendApiError(res, 500, "INTERNAL_ERROR", err?.message || "Erreur de communication avec qBittorrent.");
   }
 });
