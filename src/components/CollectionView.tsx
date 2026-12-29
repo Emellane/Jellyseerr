@@ -46,30 +46,35 @@ export const CollectionView: React.FC<CollectionViewProps> = ({
   const [isRequestModalOpen, setIsRequestModalOpen] = useState<boolean>(false);
   const [partFilter, setPartFilter] = useState<SagaFilter>('all');
 
-  const fetchCollection = async () => {
+  const fetchCollection = async (signal?: AbortSignal) => {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`/api/collection/${collectionId}?lang=${lang}`);
+      const res = await fetch(`/api/collection/${collectionId}?lang=${lang}`, signal ? { signal } : undefined);
       if (!res.ok) {
         throw new Error('Impossible de charger la saga');
       }
       const data = await res.json();
+      if (signal?.aborted) return;
       setCollection(data);
     } catch (err: any) {
+      if (err?.name === 'AbortError' || signal?.aborted) return;
       console.error('Failed to fetch collection:', err);
       setError(err.message || 'Erreur de chargement');
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) {
+        setLoading(false);
+      }
     }
   };
 
   useEffect(() => {
-    if (collectionId) {
-      window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
-      setPartFilter('all');
-      fetchCollection();
-    }
+    if (!collectionId) return;
+    const controller = new AbortController();
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
+    setPartFilter('all');
+    fetchCollection(controller.signal);
+    return () => controller.abort();
   }, [collectionId, lang]);
 
   const stats = useMemo(() => {
