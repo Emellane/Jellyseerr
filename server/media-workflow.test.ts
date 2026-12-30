@@ -3207,4 +3207,26 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
     assert.equal(mockState.radarr.addCalls, 0, "GET /api/releases/search must NEVER add movies to Radarr");
     assert.equal(mockState.sonarr.addCalls, 0, "GET /api/releases/search must NEVER add series to Sonarr");
   });
+
+  // Scenario 57: GET /api/releases/search uses strict identity matching (remakes + tvdbId/tmdbId collision)
+  it("57. GET /api/releases/search rejects remakes and tvdbId/tmdbId collisions via strict identity matching", async () => {
+    // Radarr only has the 1982 version; searching for 2011 remake (different tmdbId & year) must NOT match
+    mockState.radarr.movies = [
+      { id: 301, tmdbId: 1091, title: "The Thing", originalTitle: "The Thing", year: 1982 },
+    ];
+    // Sonarr only has a series whose tvdbId happens to equal the requested tmdbId (and different title/tmdbId)
+    mockState.sonarr.series = [
+      { id: 401, tvdbId: 32605, tmdbId: 999000, title: "Other Series", year: 1995 },
+    ];
+
+    const remakeRes = await apiFetch(
+      "/api/releases/search?service=radarr&tmdbId=60935&title=The%20Thing&year=2011&refresh=1"
+    );
+    assert.equal(remakeRes.status, 404, "1982 movie must NOT match 2011 remake search");
+
+    const collisionRes = await apiFetch(
+      "/api/releases/search?service=sonarr&tmdbId=32605&title=Looney%20Tunes%20Show&year=2011&refresh=1"
+    );
+    assert.equal(collisionRes.status, 404, "Sonarr tvdbId==tmdbId collision must NOT match");
+  });
 });

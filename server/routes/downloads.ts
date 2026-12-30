@@ -17,6 +17,7 @@ import {
   sendApiError,
   validateBody,
 } from "../api.js";
+import { matchesMovieIdentity, matchesSeriesIdentity } from "../media-match.js";
 
 export interface DownloadsRouterDeps {
   getDB: () => any;
@@ -361,13 +362,23 @@ export function createDownloadsRouter({
       ? parseInt(String(req.query.id).replace(/[^0-9]/g, ""))
       : null;
     if (tmdbId && (isNaN(tmdbId) || tmdbId > 2147483647)) tmdbId = null;
+    let tvdbId = req.query.tvdbId ? parseInt(req.query.tvdbId as string, 10) : null;
+    if (tvdbId && (isNaN(tvdbId) || tvdbId > 2147483647)) tvdbId = null;
     const title = (req.query.title as string) || "";
+    const year = typeof req.query.year === "string" ? req.query.year.trim() : undefined;
     const seasonNumber = req.query.seasonNumber ? parseInt(req.query.seasonNumber as string) : null;
     const episodeNumber = req.query.episodeNumber
       ? parseInt(req.query.episodeNumber as string)
       : null;
 
-    const cacheKey = `${service}|${movieId || ""}|${seriesId || ""}|${episodeId || ""}|${tmdbId || ""}|${title.toLowerCase()}|${seasonNumber ?? ""}|${episodeNumber ?? ""}`;
+    const targetIdentity = {
+      tmdbId: tmdbId || undefined,
+      tvdbId: tvdbId || undefined,
+      title,
+      year,
+    };
+
+    const cacheKey = `${service}|${movieId || ""}|${seriesId || ""}|${episodeId || ""}|${tmdbId || ""}|${tvdbId || ""}|${title.toLowerCase()}|${year || ""}|${seasonNumber ?? ""}|${episodeNumber ?? ""}`;
     pruneExpiringMap(releasesSearchCache, RELEASES_CACHE_TTL_MS, RELEASES_CACHE_MAX_ENTRIES);
     if (!forceRefresh) {
       const cached = releasesSearchCache.get(cacheKey);
@@ -396,13 +407,8 @@ export function createDownloadsRouter({
           const findInRadarr = async () => {
             const moviesRes = await client.getMovies();
             if (moviesRes.ok && Array.isArray(moviesRes.data)) {
-              const matched = moviesRes.data.find(
-                (m: any) =>
-                  (tmdbId && m.tmdbId === tmdbId) ||
-                  (title && m.title && m.title.toLowerCase() === title.toLowerCase()) ||
-                  (title &&
-                    m.originalTitle &&
-                    m.originalTitle.toLowerCase() === title.toLowerCase())
+              const matched = moviesRes.data.find((m: any) =>
+                matchesMovieIdentity(targetIdentity, m)
               );
               if (matched) return matched.id;
             }
@@ -437,10 +443,8 @@ export function createDownloadsRouter({
           const findInSonarr = async () => {
             const seriesRes = await client.getSeries();
             if (seriesRes.ok && Array.isArray(seriesRes.data)) {
-              const matchedSeries = seriesRes.data.find(
-                (s: any) =>
-                  (tmdbId && (s.tvdbId === tmdbId || s.tmdbId === tmdbId)) ||
-                  (title && s.title && s.title.toLowerCase() === title.toLowerCase())
+              const matchedSeries = seriesRes.data.find((s: any) =>
+                matchesSeriesIdentity(targetIdentity, s)
               );
               if (matchedSeries) return matchedSeries.id;
             }
