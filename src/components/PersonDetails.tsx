@@ -16,17 +16,20 @@ import {
 } from 'lucide-react';
 import { PersonDetails as PersonDetailsType, PersonAppearanceMedia, MediaItem } from '../types';
 import { useI18n } from '../i18n';
+import { FollowButton } from './FollowButton';
 
 interface PersonDetailsProps {
   personId: number;
   onBack: () => void;
   onSelectMedia: (media: MediaItem) => void;
+  currentUserId?: string;
 }
 
 export const PersonDetails: React.FC<PersonDetailsProps> = ({
   personId,
   onBack,
-  onSelectMedia
+  onSelectMedia,
+  currentUserId
 }) => {
   const { t, lang } = useI18n();
   const [person, setPerson] = useState<PersonDetailsType | null>(null);
@@ -287,8 +290,15 @@ export const PersonDetails: React.FC<PersonDetailsProps> = ({
                   {person.name}
                 </h1>
 
-                {/* Badges TMDB / IMDb */}
-                <div className="flex items-center gap-2">
+                {/* Follow + Badges TMDB / IMDb */}
+                <div className="flex items-center gap-2 flex-wrap">
+                  <FollowButton
+                    followType="person"
+                    targetId={person.id}
+                    name={person.name}
+                    imageUrl={person.profileUrl}
+                    userId={currentUserId}
+                  />
                   {person.tmdbId && (
                     <a
                       href={`https://www.themoviedb.org/person/${person.tmdbId}`}

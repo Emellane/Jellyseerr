@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { MediaItem, MediaRequest } from '../types';
 import { useI18n } from '../i18n';
+import { FollowButton } from './FollowButton';
 
 export type GenreFilterType =
   | 'genre'
@@ -33,6 +34,7 @@ interface GenreViewProps {
   onBack: () => void;
   onSelectMedia: (media: MediaItem) => void;
   requests?: MediaRequest[];
+  currentUserId?: string;
 }
 
 export const GenreView: React.FC<GenreViewProps> = ({
@@ -42,7 +44,8 @@ export const GenreView: React.FC<GenreViewProps> = ({
   mediaType: initialMediaType = 'movie',
   onBack,
   onSelectMedia,
-  requests = []
+  requests = [],
+  currentUserId
 }) => {
   const { t, lang } = useI18n();
   const [mediaType, setMediaType] = useState<'movie' | 'tv' | 'all'>(initialMediaType);
@@ -339,6 +342,15 @@ export const GenreView: React.FC<GenreViewProps> = ({
 
         {/* Filter Controls & Dropdowns */}
         <div className="flex flex-wrap items-center gap-2.5">
+          {(filterType === 'studio' || filterType === 'network' || filterType === 'genre') && (
+            <FollowButton
+              followType={filterType}
+              targetId={filterId}
+              name={filterName}
+              meta={{ mediaType: filterType === 'network' ? 'tv' : mediaType }}
+              userId={currentUserId}
+            />
+          )}
           {(filterType === 'genre' || filterType === 'keyword' || filterType === 'language') && (
             <div className="flex items-center bg-[#09090b] p-1 rounded-xl border border-zinc-800">
               <button

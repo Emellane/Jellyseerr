@@ -404,6 +404,29 @@ export const watchlistPostSchema = z.union([
   }),
 ]);
 
+export const followTypeEnum = z.enum(["person", "studio", "network", "collection", "genre"]);
+
+export const upsertFollowSchema = z.object({
+  followType: followTypeEnum,
+  targetId: z.union([z.string().trim().min(1).max(128), z.number().int().positive()]),
+  name: z.string().trim().min(1, "Le nom est requis.").max(200),
+  imageUrl: z.string().trim().max(1000).nullable().optional(),
+  meta: z
+    .record(z.string(), z.unknown())
+    .refine(
+      (obj) => {
+        try {
+          return JSON.stringify(obj).length <= 4000;
+        } catch {
+          return false;
+        }
+      },
+      { message: "Métadonnées d'abonnement trop volumineuses." }
+    )
+    .nullable()
+    .optional(),
+});
+
 export const deleteAgentSchema = z
   .object({
     mediaId: z.string().max(128).optional(),

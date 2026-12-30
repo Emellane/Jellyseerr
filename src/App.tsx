@@ -1870,6 +1870,7 @@ export default function App() {
               onBack={() => setSelectedGenreView(null)}
               onSelectMedia={(mediaItem) => openRequestModal(mediaItem)}
               requests={requests}
+              currentUserId={currentUser?.id}
             />
           ) : selectedPersonId ? (
             <PersonDetails
@@ -1879,6 +1880,7 @@ export default function App() {
                 setSelectedPersonId(null);
                 openRequestModal(mediaItem);
               }}
+              currentUserId={currentUser?.id}
             />
           ) : selectedCollectionId ? (
             <CollectionView
@@ -2216,6 +2218,11 @@ export default function App() {
             initialSubTab={profileInitialTab}
             onChangeDefaultQuality={setRequestQuality}
             onSelectMedia={(mediaItem) => openRequestModal(mediaItem)}
+            onSelectPerson={(personId) => setSelectedPersonId(personId)}
+            onOpenGenreView={(filterType, filterId, filterName, mediaType) =>
+              setSelectedGenreView({ filterType, filterId, filterName, mediaType })
+            }
+            onOpenCollection={(collectionId) => setSelectedCollectionId(collectionId)}
             onNavigateToRequests={() => handleTabSelect('requests')}
             onLogout={logout}
           />

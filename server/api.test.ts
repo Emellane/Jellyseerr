@@ -8,6 +8,9 @@ import {
   dbFindSeriesByTvdbId,
   dbGetMovies,
   dbGetSeries,
+  dbGetUserFollows,
+  dbUpsertUserFollow,
+  dbDeleteUserFollow,
 } from "./db";
 import { requestWithTimeout } from "./clients/http";
 import { resolveArrImageUrl, sanitizeArrImageUrl, buildArrImageProxyUrl, createJellyfinClient } from "./clients/index";
@@ -25,6 +28,7 @@ import {
   updateRequestSchema,
   createRequestSchema,
   createUserSchema,
+  upsertFollowSchema,
   isSameServerOrigin,
   shouldReplaceJellyfinApiKey,
   classifyJellyfinAuthError,
@@ -376,45 +380,73 @@ describe("updateAndRescheduleJob cron validation", () => {
     const fs = await import("node:fs");
     const os = await import("node:os");
     const path = await import("node:path");
-    const prevCwd = process.cwd();
+    const { pathToFileURL } = await import("node:url");
+    const { createRequire } = await import("node:module");
+    const { spawnSync } = await import("node:child_process");
+
+    const repoRoot = process.cwd();
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "jellyseerr-cron-test-"));
-    process.chdir(tmp);
-    let sqlite: any = null;
-    let dbMod: any = null;
-    try {
-      const jobs = await import("./jobs");
-      dbMod = await import("./db");
-      const cronMod: any = await import("node-cron");
+    const req = createRequire(import.meta.url);
+    const tsxUrl = pathToFileURL(req.resolve("tsx")).href;
+    const cronUrl = pathToFileURL(req.resolve("node-cron")).href;
+    const jobsUrl = pathToFileURL(path.join(repoRoot, "server", "jobs.ts")).href;
+    const dbUrl = pathToFileURL(path.join(repoRoot, "server", "db.ts")).href;
+
+    const childScript = `
+      import assert from "node:assert/strict";
+      const cronMod = await import(${JSON.stringify(cronUrl)});
       const getTasks = cronMod.getTasks || cronMod.default?.getTasks;
-      await jobs.initJobsScheduler();
-      sqlite = await dbMod.getSQLiteDB();
-      const before = dbMod.dbGetJobById(sqlite, "jellyfin_recent_scan");
-      assert.equal(before?.cron, "*/5 * * * *");
+      const jobs = await import(${JSON.stringify(jobsUrl)});
+      const dbMod = await import(${JSON.stringify(dbUrl)});
+      let sqlite = null;
+      let exitCode = 0;
+      try {
+        await jobs.initJobsScheduler();
+        sqlite = await dbMod.getSQLiteDB();
+        const before = dbMod.dbGetJobById(sqlite, "jellyfin_recent_scan");
+        assert.equal(before?.cron, "*/5 * * * *");
 
-      await assert.rejects(
-        () => jobs.updateAndRescheduleJob("jellyfin_recent_scan", "5/10 * * * *"),
-        /Expression cron invalide/
+        await assert.rejects(
+          () => jobs.updateAndRescheduleJob("jellyfin_recent_scan", "5/10 * * * *"),
+          /Expression cron invalide/
+        );
+
+        const after = dbMod.dbGetJobById(sqlite, "jellyfin_recent_scan");
+        assert.equal(after?.cron, "*/5 * * * *", "DB cron must stay unchanged after a rejected expression");
+
+        const tasks = getTasks();
+        const stopped = [...tasks.values()].filter((t) => t.getStatus?.() === "stopped");
+        assert.equal(stopped.length, 0, "previous scheduled task must not be stopped by a rejected expression");
+
+        const updated = await jobs.updateAndRescheduleJob("jellyfin_recent_scan", "*/10 * * * *");
+        assert.equal(updated.cron, "*/10 * * * *");
+      } catch (err) {
+        console.error(err);
+        exitCode = 1;
+      } finally {
+        try {
+          for (const task of getTasks().values()) task.destroy?.();
+        } catch {}
+        try {
+          if (sqlite) dbMod.flushSQLiteDB(sqlite, true);
+        } catch {}
+        process.exit(exitCode);
+      }
+    `;
+
+    try {
+      const result = spawnSync(
+        process.execPath,
+        ["--import", tsxUrl, "--input-type=module", "-e", childScript],
+        { cwd: tmp, encoding: "utf8", timeout: 15_000 }
       );
-
-      const after = dbMod.dbGetJobById(sqlite, "jellyfin_recent_scan");
-      assert.equal(after?.cron, "*/5 * * * *", "DB cron must stay unchanged after a rejected expression");
-
-      const tasks = getTasks();
-      const stopped = [...tasks.values()].filter((t: any) => t.getStatus?.() === "stopped");
-      assert.equal(stopped.length, 0, "previous scheduled task must not be stopped by a rejected expression");
-
-      const updated = await jobs.updateAndRescheduleJob("jellyfin_recent_scan", "*/10 * * * *");
-      assert.equal(updated.cron, "*/10 * * * *");
+      assert.equal(
+        result.status,
+        0,
+        `Isolated cron test failed (status=${result.status}):\nSTDOUT:\n${result.stdout}\nSTDERR:\n${result.stderr}`
+      );
+      assert.ok(fs.existsSync(path.join(tmp, "data", "jellyseerr.sqlite")), "Test must use temp DB inside tmp");
     } finally {
-      try {
-        const cronMod: any = await import("node-cron");
-        const getTasks = cronMod.getTasks || cronMod.default?.getTasks;
-        for (const task of getTasks().values()) task.destroy?.();
-      } catch {}
-      try {
-        if (dbMod && sqlite) dbMod.flushSQLiteDB(sqlite, true);
-      } catch {}
-      process.chdir(prevCwd);
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });
@@ -776,5 +808,114 @@ describe("SQLite indexed lookup helpers (dbFind*)", () => {
     } finally {
       db.close();
     }
+  });
+});
+
+describe("user_follows SQLite helpers & upsertFollowSchema", () => {
+  const createFollowsDb = async () => {
+    const SQL = await initSqlJs();
+    const db = new SQL.Database();
+    db.run(`
+      CREATE TABLE user_follows (
+        user_id TEXT NOT NULL,
+        follow_type TEXT NOT NULL,
+        target_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        image_url TEXT,
+        meta_json TEXT,
+        added_at TEXT NOT NULL,
+        PRIMARY KEY (user_id, follow_type, target_id)
+      );
+      CREATE INDEX idx_follows_user ON user_follows(user_id, follow_type, added_at DESC);
+    `);
+    return db;
+  };
+
+  it("upserts, filters by type, isolates users, and deletes cleanly", async () => {
+    const db = await createFollowsDb();
+    try {
+      dbUpsertUserFollow(db, "user-a", {
+        followType: "person",
+        targetId: 287,
+        name: "Brad Pitt",
+        imageUrl: "https://image.tmdb.org/t/p/w185/brad.jpg",
+      });
+      dbUpsertUserFollow(db, "user-a", {
+        followType: "network",
+        targetId: 213,
+        name: "Netflix",
+        meta: { mediaType: "tv" },
+      });
+      dbUpsertUserFollow(db, "user-b", {
+        followType: "studio",
+        targetId: 420,
+        name: "Marvel Studios",
+      });
+
+      // User isolation
+      const userAAll = dbGetUserFollows(db, "user-a");
+      assert.equal(userAAll.length, 2);
+      const userBAll = dbGetUserFollows(db, "user-b");
+      assert.equal(userBAll.length, 1);
+      assert.equal(userBAll[0].name, "Marvel Studios");
+
+      // Filter by type
+      const userANetworks = dbGetUserFollows(db, "user-a", "network");
+      assert.equal(userANetworks.length, 1);
+      assert.equal(userANetworks[0].targetId, "213");
+      assert.deepEqual(userANetworks[0].meta, { mediaType: "tv" });
+
+      // Update preserves existing imageUrl when omitted
+      dbUpsertUserFollow(db, "user-a", {
+        followType: "person",
+        targetId: 287,
+        name: "Brad Pitt (Updated)",
+        imageUrl: null,
+      });
+      const updatedPerson = dbGetUserFollows(db, "user-a", "person")[0];
+      assert.equal(updatedPerson.name, "Brad Pitt (Updated)");
+      assert.equal(updatedPerson.imageUrl, "https://image.tmdb.org/t/p/w185/brad.jpg");
+
+      // Delete invalid type returns false
+      assert.equal(dbDeleteUserFollow(db, "user-a", "invalid", "287"), false);
+      // Delete valid item only affects target user
+      assert.equal(dbDeleteUserFollow(db, "user-a", "person", "287"), true);
+      assert.equal(dbGetUserFollows(db, "user-a").length, 1);
+      assert.equal(dbGetUserFollows(db, "user-b").length, 1);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("validates upsertFollowSchema strictly", () => {
+    const valid = upsertFollowSchema.safeParse({
+      followType: "network",
+      targetId: 213,
+      name: "Netflix",
+      meta: { mediaType: "tv" },
+    });
+    assert.equal(valid.success, true);
+
+    const badType = upsertFollowSchema.safeParse({
+      followType: "playlist",
+      targetId: "1",
+      name: "Nope",
+    });
+    assert.equal(badType.success, false);
+
+    const emptyName = upsertFollowSchema.safeParse({
+      followType: "studio",
+      targetId: "420",
+      name: "   ",
+    });
+    assert.equal(emptyName.success, false);
+
+    const oversizedMeta = upsertFollowSchema.safeParse({
+      followType: "genre",
+      targetId: 28,
+      name: "Action",
+      meta: { blob: "x".repeat(5000) },
+    });
+    assert.equal(oversizedMeta.success, false);
   });
 });

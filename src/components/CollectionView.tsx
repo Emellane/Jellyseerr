@@ -14,6 +14,7 @@ import {
 import { CollectionItem, MediaItem, User } from '../types';
 import { RequestCollectionModal } from './RequestCollectionModal';
 import { HeroDetailSkeleton } from './Skeleton';
+import { FollowButton } from './FollowButton';
 import { useI18n } from '../i18n';
 
 interface CollectionViewProps {
@@ -282,6 +283,16 @@ export const CollectionView: React.FC<CollectionViewProps> = ({
                   />
                 </div>
               </div>
+
+              <FollowButton
+                followType="collection"
+                targetId={collection.id}
+                name={collection.name}
+                imageUrl={collection.posterUrl}
+                userId={currentUser?.id}
+                size="md"
+                className="shrink-0"
+              />
 
               {hasUnrequested && (
                 <button

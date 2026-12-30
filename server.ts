@@ -40,6 +40,9 @@ import {
   dbBulkImportUserWatchlist,
   dbDeleteUserWatchlistItem,
   dbClearUserWatchlist,
+  dbGetUserFollows,
+  dbUpsertUserFollow,
+  dbDeleteUserFollow,
   flushSQLiteDB
 } from "./server/db.js";
 import {
@@ -71,6 +74,8 @@ import {
   createRequestSchema,
   updateRequestSchema,
   watchlistPostSchema,
+  followTypeEnum,
+  upsertFollowSchema,
   deleteAgentSchema,
   resetRequestSchema,
   classifyJellyfinAuthError,
@@ -1811,6 +1816,62 @@ app.delete("/api/watchlist", requireAuth, async (req, res) => {
   } catch (err) {
     console.error("Error in DELETE /api/watchlist:", err);
     return sendApiError(res, 500, "INTERNAL_ERROR", "Erreur lors du vidage de la liste de suivi.");
+  }
+});
+
+// Per-user SQLite Follows endpoints (actors/directors, studios, networks, collections, genres)
+app.get("/api/follows", requireAuth, async (req, res) => {
+  try {
+    const sessionUser = (req as any).sessionUser;
+    const sqliteDB = await getSQLiteDB();
+    const rawType = typeof req.query.type === "string" ? req.query.type.trim() : undefined;
+    if (rawType && !followTypeEnum.safeParse(rawType).success) {
+      return sendApiError(res, 400, "VALIDATION_ERROR", "Type d'abonnement invalide.");
+    }
+    const items = dbGetUserFollows(sqliteDB, sessionUser.id, rawType);
+    return res.json({ items });
+  } catch (err) {
+    console.error("Error in GET /api/follows:", err);
+    return sendApiError(res, 500, "INTERNAL_ERROR", "Erreur lors de la lecture des abonnements.");
+  }
+});
+
+app.post("/api/follows", requireAuth, async (req, res) => {
+  const body = validateBody(upsertFollowSchema, req.body, res);
+  if (!body) return;
+  try {
+    const sessionUser = (req as any).sessionUser;
+    const sqliteDB = await getSQLiteDB();
+    dbUpsertUserFollow(sqliteDB, sessionUser.id, {
+      followType: body.followType,
+      targetId: String(body.targetId),
+      name: body.name,
+      imageUrl: body.imageUrl ?? null,
+      meta: (body.meta as Record<string, any> | null | undefined) ?? null,
+    });
+    const items = dbGetUserFollows(sqliteDB, sessionUser.id);
+    return res.json({ items });
+  } catch (err) {
+    console.error("Error in POST /api/follows:", err);
+    return sendApiError(res, 500, "INTERNAL_ERROR", "Erreur lors de l'enregistrement de l'abonnement.");
+  }
+});
+
+app.delete("/api/follows/:type/:id", requireAuth, async (req, res) => {
+  const parsedType = followTypeEnum.safeParse(String(req.params.type || "").trim());
+  const targetId = String(req.params.id || "").trim();
+  if (!parsedType.success || !targetId || targetId.length > 128) {
+    return sendApiError(res, 400, "VALIDATION_ERROR", "Paramètres d'abonnement invalides.");
+  }
+  try {
+    const sessionUser = (req as any).sessionUser;
+    const sqliteDB = await getSQLiteDB();
+    dbDeleteUserFollow(sqliteDB, sessionUser.id, parsedType.data, targetId);
+    const items = dbGetUserFollows(sqliteDB, sessionUser.id);
+    return res.json({ success: true, items });
+  } catch (err) {
+    console.error("Error in DELETE /api/follows/:type/:id:", err);
+    return sendApiError(res, 500, "INTERNAL_ERROR", "Erreur lors de la suppression de l'abonnement.");
   }
 });
 

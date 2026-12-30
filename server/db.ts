@@ -285,6 +285,17 @@ function initTables(db: any) {
       PRIMARY KEY (user_id, media_key)
     );
 
+    CREATE TABLE IF NOT EXISTS user_follows (
+      user_id TEXT NOT NULL,
+      follow_type TEXT NOT NULL,
+      target_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      image_url TEXT,
+      meta_json TEXT,
+      added_at TEXT NOT NULL,
+      PRIMARY KEY (user_id, follow_type, target_id)
+    );
+
     CREATE INDEX IF NOT EXISTS idx_movies_tmdb ON movies(tmdb_id);
     CREATE INDEX IF NOT EXISTS idx_movies_release ON movies(release_date DESC);
     CREATE INDEX IF NOT EXISTS idx_movies_status ON movies(status);
@@ -294,6 +305,7 @@ function initTables(db: any) {
     CREATE INDEX IF NOT EXISTS idx_series_status ON series(status);
     CREATE INDEX IF NOT EXISTS idx_requests_date ON requests(requested_at DESC);
     CREATE INDEX IF NOT EXISTS idx_watchlist_user ON user_watchlist(user_id, added_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_follows_user ON user_follows(user_id, follow_type, added_at DESC);
   `);
 
   // Ensure initial scan_state row exists
@@ -1236,5 +1248,107 @@ export function dbDeleteUserWatchlistItem(db: any, userId: string, mediaIdOrTmdb
 export function dbClearUserWatchlist(db: any, userId: string) {
   db.run(`DELETE FROM user_watchlist WHERE user_id = ?`, [userId]);
   saveSQLiteDB(db);
+}
+
+export const FOLLOWS_MAX_ITEMS = 500;
+const VALID_FOLLOW_TYPES = new Set(['person', 'studio', 'network', 'collection', 'genre']);
+
+export interface UserFollowRow {
+  followType: 'person' | 'studio' | 'network' | 'collection' | 'genre';
+  targetId: string;
+  name: string;
+  imageUrl?: string | null;
+  meta?: Record<string, any> | null;
+  addedAt: string;
+}
+
+export function dbGetUserFollows(db: any, userId: string, followType?: string): UserFollowRow[] {
+  const cleanType = followType && VALID_FOLLOW_TYPES.has(followType) ? followType : undefined;
+  const rows = cleanType
+    ? queryAll(
+        db,
+        `SELECT follow_type, target_id, name, image_url, meta_json, added_at
+         FROM user_follows
+         WHERE user_id = ? AND follow_type = ?
+         ORDER BY added_at DESC, rowid DESC
+         LIMIT ?`,
+        [userId, cleanType, FOLLOWS_MAX_ITEMS]
+      )
+    : queryAll(
+        db,
+        `SELECT follow_type, target_id, name, image_url, meta_json, added_at
+         FROM user_follows
+         WHERE user_id = ?
+         ORDER BY added_at DESC, rowid DESC
+         LIMIT ?`,
+        [userId, FOLLOWS_MAX_ITEMS]
+      );
+
+  return rows.map((row: any) => ({
+    followType: row.follow_type,
+    targetId: String(row.target_id),
+    name: String(row.name || ''),
+    imageUrl: row.image_url ? sanitizeArrImageUrl(String(row.image_url)) : null,
+    meta: row.meta_json ? safeJsonParse<Record<string, any> | null>(row.meta_json, null) : null,
+    addedAt: String(row.added_at || ''),
+  }));
+}
+
+export function dbUpsertUserFollow(
+  db: any,
+  userId: string,
+  entry: {
+    followType: 'person' | 'studio' | 'network' | 'collection' | 'genre';
+    targetId: string | number;
+    name: string;
+    imageUrl?: string | null;
+    meta?: Record<string, any> | null;
+  }
+) {
+  const targetId = String(entry.targetId).trim();
+  const name = String(entry.name || '').trim();
+  const imageUrl = entry.imageUrl ? String(entry.imageUrl).trim() : null;
+  const metaJson = entry.meta ? JSON.stringify(entry.meta) : null;
+  const now = new Date().toISOString();
+
+  db.run(
+    `INSERT INTO user_follows (user_id, follow_type, target_id, name, image_url, meta_json, added_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(user_id, follow_type, target_id) DO UPDATE SET
+       name = excluded.name,
+       image_url = COALESCE(excluded.image_url, user_follows.image_url),
+       meta_json = COALESCE(excluded.meta_json, user_follows.meta_json)`,
+    [userId, entry.followType, targetId, name, imageUrl, metaJson, now]
+  );
+
+  db.run(
+    `DELETE FROM user_follows
+     WHERE user_id = ?
+       AND (follow_type || ':' || target_id) NOT IN (
+         SELECT (follow_type || ':' || target_id) FROM user_follows
+         WHERE user_id = ?
+         ORDER BY added_at DESC, rowid DESC
+         LIMIT ?
+       )`,
+    [userId, userId, FOLLOWS_MAX_ITEMS]
+  );
+  saveSQLiteDB(db);
+}
+
+export function dbDeleteUserFollow(
+  db: any,
+  userId: string,
+  followType: string,
+  targetId: string
+): boolean {
+  if (!VALID_FOLLOW_TYPES.has(followType)) return false;
+  const cleanTarget = String(targetId || '').trim();
+  if (!cleanTarget) return false;
+  db.run(
+    `DELETE FROM user_follows WHERE user_id = ? AND follow_type = ? AND target_id = ?`,
+    [userId, followType, cleanTarget]
+  );
+  saveSQLiteDB(db);
+  return true;
 }
 

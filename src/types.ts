@@ -197,4 +197,16 @@ export interface PersonAppearanceMedia extends MediaItem {
   character?: string;
 }
 
+export type FollowType = 'person' | 'studio' | 'network' | 'collection' | 'genre';
+
+export interface UserFollow {
+  followType: FollowType;
+  targetId: string;
+  name: string;
+  imageUrl?: string | null;
+  meta?: Record<string, any> | null;
+  addedAt: string;
+}
+
+
 

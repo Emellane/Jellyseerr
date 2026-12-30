@@ -17,9 +17,14 @@ import {
   AlertTriangle,
   Trash2,
   ChevronRight,
-  Star
+  Star,
+  Bell,
+  Building2,
+  Tv2,
+  Tag,
+  Plus
 } from 'lucide-react';
-import { MediaItem, MediaRequest, User as UserType } from '../types';
+import { FollowType, MediaItem, MediaRequest, User as UserType, UserFollow } from '../types';
 import { useI18n } from '../i18n';
 import { getTmdbPosterSrc, getTmdbPosterSrcSet, POSTER_SIZES } from '../utils/imagePerf';
 import { cachedFetchJson } from '../utils/clientCache';
@@ -30,6 +35,12 @@ import {
   removeFromUserWatchlist,
   clearUserWatchlist,
 } from '../utils/watchlist';
+import {
+  FOLLOWS_UPDATED_EVENT,
+  readCachedFollows,
+  fetchUserFollows,
+  removeUserFollow,
+} from '../utils/follows';
 
 interface ProfileViewProps {
   currentUser: UserType;
@@ -38,11 +49,22 @@ interface ProfileViewProps {
   initialSubTab?: ProfileTab;
   onChangeDefaultQuality: (quality: string) => void;
   onSelectMedia: (media: MediaItem) => void;
+  onSelectPerson?: (personId: number) => void;
+  onOpenGenreView?: (
+    filterType: 'genre' | 'studio' | 'network',
+    filterId: number | string,
+    filterName: string,
+    mediaType?: 'movie' | 'tv'
+  ) => void;
+  onOpenCollection?: (collectionId: number) => void;
   onNavigateToRequests: () => void;
   onLogout: () => void;
 }
 
 type ProfileTab = 'overview' | 'watchlist' | 'preferences';
+type WatchlistViewMode = 'media' | 'follows';
+type WatchlistFilter = 'all' | 'movie' | 'tv' | 'available' | 'missing';
+type WatchlistSort = 'recent' | 'rating' | 'year' | 'title';
 
 const QUALITY_PRESETS = ['HD-1080p', 'Ultra-HD 4K', 'HD-720p', 'Any'];
 
@@ -53,6 +75,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   initialSubTab = 'overview',
   onChangeDefaultQuality,
   onSelectMedia,
+  onSelectPerson,
+  onOpenGenreView,
+  onOpenCollection,
   onNavigateToRequests,
   onLogout,
 }) => {
@@ -63,6 +88,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     setSubTab(initialSubTab);
   }, [initialSubTab]);
   const [watchlist, setWatchlist] = useState<MediaItem[]>([]);
+  const [follows, setFollows] = useState<UserFollow[]>([]);
+  const [watchlistViewMode, setWatchlistViewMode] = useState<WatchlistViewMode>('media');
+  const [watchlistFilter, setWatchlistFilter] = useState<WatchlistFilter>('all');
+  const [watchlistSort, setWatchlistSort] = useState<WatchlistSort>('recent');
   const [savedNotice, setSavedNotice] = useState(false);
   const [confirmClearWatchlist, setConfirmClearWatchlist] = useState(false);
 
@@ -112,6 +141,85 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       window.removeEventListener(WATCHLIST_UPDATED_EVENT, onLocalUpdate);
     };
   }, [currentUser.id, lang]);
+
+  // Load user entity follows (actors, studios, networks, sagas, genres) from SQLite backend
+  useEffect(() => {
+    let cancelled = false;
+    const userId = currentUser.id;
+    setFollows(readCachedFollows(userId));
+
+    fetchUserFollows(userId).then((items) => {
+      if (!cancelled) setFollows(items);
+    });
+
+    const onFollowsUpdate = () => {
+      if (!cancelled) setFollows(readCachedFollows(userId));
+    };
+    window.addEventListener(FOLLOWS_UPDATED_EVENT, onFollowsUpdate);
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener(FOLLOWS_UPDATED_EVENT, onFollowsUpdate);
+    };
+  }, [currentUser.id]);
+
+  const filteredWatchlist = useMemo(() => {
+    const filtered = watchlist.filter((item) => {
+      if (watchlistFilter === 'movie') return item.type === 'movie';
+      if (watchlistFilter === 'tv') return item.type === 'tv';
+      if (watchlistFilter === 'available') return item.status === 'available' || item.status === 'partially_available';
+      if (watchlistFilter === 'missing') return !item.status || item.status === 'none' || item.status === 'declined';
+      return true;
+    });
+    if (watchlistSort === 'recent') return filtered;
+    return [...filtered].sort((a, b) => {
+      if (watchlistSort === 'rating') return (b.rating || 0) - (a.rating || 0);
+      if (watchlistSort === 'year') {
+        const ya = a.releaseDate ? Number(a.releaseDate.slice(0, 4)) : 0;
+        const yb = b.releaseDate ? Number(b.releaseDate.slice(0, 4)) : 0;
+        return yb - ya;
+      }
+      return (a.title || '').localeCompare(b.title || '');
+    });
+  }, [watchlist, watchlistFilter, watchlistSort]);
+
+  const groupedFollows = useMemo(() => {
+    const groups: Record<FollowType, UserFollow[]> = {
+      person: [],
+      studio: [],
+      network: [],
+      collection: [],
+      genre: [],
+    };
+    for (const f of follows) {
+      if (groups[f.followType]) groups[f.followType].push(f);
+    }
+    return groups;
+  }, [follows]);
+
+  const handleUnfollow = async (e: React.MouseEvent, follow: UserFollow) => {
+    e.stopPropagation();
+    const res = await removeUserFollow(follow.followType, follow.targetId, currentUser.id);
+    if (res.ok) setFollows(res.items);
+  };
+
+  const handleOpenFollow = (follow: UserFollow) => {
+    if (follow.followType === 'person' && onSelectPerson) {
+      const idNum = Number(follow.targetId);
+      if (Number.isFinite(idNum)) onSelectPerson(idNum);
+      return;
+    }
+    if (follow.followType === 'collection' && onOpenCollection) {
+      const idNum = Number(follow.targetId);
+      if (Number.isFinite(idNum)) onOpenCollection(idNum);
+      return;
+    }
+    if ((follow.followType === 'studio' || follow.followType === 'network' || follow.followType === 'genre') && onOpenGenreView) {
+      const rawMediaType = follow.meta?.mediaType;
+      const mediaType = rawMediaType === 'tv' ? 'tv' : 'movie';
+      onOpenGenreView(follow.followType, follow.targetId, follow.name, follow.followType === 'network' ? 'tv' : mediaType);
+    }
+  };
 
   const myRequests = useMemo(() => {
     const me = [currentUser.id, currentUser.username, currentUser.email]
@@ -330,7 +438,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           >
             <div>
               <p className="text-[10px] text-zinc-400 font-mono font-bold uppercase tracking-wider">{t('profile.watchlistCount')}</p>
-              <p className="text-xl font-bold text-white font-mono mt-0.5">{myStats.watchlist}</p>
+              <p className="text-xl font-bold text-white font-mono mt-0.5">
+                {myStats.watchlist}
+                {follows.length > 0 && (
+                  <span className="text-xs text-zinc-400 font-normal ml-1.5">+{follows.length}</span>
+                )}
+              </p>
             </div>
             <div className="h-8 w-8 rounded-lg bg-[#111113] border border-zinc-800 text-zinc-300 flex items-center justify-center">
               <Bookmark size={15} />
@@ -342,7 +455,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-zinc-800/80">
           {[
             { id: 'overview' as ProfileTab, label: t('profile.tabOverview'), icon: UserIcon },
-            { id: 'watchlist' as ProfileTab, label: `${t('profile.tabWatchlist')} (${watchlist.length})`, icon: Bookmark },
+            { id: 'watchlist' as ProfileTab, label: `${t('profile.tabWatchlist')} (${watchlist.length + follows.length})`, icon: Bookmark },
             { id: 'preferences' as ProfileTab, label: t('profile.tabPreferences'), icon: Sliders },
           ].map(({ id, label, icon: Icon }) => (
             <button
@@ -477,20 +590,45 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </div>
       )}
 
-      {/* TAB 2: WATCHLIST */}
+      {/* TAB 2: WATCHLIST & FOLLOWS */}
       {subTab === 'watchlist' && (
-        <div className="bg-[#111113] border border-zinc-800 rounded-2xl p-5 space-y-4">
-          <div className="flex items-center justify-between gap-3">
-            <h2 className="text-sm font-bold text-white flex items-center gap-2">
-              <Bookmark size={15} className="text-zinc-400" />
-              <span>{t('profile.watchlistTitle')}</span>
-              <span className="text-[11px] font-mono text-zinc-400">({watchlist.length})</span>
-            </h2>
-            {watchlist.length > 0 && (
+        <div className="bg-[#111113] border border-zinc-800 rounded-2xl p-5 space-y-5">
+          {/* Header with View Mode Switch (Films & Séries vs Abonnements) */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-1.5 bg-[#09090b] p-1 rounded-xl border border-zinc-800 w-fit">
+              <button
+                type="button"
+                onClick={() => setWatchlistViewMode('media')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  watchlistViewMode === 'media'
+                    ? 'bg-white text-zinc-950'
+                    : 'text-zinc-400 hover:text-white'
+                }`}
+              >
+                <Bookmark size={13} />
+                <span>{lang === 'en' ? 'Movies & Series' : 'Films & Séries'}</span>
+                <span className="font-mono text-[10px] opacity-75">({watchlist.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setWatchlistViewMode('follows')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  watchlistViewMode === 'follows'
+                    ? 'bg-white text-zinc-950'
+                    : 'text-zinc-400 hover:text-white'
+                }`}
+              >
+                <Bell size={13} />
+                <span>{lang === 'en' ? 'Subscriptions' : 'Abonnements'}</span>
+                <span className="font-mono text-[10px] opacity-75">({follows.length})</span>
+              </button>
+            </div>
+
+            {watchlistViewMode === 'media' && watchlist.length > 0 && (
               <button
                 type="button"
                 onClick={handleClearWatchlist}
-                className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer w-fit ${
                   confirmClearWatchlist
                     ? 'bg-rose-500/20 border-rose-500/60 text-rose-200 hover:bg-rose-500/30'
                     : 'bg-[#09090b] hover:bg-rose-500/15 border-zinc-800 hover:border-rose-500/40 text-zinc-400 hover:text-rose-300'
@@ -502,55 +640,255 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             )}
           </div>
 
-          {watchlist.length === 0 ? (
-            <div className="py-12 text-center space-y-1.5 border border-dashed border-zinc-800 rounded-xl bg-[#09090b]/50">
-              <p className="text-sm font-semibold text-zinc-200">{t('profile.watchlistEmpty')}</p>
-              <p className="text-xs text-zinc-400">{t('profile.watchlistEmptyHint')}</p>
-            </div>
-          ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
-              {watchlist.map((item) => (
-                <div
-                  key={item.id}
-                  onClick={() => onSelectMedia(item)}
-                  className="group relative aspect-[2/3] rounded-xl overflow-hidden skeleton-shimmer border border-zinc-800 hover:border-zinc-500 cursor-pointer transition-colors"
-                >
-                  <img
-                    src={getTmdbPosterSrc(item.posterUrl, 'w342')}
-                    srcSet={getTmdbPosterSrcSet(item.posterUrl)}
-                    sizes={POSTER_SIZES}
-                    alt={item.title}
-                    loading="lazy"
-                    decoding="async"
-                    className="w-full h-full object-cover"
-                  />
-                  <span className="absolute top-2 left-2 z-20 px-1.5 py-0.5 rounded text-[9px] uppercase font-mono font-bold bg-black/80 backdrop-blur-md text-zinc-100 border border-zinc-700">
-                    {item.type === 'movie' ? t('common.movieUpper') : t('common.seriesUpper')}
-                  </span>
+          {/* VIEW 2A: MEDIA WATCHLIST */}
+          {watchlistViewMode === 'media' && (
+            <div className="space-y-4">
+              {watchlist.length > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {([
+                      { id: 'all', label: lang === 'en' ? 'All' : 'Tous' },
+                      { id: 'movie', label: lang === 'en' ? 'Movies' : 'Films' },
+                      { id: 'tv', label: lang === 'en' ? 'Series' : 'Séries' },
+                      { id: 'available', label: lang === 'en' ? 'Available' : 'Disponibles' },
+                      { id: 'missing', label: lang === 'en' ? 'To request' : 'À demander' },
+                    ] as Array<{ id: WatchlistFilter; label: string }>).map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setWatchlistFilter(f.id)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
+                          watchlistFilter === f.id
+                            ? 'bg-zinc-200 text-zinc-950 border-zinc-200'
+                            : 'bg-[#09090b] text-zinc-400 hover:text-white border-zinc-800'
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
 
+                  <select
+                    value={watchlistSort}
+                    onChange={(e) => setWatchlistSort(e.target.value as WatchlistSort)}
+                    aria-label={lang === 'en' ? 'Sort watchlist' : 'Trier les suivis'}
+                    className="bg-[#09090b] border border-zinc-800 rounded-lg px-2.5 py-1 text-[11px] font-semibold text-zinc-200 focus:outline-none focus:border-zinc-500 cursor-pointer"
+                  >
+                    <option value="recent">{lang === 'en' ? 'Recently added' : 'Ajout récent'}</option>
+                    <option value="rating">{lang === 'en' ? 'Rating' : 'Note'}</option>
+                    <option value="year">{lang === 'en' ? 'Year' : 'Année'}</option>
+                    <option value="title">{lang === 'en' ? 'Title' : 'Titre'}</option>
+                  </select>
+                </div>
+              )}
+
+              {watchlist.length === 0 ? (
+                <div className="py-12 text-center space-y-1.5 border border-dashed border-zinc-800 rounded-xl bg-[#09090b]/50">
+                  <p className="text-sm font-semibold text-zinc-200">{t('profile.watchlistEmpty')}</p>
+                  <p className="text-xs text-zinc-400">{t('profile.watchlistEmptyHint')}</p>
+                </div>
+              ) : filteredWatchlist.length === 0 ? (
+                <div className="py-10 text-center space-y-1.5 border border-dashed border-zinc-800 rounded-xl bg-[#09090b]/50">
+                  <p className="text-sm font-semibold text-zinc-200">
+                    {lang === 'en' ? 'No items match this filter.' : 'Aucun titre ne correspond à ce filtre.'}
+                  </p>
                   <button
                     type="button"
-                    onClick={(e) => handleRemoveWatchlistItem(e, item)}
-                    title={t('profile.removeFromWatchlist')}
-                    className="absolute top-2 right-2 z-30 p-1.5 rounded-lg bg-black/80 hover:bg-rose-500/80 border border-zinc-700 text-zinc-200 hover:text-white opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                    onClick={() => setWatchlistFilter('all')}
+                    className="text-xs font-semibold text-zinc-400 hover:text-white underline cursor-pointer"
                   >
-                    <X size={11} />
+                    {lang === 'en' ? 'Reset filter' : 'Réinitialiser le filtre'}
                   </button>
-
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/20 to-transparent opacity-0 group-hover:opacity-100 transition-opacity p-2.5 flex flex-col justify-end z-10">
-                    <p className="text-xs font-bold text-white line-clamp-2 leading-tight">{item.title}</p>
-                    <div className="flex items-center justify-between text-[10px] text-zinc-300 font-mono mt-1">
-                      <span>{item.releaseDate ? item.releaseDate.substring(0, 4) : ''}</span>
-                      {item.rating > 0 && (
-                        <span className="text-amber-400 inline-flex items-center gap-0.5">
-                          <Star size={10} className="fill-amber-400 text-amber-400" />
-                          {item.rating.toFixed(1)}
-                        </span>
-                      )}
-                    </div>
-                  </div>
                 </div>
-              ))}
+              ) : (
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
+                  {filteredWatchlist.map((item) => {
+                    const canQuickRequest = !item.status || item.status === 'none' || item.status === 'declined';
+                    return (
+                      <div
+                        key={item.id}
+                        onClick={() => onSelectMedia(item)}
+                        className="group flex flex-col gap-1.5 cursor-pointer"
+                      >
+                        <div className="relative aspect-[2/3] rounded-xl overflow-hidden bg-[#09090b] border border-zinc-800 group-hover:border-zinc-500 transition-colors">
+                          {item.posterUrl ? (
+                            <img
+                              src={getTmdbPosterSrc(item.posterUrl, 'w342')}
+                              srcSet={getTmdbPosterSrcSet(item.posterUrl)}
+                              sizes={POSTER_SIZES}
+                              alt={item.title}
+                              loading="lazy"
+                              decoding="async"
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <div className="w-full h-full flex flex-col items-center justify-center text-zinc-600 gap-1.5 p-2 text-center">
+                              {item.type === 'movie' ? <Film size={24} /> : <Tv size={24} />}
+                              <span className="text-[10px] font-mono">
+                                {lang === 'en' ? 'No poster' : 'Affiche indisponible'}
+                              </span>
+                            </div>
+                          )}
+
+                          <span className="absolute top-2 left-2 z-20 px-1.5 py-0.5 rounded text-[9px] uppercase font-mono font-bold bg-black/80 backdrop-blur-md text-zinc-100 border border-zinc-700">
+                            {item.type === 'movie' ? t('common.movieUpper') : t('common.seriesUpper')}
+                          </span>
+
+                          {/* Status Indicator */}
+                          {item.status === 'available' && (
+                            <span
+                              className="absolute bottom-2 right-2 z-20 w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center shadow-lg border border-emerald-300/40"
+                              title={t('status.available')}
+                            >
+                              <Check size={11} strokeWidth={3} />
+                            </span>
+                          )}
+                          {item.status === 'partially_available' && (
+                            <span
+                              className="absolute bottom-2 right-2 z-20 w-5 h-5 rounded-full bg-amber-500 text-zinc-950 flex items-center justify-center shadow-lg border border-amber-300/60 text-[10px] font-bold"
+                              title={t('status.partial')}
+                            >
+                              ½
+                            </span>
+                          )}
+                          {(item.status === 'pending' || item.status === 'approved' || item.status === 'requested' || item.status === 'downloading') && (
+                            <span
+                              className="absolute bottom-2 right-2 z-20 w-5 h-5 rounded-full bg-zinc-900 text-white flex items-center justify-center shadow-lg border border-zinc-600"
+                              title={t('status.pending')}
+                            >
+                              <Clock size={11} />
+                            </span>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={(e) => handleRemoveWatchlistItem(e, item)}
+                            title={t('profile.removeFromWatchlist')}
+                            className="absolute top-2 right-2 z-30 p-1.5 rounded-lg bg-black/80 hover:bg-rose-500/80 border border-zinc-700 text-zinc-200 hover:text-white opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                          >
+                            <X size={11} />
+                          </button>
+
+                          {canQuickRequest && (
+                            <div className="absolute inset-x-0 bottom-0 p-2 bg-gradient-to-t from-black/95 via-black/60 to-transparent opacity-0 group-hover:opacity-100 transition-opacity z-20">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onSelectMedia(item);
+                                }}
+                                className="w-full py-1.5 rounded-lg bg-white hover:bg-zinc-200 text-zinc-950 text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+                              >
+                                <Plus size={12} strokeWidth={2.5} />
+                                <span>{lang === 'en' ? 'Request' : 'Demander'}</span>
+                              </button>
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="px-0.5 space-y-0.5">
+                          <p className="text-xs font-semibold text-zinc-100 line-clamp-2 leading-tight group-hover:text-white">
+                            {item.title}
+                          </p>
+                          <div className="flex items-center justify-between text-[10px] text-zinc-400 font-mono">
+                            <span>{item.releaseDate ? item.releaseDate.substring(0, 4) : '—'}</span>
+                            {item.rating > 0 && (
+                              <span className="text-amber-400 inline-flex items-center gap-0.5">
+                                <Star size={9} className="fill-amber-400 text-amber-400" />
+                                {item.rating.toFixed(1)}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* VIEW 2B: ENTITY SUBSCRIPTIONS */}
+          {watchlistViewMode === 'follows' && (
+            <div className="space-y-6">
+              {follows.length === 0 ? (
+                <div className="py-12 px-4 text-center space-y-2 border border-dashed border-zinc-800 rounded-xl bg-[#09090b]/50">
+                  <div className="w-10 h-10 rounded-xl bg-[#111113] border border-zinc-800 text-zinc-400 flex items-center justify-center mx-auto">
+                    <Bell size={18} />
+                  </div>
+                  <p className="text-sm font-semibold text-zinc-200">
+                    {lang === 'en' ? 'No subscriptions yet' : 'Aucun abonnement pour le moment'}
+                  </p>
+                  <p className="text-xs text-zinc-400 max-w-md mx-auto">
+                    {lang === 'en'
+                      ? 'Click Follow on an actor, studio, broadcaster, saga or genre page to find them here.'
+                      : 'Cliquez sur « Suivre » sur la page d’un acteur, studio, diffuseur, saga ou genre pour les retrouver ici.'}
+                  </p>
+                </div>
+              ) : (
+                ([
+                  { type: 'person' as FollowType, title: lang === 'en' ? 'Actors & Directors' : 'Acteurs & Réalisateurs', icon: UserIcon },
+                  { type: 'studio' as FollowType, title: lang === 'en' ? 'Studios' : 'Studios', icon: Building2 },
+                  { type: 'network' as FollowType, title: lang === 'en' ? 'Broadcasters' : 'Diffuseurs', icon: Tv2 },
+                  { type: 'collection' as FollowType, title: lang === 'en' ? 'Sagas' : 'Sagas', icon: Layers },
+                  { type: 'genre' as FollowType, title: lang === 'en' ? 'Genres' : 'Genres', icon: Tag },
+                ] as Array<{ type: FollowType; title: string; icon: any }>)
+                  .filter((group) => groupedFollows[group.type].length > 0)
+                  .map(({ type, title, icon: Icon }) => (
+                    <div key={type} className="space-y-2.5">
+                      <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-zinc-400 flex items-center gap-2">
+                        <Icon size={13} className="text-zinc-500" />
+                        <span>{title}</span>
+                        <span className="text-zinc-500">({groupedFollows[type].length})</span>
+                      </h3>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                        {groupedFollows[type].map((follow) => (
+                          <div
+                            key={`${follow.followType}:${follow.targetId}`}
+                            onClick={() => handleOpenFollow(follow)}
+                            className="group flex items-center justify-between gap-3 p-2.5 rounded-xl bg-[#09090b] border border-zinc-800/90 hover:border-zinc-600 transition-colors cursor-pointer"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className={`shrink-0 overflow-hidden bg-[#111113] border border-zinc-800 flex items-center justify-center text-zinc-500 ${
+                                type === 'person' ? 'w-10 h-10 rounded-full' : type === 'collection' ? 'w-8 h-11 rounded-md' : 'w-10 h-10 rounded-lg'
+                              }`}>
+                                {follow.imageUrl ? (
+                                  <img
+                                    src={follow.imageUrl}
+                                    alt={follow.name}
+                                    loading="lazy"
+                                    decoding="async"
+                                    referrerPolicy="no-referrer"
+                                    className="w-full h-full object-cover"
+                                  />
+                                ) : (
+                                  <Icon size={16} />
+                                )}
+                              </div>
+                              <div className="min-w-0">
+                                <p className="text-xs font-bold text-zinc-100 group-hover:text-white truncate">
+                                  {follow.name}
+                                </p>
+                                <p className="text-[10px] font-mono text-zinc-500 mt-0.5">
+                                  {follow.addedAt ? new Date(follow.addedAt).toLocaleDateString(locale) : ''}
+                                </p>
+                              </div>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={(e) => handleUnfollow(e, follow)}
+                              title={lang === 'en' ? `Unfollow ${follow.name}` : `Ne plus suivre ${follow.name}`}
+                              className="p-1.5 rounded-lg bg-[#111113] hover:bg-rose-500/20 border border-zinc-800 hover:border-rose-500/40 text-zinc-400 hover:text-rose-300 transition-colors cursor-pointer shrink-0"
+                            >
+                              <X size={13} />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))
+              )}
             </div>
           )}
         </div>
