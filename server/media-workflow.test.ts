@@ -3229,4 +3229,20 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
     );
     assert.equal(collisionRes.status, 404, "Sonarr tvdbId==tmdbId collision must NOT match");
   });
+
+  // Scenario 58: GET /api/jellyfin/stream/:itemId validates MediaSourceId while accepting real Jellyfin IDs
+  it("58. GET /api/jellyfin/stream rejects malformed MediaSourceId with 400 and accepts real Jellyfin IDs", async () => {
+    const bad1 = await apiFetch(`/api/jellyfin/stream/jf-movie-1?MediaSourceId=${encodeURIComponent("../admin")}`);
+    assert.equal(bad1.status, 400, "Traversal MediaSourceId must be rejected with 400");
+
+    const bad2 = await apiFetch(`/api/jellyfin/stream/jf-movie-1?MediaSourceId=${encodeURIComponent("abc&extra=1")}`);
+    assert.equal(bad2.status, 400, "Query-injecting MediaSourceId must be rejected with 400");
+
+    // Real Jellyfin 32-hex and UUID/underscore MediaSourceIds must pass validation (never 400)
+    const okHex = await apiFetch("/api/jellyfin/stream/jf-movie-1?MediaSourceId=a1b2c3d4e5f678901234567890abcdef");
+    assert.notEqual(okHex.status, 400, "32-char hex MediaSourceId must pass validation");
+
+    const okUuid = await apiFetch("/api/jellyfin/stream/jf-movie-1?MediaSourceId=mediasource_1234-abcd-5678");
+    assert.notEqual(okUuid.status, 400, "Underscore/hyphen MediaSourceId must pass validation");
+  });
 });

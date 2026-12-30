@@ -2877,7 +2877,10 @@ app.get("/api/jellyfin/stream/:itemId", requireAuth, async (req, res) => {
   const apiKey = (db.settings?.jellyfinApiKey || "").trim();
   if (!baseUrl || !apiKey) return res.status(404).send("Jellyfin not configured");
 
-  const mediaSourceId = String(req.query.MediaSourceId || itemId);
+  const mediaSourceId = String(req.query.MediaSourceId || itemId).trim();
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(mediaSourceId)) {
+    return res.status(400).send("Invalid MediaSourceId");
+  }
   const upstreamUrl = `${baseUrl}/Videos/${itemId}/stream?static=true&MediaSourceId=${encodeURIComponent(
     mediaSourceId
   )}&api_key=${encodeURIComponent(apiKey)}`;
