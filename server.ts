@@ -6289,7 +6289,7 @@ app.get("/api/media/manage/external-url", requireAdmin, async (req, res) => {
     try {
       const radarrClient = createRadarrClient(settings);
       if (radarrClient) {
-        const moviesRes = await radarrClient.getMovies();
+        const moviesRes = await radarrClient.getMovies(tmdbIdNum > 0 ? tmdbIdNum : undefined);
         if (moviesRes.ok && Array.isArray(moviesRes.data)) {
           const found = moviesRes.data.find((m: any) =>
             (tmdbIdNum > 0 && Number(m.tmdbId) === tmdbIdNum)
@@ -6318,7 +6318,7 @@ app.get("/api/media/manage/external-url", requireAdmin, async (req, res) => {
     try {
       const sonarrClient = createSonarrClient(settings);
       if (sonarrClient) {
-        const seriesRes = await sonarrClient.getSeries();
+        const seriesRes = await sonarrClient.getSeries(tvdbIdNum > 0 ? tvdbIdNum : undefined);
         if (seriesRes.ok && Array.isArray(seriesRes.data)) {
           const found = seriesRes.data.find((s: any) =>
             (tmdbIdNum > 0 && Number(s.tmdbId) > 0 && Number(s.tmdbId) === tmdbIdNum) ||

@@ -52,10 +52,11 @@ export class RadarrClient {
   }
 
   /**
-   * Section 2.A.1: GET /api/v3/movie
+   * Section 2.A.1: GET /api/v3/movie (optional ?tmdbId= filter)
    */
-  async getMovies() {
-    return requestWithTimeout(`${this.url}/api/v3/movie?apiKey=${this.apiKey}`, {
+  async getMovies(tmdbId?: number) {
+    const filter = tmdbId && tmdbId > 0 ? `&tmdbId=${encodeURIComponent(String(tmdbId))}` : "";
+    return requestWithTimeout(`${this.url}/api/v3/movie?apiKey=${this.apiKey}${filter}`, {
       headers: this.getHeaders(),
       timeoutMs: 8000
     });

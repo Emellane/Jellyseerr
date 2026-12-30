@@ -53,10 +53,11 @@ export class SonarrClient {
   }
 
   /**
-   * Section 2.A.1: GET /api/v3/series
+   * Section 2.A.1: GET /api/v3/series (optional ?tvdbId= filter)
    */
-  async getSeries() {
-    return requestWithTimeout(`${this.url}/api/v3/series?apiKey=${this.apiKey}`, {
+  async getSeries(tvdbId?: number) {
+    const filter = tvdbId && tvdbId > 0 ? `&tvdbId=${encodeURIComponent(String(tvdbId))}` : "";
+    return requestWithTimeout(`${this.url}/api/v3/series?apiKey=${this.apiKey}${filter}`, {
       headers: this.getHeaders(),
       timeoutMs: 8000
     });
