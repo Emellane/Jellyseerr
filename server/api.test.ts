@@ -1,6 +1,14 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
+import initSqlJs from "sql.js";
+import {
+  dbFindMoviesByTmdbId,
+  dbFindSeriesByTmdbId,
+  dbFindSeriesByTvdbId,
+  dbGetMovies,
+  dbGetSeries,
+} from "./db";
 import { requestWithTimeout } from "./clients/http";
 import { resolveArrImageUrl, sanitizeArrImageUrl, buildArrImageProxyUrl, createJellyfinClient } from "./clients/index";
 import {
@@ -702,6 +710,71 @@ describe("csrfOriginCheckMiddleware", () => {
       assert.equal(prod.statusCode, 403);
     } finally {
       process.env.NODE_ENV = prevEnv;
+    }
+  });
+});
+
+describe("SQLite indexed lookup helpers (dbFind*)", () => {
+  const createSeededDb = async () => {
+    const SQL = await initSqlJs();
+    const db = new SQL.Database();
+    db.run(`
+      CREATE TABLE movies (id TEXT PRIMARY KEY, tmdb_id TEXT, imdb_id TEXT, jellyfin_id TEXT, radarr_id TEXT, title TEXT NOT NULL, overview TEXT, release_date TEXT, rating REAL, genres TEXT, poster_url TEXT, backdrop_url TEXT, cast TEXT, creator TEXT, status TEXT, progress INTEGER, updated_at TEXT, library_id TEXT);
+      CREATE TABLE series (id TEXT PRIMARY KEY, tmdb_id TEXT, tvdb_id TEXT, jellyfin_id TEXT, sonarr_id TEXT, title TEXT NOT NULL, overview TEXT, release_date TEXT, rating REAL, genres TEXT, poster_url TEXT, backdrop_url TEXT, cast TEXT, creator TEXT, status TEXT, progress INTEGER, seasons TEXT, auto_request_new_seasons INTEGER, updated_at TEXT, library_id TEXT);
+      CREATE INDEX idx_movies_tmdb ON movies(tmdb_id);
+      CREATE INDEX idx_series_tmdb ON series(tmdb_id);
+      CREATE INDEX idx_series_tvdb ON series(tvdb_id);
+    `);
+    const now = "2026-01-01T00:00:00.000Z";
+    // Duplicate movie rows sharing tmdb_id=438631 (radarr approved vs jellyfin available)
+    db.run("INSERT INTO movies VALUES ('radarr_1','438631',NULL,NULL,'1','Dune','ov','2021-09-15',8.0,'[]','','','[]','','approved',0,?,NULL)", [now]);
+    db.run("INSERT INTO movies VALUES ('jellyfin_1','438631',NULL,'jf-dune',NULL,'Dune','ov','2021-09-15',8.0,'[]','','','[]','','available',100,?,NULL)", [now]);
+    db.run("INSERT INTO movies VALUES ('jellyfin_2','157336',NULL,'jf-inter',NULL,'Interstellar','ov','2014-11-05',8.4,'[]','','','[]','','available',100,?,NULL)", [now]);
+
+    // Series where tvdb_id collides with another series' tmdb_id (32605)
+    db.run("INSERT INTO series VALUES ('jf_s1','32605','11111','jf-32605',NULL,'Looney Tunes Show','ov','2011-05-03',7.5,'[]','','','[]','','available',100,'[]',0,?,NULL)", [now]);
+    db.run("INSERT INTO series VALUES ('jf_s2','999000','32605','jf-other',NULL,'Other Series','ov','1995-01-01',6.0,'[]','','','[]','','available',100,'[]',0,?,NULL)", [now]);
+    return db;
+  };
+
+  it("matches full-scan results and deduplicates duplicate TMDB rows preferring available", async () => {
+    const db = await createSeededDb();
+    try {
+      const viaIndex = dbFindMoviesByTmdbId(db, "438631");
+      const viaFull = dbGetMovies(db, 100, 0).filter((m) => String(m.tmdbId) === "438631");
+      assert.equal(viaIndex.length, 1);
+      assert.equal(viaIndex[0].status, "available");
+      assert.deepEqual(viaIndex, viaFull);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("returns empty array for missing or non-numeric identifiers", async () => {
+    const db = await createSeededDb();
+    try {
+      assert.deepEqual(dbFindMoviesByTmdbId(db, "9999999"), []);
+      assert.deepEqual(dbFindMoviesByTmdbId(db, "not-a-number"), []);
+      assert.deepEqual(dbFindSeriesByTmdbId(db, ""), []);
+      assert.deepEqual(dbFindSeriesByTvdbId(db, "abc"), []);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("keeps tmdb_id and tvdb_id lookups strictly separated on colliding IDs", async () => {
+    const db = await createSeededDb();
+    try {
+      const byTmdb = dbFindSeriesByTmdbId(db, "32605");
+      assert.equal(byTmdb.length, 1);
+      assert.equal(byTmdb[0].title, "Looney Tunes Show");
+      assert.deepEqual(byTmdb, dbGetSeries(db, 100, 0).filter((s) => String(s.tmdbId) === "32605"));
+
+      const byTvdb = dbFindSeriesByTvdbId(db, "32605");
+      assert.equal(byTvdb.length, 1);
+      assert.equal(byTvdb[0].title, "Other Series");
+    } finally {
+      db.close();
     }
   });
 });

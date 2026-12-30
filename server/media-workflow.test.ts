@@ -3482,4 +3482,27 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
     assert.notEqual(remakeRes.json?.status, "downloading", "1982 queue item must NOT match 2011 remake by title");
     assert.notEqual(remakeRes.json?.status, "available", "1982 movie must NOT match 2011 remake by title");
   });
+
+  // Scenario 65: Movie absent from SQLite but present in Radarr queue still reports 'downloading' in /api/media/details
+  it("65. /api/media/details still calls Radarr and reports 'downloading' for a movie absent from SQLite", async () => {
+    mockState.radarr.queue = [
+      {
+        id: 961,
+        movieId: 961,
+        title: "Missing.From.SQLite.2025.1080p",
+        status: "downloading",
+        trackedDownloadStatus: "ok",
+        trackedDownloadState: "downloading",
+        size: 1000,
+        sizeleft: 400,
+        downloadClient: "MockClient",
+        protocol: "torrent",
+        movie: { tmdbId: 888777, title: "Missing From SQLite", originalTitle: "Missing From SQLite", year: 2025 },
+      },
+    ];
+    const res = await apiFetch("/api/media/details?id=movie_888777&type=movie&title=Missing%20From%20SQLite");
+    assert.equal(res.status, 200);
+    assert.equal(res.json?.status, "downloading", "Movie in Radarr queue must report 'downloading' even when absent from SQLite");
+    assert.equal(res.json?.progress, 60);
+  });
 });
