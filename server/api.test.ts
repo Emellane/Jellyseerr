@@ -9,6 +9,7 @@ import {
   mergeSettingsSafely,
   paginateArray,
   apiVersionMiddleware,
+  csrfOriginCheckMiddleware,
   sendApiError,
   validateBody,
   loginSchema,
@@ -608,5 +609,99 @@ describe("nextEntityId", () => {
     }
     assert.ok(nextEntityId("req_", now).startsWith(`req_${now}_`));
     assert.ok(nextEntityId("user_", now).startsWith(`user_${now}_`));
+  });
+});
+
+describe("csrfOriginCheckMiddleware", () => {
+  const invoke = (opts: {
+    method?: string;
+    origin?: string;
+    host?: string;
+    forwardedHost?: string;
+    trustProxy?: boolean;
+  }) => {
+    let nextCalled = false;
+    let statusCode = 0;
+    let body: any = null;
+    const headers: Record<string, string> = {};
+    if (opts.origin !== undefined) headers.origin = opts.origin;
+    if (opts.host !== undefined) headers.host = opts.host;
+    if (opts.forwardedHost !== undefined) headers["x-forwarded-host"] = opts.forwardedHost;
+
+    const req: any = {
+      method: opts.method || "POST",
+      headers,
+      requestId: "req-csrf-test",
+      app: { get: (k: string) => (k === "trust proxy" ? Boolean(opts.trustProxy) : undefined) },
+    };
+    const res: any = {
+      getHeader() {
+        return undefined;
+      },
+      status(code: number) {
+        statusCode = code;
+        return this;
+      },
+      json(payload: any) {
+        body = payload;
+        return this;
+      },
+    };
+    csrfOriginCheckMiddleware(req, res, () => {
+      nextCalled = true;
+    });
+    return { nextCalled, statusCode, body };
+  };
+
+  it("allows same origin and absent Origin header", () => {
+    assert.equal(invoke({ origin: "http://localhost:5050", host: "localhost:5050" }).nextCalled, true);
+    assert.equal(invoke({ host: "localhost:5050" }).nextCalled, true);
+    assert.equal(invoke({ method: "GET", origin: "https://evil.example", host: "localhost:5050" }).nextCalled, true);
+  });
+
+  it("rejects foreign origin and Origin 'null' with 403", () => {
+    const foreign = invoke({ origin: "https://evil.example", host: "media.example.com" });
+    assert.equal(foreign.nextCalled, false);
+    assert.equal(foreign.statusCode, 403);
+    assert.equal(foreign.body?.error?.code, "FORBIDDEN");
+
+    const nullOrigin = invoke({ origin: "null", host: "media.example.com" });
+    assert.equal(nullOrigin.nextCalled, false);
+    assert.equal(nullOrigin.statusCode, 403);
+  });
+
+  it("ignores X-Forwarded-Host without trust proxy and honors it when trust proxy is enabled", () => {
+    const untrusted = invoke({
+      origin: "https://media.example.com",
+      host: "127.0.0.1:5050",
+      forwardedHost: "media.example.com",
+      trustProxy: false,
+    });
+    assert.equal(untrusted.nextCalled, false);
+    assert.equal(untrusted.statusCode, 403);
+
+    const trusted = invoke({
+      origin: "https://media.example.com",
+      host: "127.0.0.1:5050",
+      forwardedHost: "media.example.com",
+      trustProxy: true,
+    });
+    assert.equal(trusted.nextCalled, true);
+  });
+
+  it("allows Vite dev loopback origin outside production and blocks it in production", () => {
+    const prevEnv = process.env.NODE_ENV;
+    try {
+      process.env.NODE_ENV = "development";
+      const dev = invoke({ origin: "http://localhost:5173", host: "localhost:3000" });
+      assert.equal(dev.nextCalled, true);
+
+      process.env.NODE_ENV = "production";
+      const prod = invoke({ origin: "http://localhost:5173", host: "localhost:3000" });
+      assert.equal(prod.nextCalled, false);
+      assert.equal(prod.statusCode, 403);
+    } finally {
+      process.env.NODE_ENV = prevEnv;
+    }
   });
 });

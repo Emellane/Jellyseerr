@@ -61,6 +61,7 @@ import {
   requestIdMiddleware,
   apiVersionMiddleware,
   apiRateLimiter,
+  csrfOriginCheckMiddleware,
   authLoginRateLimiter,
   validateBody,
   paginateArray,
@@ -92,6 +93,7 @@ app.use(express.json({ limit: "1mb" }));
 app.use(requestIdMiddleware);
 app.use(apiVersionMiddleware);
 app.use("/api", apiRateLimiter);
+app.use("/api", csrfOriginCheckMiddleware);
 
 // Request-scoped language context (fr | en) for dynamic TMDB localization
 const requestLangStorage = new AsyncLocalStorage<"fr" | "en">();

@@ -536,3 +536,66 @@ export function classifyJellyfinAuthError(status: number): {
     message: `Impossible de charger les infos de lecture Jellyfin (HTTP ${status}).`,
   };
 }
+
+/**
+ * Defense-in-depth CSRF protection for mutating /api/* requests.
+ * - Allows non-mutating methods (GET/HEAD/OPTIONS) and requests without an Origin header.
+ * - Rejects Origin: "null" and foreign origins with 403 FORBIDDEN.
+ * - Never trusts X-Forwarded-Host unless Express `trust proxy` is explicitly configured.
+ * - In non-production dev mode, allows loopback-to-loopback requests (e.g. Vite dev server proxy).
+ */
+export function csrfOriginCheckMiddleware(req: express.Request, res: express.Response, next: express.NextFunction) {
+  const method = (req.method || "GET").toUpperCase();
+  if (method === "GET" || method === "HEAD" || method === "OPTIONS") {
+    return next();
+  }
+
+  const rawOrigin = req.headers.origin;
+  if (!rawOrigin) {
+    return next();
+  }
+
+  const originStr = Array.isArray(rawOrigin) ? rawOrigin[0] : String(rawOrigin).trim();
+  if (!originStr || originStr.toLowerCase() === "null") {
+    return sendApiError(res, 403, "FORBIDDEN", "Origine de la requête invalide (CSRF).");
+  }
+
+  let originHost = "";
+  let originHostname = "";
+  try {
+    const parsed = new URL(originStr);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return sendApiError(res, 403, "FORBIDDEN", "Protocole d'origine non autorisé (CSRF).");
+    }
+    originHost = parsed.host.toLowerCase();
+    originHostname = parsed.hostname.toLowerCase();
+  } catch {
+    return sendApiError(res, 403, "FORBIDDEN", "En-tête Origin malformé (CSRF).");
+  }
+
+  const trustProxy = Boolean(req.app?.get?.("trust proxy"));
+  const rawForwardedHost = trustProxy ? req.headers["x-forwarded-host"] : undefined;
+  const forwardedHost = Array.isArray(rawForwardedHost)
+    ? rawForwardedHost[0]
+    : typeof rawForwardedHost === "string"
+    ? rawForwardedHost.split(",")[0].trim()
+    : "";
+  const rawHost = forwardedHost || (Array.isArray(req.headers.host) ? req.headers.host[0] : req.headers.host) || "";
+  const expectedHost = String(rawHost).trim().toLowerCase();
+
+  if (expectedHost && originHost === expectedHost) {
+    return next();
+  }
+
+  // Allow Vite dev server (localhost:5173 -> localhost:3000) only outside production
+  const isProd = process.env.NODE_ENV === "production";
+  const isLoopback = (h: string) => {
+    const name = h.replace(/:\d+$/, "").replace(/^\[|\]$/g, "");
+    return name === "localhost" || name === "127.0.0.1" || name === "::1";
+  };
+  if (!isProd && expectedHost && isLoopback(originHostname) && isLoopback(expectedHost)) {
+    return next();
+  }
+
+  return sendApiError(res, 403, "FORBIDDEN", "Origine externe refusée (protection CSRF).");
+}
