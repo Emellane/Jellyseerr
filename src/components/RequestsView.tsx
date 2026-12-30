@@ -681,6 +681,25 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
                               canApprove && (req.status === 'pending' || req.needsApproval) && onUpdateRootFolder && folderOptions.length > 0
                             );
                             const currentFolder = req.rootFolder && req.rootFolder !== 'Inconnu' ? req.rootFolder : '';
+                            const normalizeFolderPath = (p: string) =>
+                              p.replace(/[\\/]+$/, '').replace(/\//g, '\\').toLowerCase();
+                            const matchedFolder = currentFolder
+                              ? folderOptions.find((f) => normalizeFolderPath(f.path) === normalizeFolderPath(currentFolder))
+                              : undefined;
+                            const freeBytes = matchedFolder?.freeSpace;
+                            const freeLabel = formatFreeSpace(freeBytes);
+                            const freeGb = freeBytes && freeBytes > 0 ? freeBytes / (1024 * 1024 * 1024) : null;
+                            const freeToneClass =
+                              freeGb !== null && freeGb < 10
+                                ? 'text-rose-400 border-rose-500/30 bg-rose-500/10'
+                                : freeGb !== null && freeGb < 50
+                                ? 'text-amber-300 border-amber-500/30 bg-amber-500/10'
+                                : 'text-zinc-400 border-zinc-800 bg-[#09090b]';
+                            const freeText = freeLabel
+                              ? lang === 'en'
+                                ? `${freeLabel} free`
+                                : `${freeLabel} libre`
+                              : null;
 
                             if (canEditFolder) {
                               return (
@@ -692,13 +711,18 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
                                       setEditingFolderReq(req);
                                       setSelectedFolder(currentFolder || folderOptions[0]?.path || '');
                                     }}
-                                    className="inline-flex items-center gap-1 text-zinc-400 hover:text-white transition-colors truncate max-w-[260px] cursor-pointer group/folder"
-                                    title={t('requests.changeRootFolder')}
+                                    className="inline-flex items-center gap-1.5 text-zinc-400 hover:text-white transition-colors max-w-full cursor-pointer group/folder"
+                                    title={freeText ? `${t('requests.changeRootFolder')} (${freeText})` : t('requests.changeRootFolder')}
                                   >
                                     <Folder size={10} className="text-zinc-500 group-hover/folder:text-zinc-200 shrink-0 transition-colors" />
-                                    <span className="truncate group-hover/folder:underline decoration-zinc-500 underline-offset-2">
+                                    <span className="truncate max-w-[260px] group-hover/folder:underline decoration-zinc-500 underline-offset-2">
                                       {currentFolder || t('requestModal.rootFolder')}
                                     </span>
+                                    {freeText && (
+                                      <span className={`px-1.5 py-0.2 rounded border text-[9.5px] font-mono font-semibold shrink-0 ${freeToneClass}`}>
+                                        {freeText}
+                                      </span>
+                                    )}
                                   </button>
                                 </>
                               );
@@ -708,9 +732,17 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
                             return (
                               <>
                                 <span className="text-zinc-400 hidden sm:inline">·</span>
-                                <span className="hidden sm:flex items-center gap-1 text-zinc-500 truncate max-w-[240px]" title={currentFolder}>
-                                  <Folder size={10} />
-                                  <span className="truncate">{currentFolder}</span>
+                                <span
+                                  className="hidden sm:inline-flex items-center gap-1.5 text-zinc-500 max-w-full"
+                                  title={freeText ? `${currentFolder} (${freeText})` : currentFolder}
+                                >
+                                  <Folder size={10} className="shrink-0" />
+                                  <span className="truncate max-w-[240px]">{currentFolder}</span>
+                                  {freeText && (
+                                    <span className={`px-1.5 py-0.2 rounded border text-[9.5px] font-mono font-semibold shrink-0 ${freeToneClass}`}>
+                                      {freeText}
+                                    </span>
+                                  )}
                                 </span>
                               </>
                             );

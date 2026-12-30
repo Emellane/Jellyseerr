@@ -980,23 +980,6 @@ export default function MediaDetailView({
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center gap-2">
                   {renderStatusBadge()}
-                  {media.networkItems && media.networkItems.length > 0 && onOpenGenreView ? (
-                    media.networkItems.map((net) => (
-                      <button
-                        key={net.id}
-                        type="button"
-                        onClick={() => onOpenGenreView('network', net.id, net.name, 'tv')}
-                        className="px-2.5 py-1 rounded-lg bg-[#111113]/90 hover:bg-zinc-800 border border-zinc-700 hover:border-zinc-500 text-zinc-200 hover:text-white text-xs font-semibold font-mono transition-colors cursor-pointer"
-                        title={`Voir toutes les séries sur ${net.name}`}
-                      >
-                        {net.name}
-                      </button>
-                    ))
-                  ) : media.networks ? (
-                    <span className="px-2.5 py-1 rounded-lg bg-[#111113]/90 border border-zinc-700 text-zinc-200 text-xs font-semibold font-mono">
-                      {media.networks}
-                    </span>
-                  ) : null}
                 </div>
 
                 <h1 className="text-3xl sm:text-4xl md:text-5xl font-black text-white tracking-tight leading-[1.08]">
