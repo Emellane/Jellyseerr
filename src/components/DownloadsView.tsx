@@ -487,7 +487,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                   >
                     {item.posterUrl ? (
                       <img
-                        src={item.posterUrl}
+                        src={item.posterUrl.replace(/^(https:\/\/image\.tmdb\.org\/t\/p\/)(?:original|w\d+)(\/)/, '$1w185$2')}
                         alt={item.title}
                         loading="lazy"
                         decoding="async"
@@ -609,7 +609,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                       <div className="w-full bg-[#09090b] rounded-full h-1.5 overflow-hidden border border-zinc-800/90">
                         <div
                           className={`h-full rounded-full transition-all duration-500 ${getProgressBarClass(item.stateCategory)}`}
-                          style={{ width: `${Math.max(2, item.progress)}%` }}
+                          style={{ width: `${item.progress > 0 ? Math.max(2, item.progress) : 0}%` }}
                         />
                       </div>
 

@@ -232,8 +232,9 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
   const getStatusAccentBorder = (status: string) => {
     switch (status) {
       case 'available':
-      case 'partially_available':
         return 'border-l-emerald-500';
+      case 'partially_available':
+        return 'border-l-amber-500';
       case 'downloading':
         return 'border-l-blue-500';
       case 'pending':
@@ -257,8 +258,8 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
         );
       case 'partially_available':
         return (
-          <span className="px-2.5 py-1 rounded-md bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 font-mono font-bold text-[11px] flex items-center gap-1.5">
-            <CheckCircle size={12} className="text-emerald-400 shrink-0" />
+          <span className="px-2.5 py-1 rounded-md bg-amber-500/10 border border-amber-500/30 text-amber-300 font-mono font-bold text-[11px] flex items-center gap-1.5">
+            <Clock size={12} className="text-amber-400 shrink-0" />
             <span>{t('status.partial')}</span>
           </span>
         );
@@ -365,8 +366,8 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
           </div>
         </div>
 
-        {/* 4-Column Interactive KPI Strip (click to filter) */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
+        {/* 5-Column Interactive KPI Strip (click to filter) */}
+        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3 pt-1">
           {[
             {
               key: 'all' as StatusFilter,
@@ -391,6 +392,14 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
               valueColor: 'text-white',
               iconBg: 'bg-[#111113] border-zinc-800 text-zinc-300',
               Icon: Database,
+            },
+            {
+              key: 'error' as StatusFilter,
+              label: t('requests.filterError'),
+              value: counts.error,
+              valueColor: counts.error > 0 ? 'text-rose-400' : 'text-emerald-400',
+              iconBg: counts.error > 0 ? 'bg-rose-500/10 border-rose-500/30 text-rose-400' : 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400',
+              Icon: AlertTriangle,
             },
             {
               key: 'available' as StatusFilter,
@@ -426,7 +435,7 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
         </div>
 
         {/* Filter, Sort & Search Toolbar */}
-        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 pt-2 border-t border-zinc-800/80">
+        <div className="flex flex-col 2xl:flex-row 2xl:items-center justify-between gap-3 pt-2 border-t border-zinc-800/80">
           <div className="flex flex-wrap items-center gap-1.5">
             {[
               { key: 'all', label: t('requests.filterAll'), count: counts.all },
@@ -495,14 +504,14 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
             )}
           </div>
 
-          <div className="flex items-center gap-2 w-full xl:w-auto">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full 2xl:w-auto">
             {/* Sort Select */}
             <div className="relative shrink-0">
               <ArrowUpDown size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none" />
               <select
                 value={sortMode}
                 onChange={(e) => setSortMode(e.target.value as SortMode)}
-                className="bg-[#09090b] border border-zinc-800 hover:border-zinc-700 focus:border-zinc-500 rounded-lg pl-7 pr-6 py-1.5 text-xs text-zinc-200 focus:outline-none cursor-pointer"
+                className="w-full sm:w-auto bg-[#09090b] border border-zinc-800 hover:border-zinc-700 focus:border-zinc-500 rounded-lg pl-7 pr-3 py-1.5 text-xs text-zinc-200 focus:outline-none cursor-pointer"
               >
                 <option value="newest">{t('requests.sortNewest')}</option>
                 <option value="oldest">{t('requests.sortOldest')}</option>
@@ -512,7 +521,7 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
             </div>
 
             {/* Search Input */}
-            <div className="relative flex-1 xl:w-56">
+            <div className="relative flex-1 2xl:w-64 min-w-0">
               <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none" />
               <input
                 type="text"

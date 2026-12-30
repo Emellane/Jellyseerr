@@ -767,9 +767,13 @@ export default function MediaDetailView({
                       {simItem.type === 'movie' ? t('common.movieUpper') : t('common.seriesUpper')}
                     </span>
 
-                    {itemStatusInfo.status === 'available' || itemStatusInfo.status === 'partially_available' ? (
-                      <div className="absolute top-2 right-2 z-20 h-5.5 w-5.5 rounded-full bg-emerald-500 text-zinc-950 flex items-center justify-center shadow-lg border border-emerald-300/60" title={itemStatusInfo.status === 'partially_available' ? t('status.partially_available') : t('status.available')}>
+                    {itemStatusInfo.status === 'available' ? (
+                      <div className="absolute top-2 right-2 z-20 h-5.5 w-5.5 rounded-full bg-emerald-500 text-zinc-950 flex items-center justify-center shadow-lg border border-emerald-300/60" title={t('status.available')}>
                         <Check size={12} strokeWidth={3.5} />
+                      </div>
+                    ) : itemStatusInfo.status === 'partially_available' ? (
+                      <div className="absolute top-2 right-2 z-20 h-5.5 w-5.5 rounded-full bg-amber-500 text-zinc-950 flex items-center justify-center shadow-lg border border-amber-300/60" title={t('status.partially_available')}>
+                        <Clock size={11} strokeWidth={3} />
                       </div>
                     ) : itemStatusInfo.status === 'error' ? (
                       <div className="absolute top-2 right-2 z-20 h-5.5 w-5.5 rounded-full bg-amber-500 text-zinc-950 flex items-center justify-center shadow-lg border border-amber-300/60" title={t('status.error')}>
@@ -858,8 +862,8 @@ export default function MediaDetailView({
         );
       case 'partially_available':
         return (
-          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 text-xs font-bold font-mono uppercase tracking-wider shadow-md">
-            <CheckCircle size={14} /> {t('status.partially_available')}
+          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-500/35 text-amber-300 text-xs font-bold font-mono uppercase tracking-wider shadow-md">
+            <Clock size={14} /> {t('status.partially_available')}
           </span>
         );
       case 'error':
@@ -1046,8 +1050,12 @@ export default function MediaDetailView({
                         <span>{t('detail.watch')}</span>
                       </button>
                     ) : (
-                      <div className="px-4 py-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 font-bold text-xs flex items-center gap-2">
-                        <CheckCircle size={15} />
+                      <div className={`px-4 py-2.5 rounded-xl border font-bold text-xs flex items-center gap-2 ${
+                        media.status === 'partially_available'
+                          ? 'bg-amber-500/15 border-amber-500/35 text-amber-300'
+                          : 'bg-emerald-500/15 border-emerald-500/30 text-emerald-400'
+                      }`}>
+                        {media.status === 'partially_available' ? <Clock size={15} /> : <CheckCircle size={15} />}
                         <span>{media.status === 'partially_available' ? t('status.partially_available') : t('status.available')}</span>
                       </div>
                     )}
@@ -1680,7 +1688,7 @@ export default function MediaDetailView({
                               {t('status.available')}
                             </span>
                           ) : s.status === 'partially_available' || s.status === 'partially' ? (
-                            <span className="px-2.5 py-0.5 rounded-md text-[10px] font-bold font-mono uppercase bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                            <span className="px-2.5 py-0.5 rounded-md text-[10px] font-bold font-mono uppercase bg-amber-500/15 text-amber-300 border border-amber-500/35">
                               {t('status.partial')}
                             </span>
                           ) : (
@@ -1899,9 +1907,13 @@ export default function MediaDetailView({
                         {simItem.type === 'movie' ? t('common.movieUpper') : t('common.seriesUpper')}
                       </span>
 
-                      {itemStatusInfo.status === 'available' || itemStatusInfo.status === 'partially_available' ? (
-                        <div className="absolute top-2 right-2 z-20 h-5.5 w-5.5 rounded-full bg-emerald-500 text-zinc-950 flex items-center justify-center shadow-lg border border-emerald-300/60" title={itemStatusInfo.status === 'partially_available' ? t('status.partially_available') : t('status.available')}>
+                      {itemStatusInfo.status === 'available' ? (
+                        <div className="absolute top-2 right-2 z-20 h-5.5 w-5.5 rounded-full bg-emerald-500 text-zinc-950 flex items-center justify-center shadow-lg border border-emerald-300/60" title={t('status.available')}>
                           <Check size={12} strokeWidth={3.5} />
+                        </div>
+                      ) : itemStatusInfo.status === 'partially_available' ? (
+                        <div className="absolute top-2 right-2 z-20 h-5.5 w-5.5 rounded-full bg-amber-500 text-zinc-950 flex items-center justify-center shadow-lg border border-amber-300/60" title={t('status.partially_available')}>
+                          <Clock size={11} strokeWidth={3} />
                         </div>
                       ) : itemStatusInfo.status === 'error' ? (
                         <div className="absolute top-2 right-2 z-20 h-5.5 w-5.5 rounded-full bg-amber-500 text-zinc-950 flex items-center justify-center shadow-lg border border-amber-300/60" title={t('status.error')}>

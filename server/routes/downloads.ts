@@ -133,6 +133,10 @@ export function createDownloadsRouter({
           status: mapped.isPaused ? "paused" : item.status,
           timeleft: mapped.isPaused
             ? "En pause"
+            : stateCategory === "error"
+            ? "Erreur détectée"
+            : stateCategory === "blocked_queued"
+            ? mapped.label
             : match.dlspeed > 0
             ? formatQBitEta(match.eta)
             : item.timeleft,

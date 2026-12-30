@@ -47,6 +47,9 @@ interface MockState {
     deleteFail: boolean;
     lookupResults: Array<Record<string, any>> | null;
   };
+  qbit: {
+    torrents: Array<Record<string, any>>;
+  };
 }
 
 function getFreePort(): Promise<number> {
@@ -129,11 +132,13 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
   let jellyfinMock: { server: http.Server; url: string };
   let radarrMock: { server: http.Server; url: string };
   let sonarrMock: { server: http.Server; url: string };
+  let qbitMock: { server: http.Server; url: string };
 
   const mockState: MockState = {
     jellyfin: { failMode: "ok", slowMs: 0, items: [] },
     radarr: { failMode: "ok", slowMs: 0, movies: [], queue: [], addCalls: 0, postCalls: [], deleteCalls: [], deleteFail: false, lookupByTmdb: {}, titleLookupResults: null },
     sonarr: { failMode: "ok", slowMs: 0, series: [], queue: [], addCalls: 0, postCalls: [], putCalls: [], commandCalls: [], deleteCalls: [], deleteFail: false, lookupResults: null },
+    qbit: { torrents: [] },
   };
 
   async function apiFetch(pathname: string, init: RequestInit = {}) {
@@ -200,6 +205,7 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
     mockState.sonarr.commandCalls = [];
     mockState.sonarr.deleteCalls = [];
     mockState.sonarr.lookupResults = null;
+    mockState.qbit.torrents = [];
     await clearServerCache();
   }
 
@@ -394,6 +400,22 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
       return sendJson(res, 200, []);
     });
 
+    // 3b. Mock qBittorrent Web API v2
+    qbitMock = await startMockServer((req, res, url) => {
+      if (url.pathname === "/api/v2/auth/login") {
+        res.writeHead(200, { "Set-Cookie": "SID=mock-qbit-sid; Path=/", "Content-Type": "text/plain" });
+        res.end("Ok.");
+        return;
+      }
+      if (url.pathname === "/api/v2/torrents/info") {
+        return sendJson(res, 200, mockState.qbit.torrents);
+      }
+      if (url.pathname === "/api/v2/transfer/info") {
+        return sendJson(res, 200, { dl_info_speed: 2_000_000, up_info_speed: 100_000, connection_status: "connected" });
+      }
+      return sendJson(res, 200, {});
+    });
+
     // 4. Temporary isolated workspace with pre-seeded db.json (pointing only to mock servers)
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "jellyseerr-e2e-"));
     const tmpDataDir = path.join(tmpDir, "data");
@@ -469,6 +491,7 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
     jellyfinMock?.server.close();
     radarrMock?.server.close();
     sonarrMock?.server.close();
+    qbitMock?.server.close();
     if (tmpDir && fs.existsSync(tmpDir)) {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
@@ -3244,5 +3267,103 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
 
     const okUuid = await apiFetch("/api/jellyfin/stream/jf-movie-1?MediaSourceId=mediasource_1234-abcd-5678");
     assert.notEqual(okUuid.status, 400, "Underscore/hyphen MediaSourceId must pass validation");
+  });
+
+  // Scenario 59: GET /api/downloads status & timeleft consistency WITHOUT qBittorrent
+  it("59. GET /api/downloads reports consistent stateCategory/stateLabel/timeleft without qBittorrent", async () => {
+    await apiFetch("/api/settings", {
+      method: "POST",
+      body: JSON.stringify({ qbittorrentEnabled: false }),
+    });
+
+    mockState.radarr.queue = [
+      { id: 901, movieId: 1, title: "Normal Movie", status: "downloading", trackedDownloadStatus: "ok", trackedDownloadState: "downloading", size: 1000, sizeleft: 500, downloadClient: "MockClient", protocol: "torrent", movie: { title: "Normal Movie", images: [] } },
+      { id: 902, movieId: 2, title: "Blocked Movie", status: "warning", trackedDownloadStatus: "warning", trackedDownloadState: "downloading", size: 1000, sizeleft: 1000, downloadClient: "MockClient", protocol: "torrent", movie: { title: "Blocked Movie", images: [] } },
+      { id: 903, movieId: 3, title: "Delayed Movie", status: "delay", trackedDownloadStatus: "ok", trackedDownloadState: "downloading", size: 1000, sizeleft: 1000, downloadClient: "MockClient", protocol: "torrent", movie: { title: "Delayed Movie", images: [] } },
+      { id: 904, movieId: 4, title: "Paused Movie", status: "paused", trackedDownloadStatus: "ok", trackedDownloadState: "downloading", size: 1000, sizeleft: 700, downloadClient: "MockClient", protocol: "torrent", movie: { title: "Paused Movie", images: [] } },
+      { id: 905, movieId: 5, title: "Error Movie", status: "failed", trackedDownloadStatus: "error", trackedDownloadState: "failed", size: 1000, sizeleft: 1000, errorMessage: "Mock error", downloadClient: "MockClient", protocol: "torrent", movie: { title: "Error Movie", images: [] } },
+    ];
+
+    const res = await apiFetch("/api/downloads");
+    assert.equal(res.status, 200);
+    const byTitle = new Map<string, any>((res.json?.downloads || []).map((d: any) => [d.title, d]));
+
+    assert.equal(byTitle.get("Normal Movie")?.stateCategory, "downloading");
+    assert.equal(byTitle.get("Normal Movie")?.stateLabel, "En cours");
+    assert.equal(byTitle.get("Normal Movie")?.timeleft, "En cours");
+
+    assert.equal(byTitle.get("Blocked Movie")?.stateCategory, "blocked_queued");
+    assert.equal(byTitle.get("Blocked Movie")?.stateLabel, "Bloqué / Avertissement");
+    assert.equal(byTitle.get("Blocked Movie")?.timeleft, "Bloqué");
+
+    assert.equal(byTitle.get("Delayed Movie")?.stateCategory, "blocked_queued");
+    assert.equal(byTitle.get("Delayed Movie")?.stateLabel, "Retardé (Delay)");
+    assert.equal(byTitle.get("Delayed Movie")?.timeleft, "Retardé");
+
+    assert.equal(byTitle.get("Paused Movie")?.stateCategory, "blocked_queued");
+    assert.equal(byTitle.get("Paused Movie")?.stateLabel, "En pause");
+    assert.equal(byTitle.get("Paused Movie")?.timeleft, "En pause");
+
+    assert.equal(byTitle.get("Error Movie")?.stateCategory, "error");
+    assert.equal(byTitle.get("Error Movie")?.stateLabel, "Erreur");
+    assert.equal(byTitle.get("Error Movie")?.timeleft, "Erreur détectée");
+  });
+
+  // Scenario 60: GET /api/downloads status & timeleft consistency WITH qBittorrent enrichment
+  it("60. GET /api/downloads reports consistent stateCategory/stateLabel/timeleft with qBittorrent", async () => {
+    await apiFetch("/api/settings", {
+      method: "POST",
+      body: JSON.stringify({
+        qbittorrentEnabled: true,
+        qbittorrentUrl: qbitMock.url,
+        qbittorrentUsername: "demo",
+        qbittorrentPassword: "secret",
+      }),
+    });
+
+    mockState.radarr.queue = [
+      { id: 911, movieId: 11, title: "QBit Active", downloadId: "HASHACTIVE", status: "downloading", trackedDownloadStatus: "ok", trackedDownloadState: "downloading", size: 1000, sizeleft: 500, downloadClient: "qBittorrent", protocol: "torrent", movie: { title: "QBit Active", images: [] } },
+      { id: 912, movieId: 12, title: "QBit Stalled", downloadId: "HASHSTALLED", status: "warning", trackedDownloadStatus: "warning", trackedDownloadState: "downloading", size: 1000, sizeleft: 1000, downloadClient: "qBittorrent", protocol: "torrent", movie: { title: "QBit Stalled", images: [] } },
+      { id: 913, movieId: 13, title: "QBit Queued", downloadId: "HASHQUEUED", status: "delay", trackedDownloadStatus: "ok", trackedDownloadState: "downloading", size: 1000, sizeleft: 1000, downloadClient: "qBittorrent", protocol: "torrent", movie: { title: "QBit Queued", images: [] } },
+      { id: 914, movieId: 14, title: "QBit Paused", downloadId: "HASHPAUSED", status: "downloading", trackedDownloadStatus: "ok", trackedDownloadState: "downloading", size: 1000, sizeleft: 600, downloadClient: "qBittorrent", protocol: "torrent", movie: { title: "QBit Paused", images: [] } },
+      { id: 915, movieId: 15, title: "QBit Error", downloadId: "HASHERROR", status: "downloading", trackedDownloadStatus: "ok", trackedDownloadState: "downloading", size: 1000, sizeleft: 1000, downloadClient: "qBittorrent", protocol: "torrent", movie: { title: "QBit Error", images: [] } },
+    ];
+    mockState.qbit.torrents = [
+      { hash: "hashactive", name: "QBit Active", state: "downloading", progress: 0.5, size: 1000, amount_left: 500, dlspeed: 2_000_000, upspeed: 0, eta: 120, num_seeds: 5, num_complete: 10, num_leechs: 2, num_incomplete: 4, ratio: 0.1 },
+      { hash: "hashstalled", name: "QBit Stalled", state: "stalledDL", progress: 0, size: 1000, amount_left: 1000, dlspeed: 0, upspeed: 0, eta: 8640000, num_seeds: 0, num_complete: 0, num_leechs: 0, num_incomplete: 0, ratio: 0 },
+      { hash: "hashqueued", name: "QBit Queued", state: "queuedDL", progress: 0, size: 1000, amount_left: 1000, dlspeed: 0, upspeed: 0, eta: 8640000, num_seeds: 0, num_complete: 0, num_leechs: 0, num_incomplete: 0, ratio: 0 },
+      { hash: "hashpaused", name: "QBit Paused", state: "pausedDL", progress: 0.4, size: 1000, amount_left: 600, dlspeed: 0, upspeed: 0, eta: 8640000, num_seeds: 0, num_complete: 0, num_leechs: 0, num_incomplete: 0, ratio: 0 },
+      { hash: "hasherror", name: "QBit Error", state: "error", progress: 0, size: 1000, amount_left: 1000, dlspeed: 0, upspeed: 0, eta: 8640000, num_seeds: 0, num_complete: 0, num_leechs: 0, num_incomplete: 0, ratio: 0 },
+    ];
+
+    const res = await apiFetch("/api/downloads");
+    assert.equal(res.status, 200);
+    const byTitle = new Map<string, any>((res.json?.downloads || []).map((d: any) => [d.title, d]));
+
+    assert.equal(byTitle.get("QBit Active")?.source, "arr+qbit");
+    assert.equal(byTitle.get("QBit Active")?.stateCategory, "downloading");
+    assert.equal(byTitle.get("QBit Active")?.stateLabel, "Téléchargement");
+    assert.equal(byTitle.get("QBit Active")?.timeleft, "2m 0s");
+
+    assert.equal(byTitle.get("QBit Stalled")?.source, "arr+qbit");
+    assert.equal(byTitle.get("QBit Stalled")?.stateCategory, "blocked_queued");
+    assert.equal(byTitle.get("QBit Stalled")?.stateLabel, "Stagnant (0 source)");
+    assert.equal(byTitle.get("QBit Stalled")?.timeleft, "Stagnant (0 source)");
+    assert.notEqual(byTitle.get("QBit Stalled")?.timeleft, "En cours");
+
+    assert.equal(byTitle.get("QBit Queued")?.source, "arr+qbit");
+    assert.equal(byTitle.get("QBit Queued")?.stateCategory, "blocked_queued");
+    assert.equal(byTitle.get("QBit Queued")?.stateLabel, "En file d'attente");
+    assert.equal(byTitle.get("QBit Queued")?.timeleft, "En file d'attente");
+
+    assert.equal(byTitle.get("QBit Paused")?.source, "arr+qbit");
+    assert.equal(byTitle.get("QBit Paused")?.stateCategory, "blocked_queued");
+    assert.equal(byTitle.get("QBit Paused")?.stateLabel, "En pause");
+    assert.equal(byTitle.get("QBit Paused")?.timeleft, "En pause");
+
+    assert.equal(byTitle.get("QBit Error")?.source, "arr+qbit");
+    assert.equal(byTitle.get("QBit Error")?.stateCategory, "error");
+    assert.equal(byTitle.get("QBit Error")?.stateLabel, "Erreur torrent");
+    assert.equal(byTitle.get("QBit Error")?.timeleft, "Erreur détectée");
   });
 });

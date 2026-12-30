@@ -1533,7 +1533,7 @@ export default function App() {
                 <button
                   onClick={() => handleTabSelect('movies')}
                   className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold transition-all ${
-                    activeTab === 'movies' && !selectedMedia ? 'bg-zinc-800 text-zinc-300 border border-zinc-700' : 'text-gray-400 hover:text-white'
+                    (selectedMedia ? selectedMedia.type === 'movie' : activeTab === 'movies') ? 'bg-zinc-800 text-zinc-300 border border-zinc-700' : 'text-gray-400 hover:text-white'
                   }`}
                 >
                   <Film size={16} />
@@ -1542,7 +1542,7 @@ export default function App() {
                 <button
                   onClick={() => handleTabSelect('series')}
                   className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold transition-all ${
-                    activeTab === 'series' && !selectedMedia ? 'bg-zinc-800 text-zinc-300 border border-zinc-700' : 'text-gray-400 hover:text-white'
+                    (selectedMedia ? selectedMedia.type === 'tv' : activeTab === 'series') ? 'bg-zinc-800 text-zinc-300 border border-zinc-700' : 'text-gray-400 hover:text-white'
                   }`}
                 >
                   <Tv size={16} />
@@ -1649,10 +1649,10 @@ export default function App() {
       {/* Main panel layout container (Full Width Top-Nav Layout) */}
       <div className="flex flex-col flex-1 min-h-screen relative w-full">
         {/* Global sticky monochrome Topbar */}
-        <header className="sticky top-0 z-40 h-14 flex-shrink-0 bg-[#09090b]/95 backdrop-blur-md border-b border-zinc-800/90 shadow-lg shadow-black/40 px-4 sm:px-6 lg:px-8">
-          <div className="max-w-[1600px] mx-auto h-full flex items-center justify-between gap-3">
+        <header className="sticky top-0 z-40 h-14 flex-shrink-0 bg-[#09090b]/95 backdrop-blur-md border-b border-zinc-800/90 shadow-lg shadow-black/40 px-3 sm:px-6 lg:px-8">
+          <div className="max-w-[1600px] mx-auto h-full flex items-center justify-between gap-2 sm:gap-3">
             {/* Left: Mobile toggle + Brand */}
-            <div className="flex items-center gap-3 shrink-0">
+            <div className="flex items-center gap-2 sm:gap-3 shrink-0">
               <button
                 onClick={() => setMobileSidebarOpen(true)}
                 className="lg:hidden p-1.5 rounded-lg bg-[#111113] border border-zinc-800 text-zinc-300 hover:text-white cursor-pointer"
@@ -1662,10 +1662,10 @@ export default function App() {
               </button>
               <button
                 onClick={() => handleTabSelect('discover')}
-                className="flex items-center gap-2.5 text-left cursor-pointer group"
+                className="flex items-center gap-2 text-left cursor-pointer group"
               >
-                <Hexagon className="text-white fill-white group-hover:scale-105 transition-transform" size={20} />
-                <span className="text-base font-extrabold tracking-tight text-white">Jellyseerr</span>
+                <Hexagon className="text-white fill-white group-hover:scale-105 transition-transform shrink-0" size={20} />
+                <span className="hidden sm:inline text-base font-extrabold tracking-tight text-white">Jellyseerr</span>
               </button>
             </div>
 
@@ -1696,7 +1696,9 @@ export default function App() {
                   : []),
               ].map((navItem: any) => {
                 const Icon = navItem.icon;
-                const isActive = activeTab === navItem.id && !selectedMedia;
+                const isActive = selectedMedia
+                  ? navItem.id === (selectedMedia.type === 'movie' ? 'movies' : 'series')
+                  : activeTab === navItem.id;
                 return (
                   <button
                     key={navItem.id}
@@ -1728,8 +1730,8 @@ export default function App() {
             </nav>
 
             {/* Right: Compact Search + User Profile */}
-            <div className="flex items-center gap-2 shrink-0">
-              <form onSubmit={handleGlobalSearch} className="w-32 sm:w-36 xl:w-48 relative">
+            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1 sm:flex-initial justify-end">
+              <form onSubmit={handleGlobalSearch} className="flex-1 min-w-0 max-w-[210px] sm:max-w-none sm:flex-initial sm:w-36 xl:w-48 relative">
                 <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none">
                   {isSearching ? <Loader2 size={13} className="animate-spin text-zinc-300" /> : <Search size={13} />}
                 </span>
@@ -2035,22 +2037,17 @@ export default function App() {
               </h2>
 
               <div className="flex items-center gap-3 self-end sm:self-auto">
-                {/* Sort selector dropdown matching Seerr screenshot */}
-                <div className="relative">
-                  <select
-                    value={catalogSort}
-                    onChange={(e) => setCatalogSort(e.target.value as 'popular' | 'release_desc' | 'rating_desc' | 'title_asc')}
-                    className="appearance-none [-webkit-appearance:none] [-moz-appearance:none] bg-[#111113] border border-zinc-800 text-gray-300 hover:text-white px-3.5 py-2 pr-8 rounded-xl text-xs font-semibold cursor-pointer focus:outline-none focus:border-zinc-400 transition-all shadow-sm"
-                  >
-                    <option value="popular">{t('catalog.sortPopular')}</option>
-                    <option value="release_desc">{t('catalog.sortRelease')}</option>
-                    <option value="rating_desc">{t('catalog.sortRating')}</option>
-                    <option value="title_asc">{t('catalog.sortTitle')}</option>
-                  </select>
-                  <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2 text-gray-400">
-                    <ChevronRight size={14} className="rotate-90" />
-                  </div>
-                </div>
+                {/* Sort selector dropdown */}
+                <select
+                  value={catalogSort}
+                  onChange={(e) => setCatalogSort(e.target.value as 'popular' | 'release_desc' | 'rating_desc' | 'title_asc')}
+                  className="bg-[#111113] border border-zinc-800 text-gray-300 hover:text-white px-3.5 py-2 rounded-xl text-xs font-semibold cursor-pointer focus:outline-none focus:border-zinc-400 transition-all shadow-sm"
+                >
+                  <option value="popular">{t('catalog.sortPopular')}</option>
+                  <option value="release_desc">{t('catalog.sortRelease')}</option>
+                  <option value="rating_desc">{t('catalog.sortRating')}</option>
+                  <option value="title_asc">{t('catalog.sortTitle')}</option>
+                </select>
 
                 {/* Available-only toggle button */}
                 <button
@@ -2141,8 +2138,8 @@ export default function App() {
                           <Check size={12} strokeWidth={3.5} />
                         </div>
                       ) : item.status === 'partially_available' ? (
-                        <div className="absolute top-2 right-2 flex items-center justify-center bg-emerald-500/80 text-slate-950 w-5.5 h-5.5 rounded-full shadow-lg border border-emerald-300/50" title={t('status.partially_available')}>
-                          <Check size={12} strokeWidth={3.5} />
+                        <div className="absolute top-2 right-2 flex items-center justify-center bg-amber-500 text-zinc-950 w-5.5 h-5.5 rounded-full shadow-lg border border-amber-300/60" title={t('status.partially_available')}>
+                          <Clock size={11} strokeWidth={3} />
                         </div>
                       ) : item.status === 'error' ? (
                         <div className="absolute top-2 right-2 flex items-center justify-center bg-amber-500 text-zinc-950 w-5.5 h-5.5 rounded-full shadow-lg border border-amber-300/60" title={t('status.error')}>
@@ -2171,6 +2168,9 @@ export default function App() {
                         </div>
                       </div>
                     </div>
+                    <p className="mt-2 text-xs font-semibold text-zinc-200 leading-snug line-clamp-2 group-hover:text-white transition-colors">
+                      {item.title}
+                    </p>
                   </div>
                 ));
               })()}

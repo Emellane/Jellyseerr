@@ -178,11 +178,17 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const renderStatusPill = (status: string, progress?: number) => {
     switch (status) {
       case 'available':
-      case 'partially_available':
         return (
           <span className="px-2 py-0.5 rounded-md bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 font-mono font-bold text-[10px] inline-flex items-center gap-1">
             <CheckCircle size={11} className="text-emerald-400" />
-            <span>{status === 'partially_available' ? t('status.partial') : t('status.available')}</span>
+            <span>{t('status.available')}</span>
+          </span>
+        );
+      case 'partially_available':
+        return (
+          <span className="px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/35 text-amber-300 font-mono font-bold text-[10px] inline-flex items-center gap-1">
+            <Clock size={11} className="text-amber-400" />
+            <span>{t('status.partial')}</span>
           </span>
         );
       case 'downloading':

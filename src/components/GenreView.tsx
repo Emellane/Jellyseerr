@@ -231,7 +231,7 @@ export const GenreView: React.FC<GenreViewProps> = ({
     }
     if (status === 'partially_available') {
       return (
-        <span className="w-6 h-6 rounded-full bg-emerald-600 text-white flex items-center justify-center shadow-lg border border-emerald-300/40 text-[10px] font-bold" title={t('status.partially_available')}>
+        <span className="w-6 h-6 rounded-full bg-amber-500 text-zinc-950 flex items-center justify-center shadow-lg border border-amber-300/60 text-[10px] font-bold" title={t('status.partially_available')}>
           ½
         </span>
       );

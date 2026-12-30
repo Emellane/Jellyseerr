@@ -463,8 +463,8 @@ export default function DiscoverView({
       case 'partially_available':
       case 'partially':
         return (
-          <div className="absolute top-2.5 right-2.5 flex items-center justify-center bg-emerald-500/80 text-slate-950 w-5.5 h-5.5 rounded-full shadow-lg border border-emerald-300/50 z-20" title={t('status.partially_available')}>
-            <Check size={12} strokeWidth={3.5} />
+          <div className="absolute top-2.5 right-2.5 flex items-center justify-center bg-amber-500 text-zinc-950 w-5.5 h-5.5 rounded-full shadow-lg border border-amber-300/60 z-20" title={t('status.partially_available')}>
+            <Clock size={11} strokeWidth={3} />
           </div>
         );
       case 'error':
@@ -659,6 +659,9 @@ export default function DiscoverView({
           </div>
         </div>
       </div>
+      <p className="mt-2 text-xs font-semibold text-zinc-200 leading-snug line-clamp-2 group-hover:text-white transition-colors">
+        {item.title}
+      </p>
     </div>
   );
 
@@ -1032,6 +1035,9 @@ export default function DiscoverView({
                     )}
                   </div>
                 </div>
+                <p className="mt-2 text-xs font-semibold text-zinc-200 leading-snug line-clamp-2 group-hover:text-white transition-colors">
+                  {req.title}
+                </p>
               </div>
             ))}
           </div>

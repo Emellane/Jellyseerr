@@ -6781,6 +6781,8 @@ function parseQueueRecord(rawQ: any, type: 'movie' | 'tv') {
     timeleftFormatted = 'En pause';
   } else if (rawStatus === 'queued') {
     timeleftFormatted = 'En file d\'attente';
+  } else if (stateCategory === 'blocked_queued') {
+    timeleftFormatted = rawStatus === 'delay' ? 'Retardé' : 'Bloqué';
   }
 
   let title = "Titre inconnu";
