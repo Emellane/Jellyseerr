@@ -2763,8 +2763,23 @@ app.get("/api/jellyfin/playback", requireAuth, async (req, res) => {
             width: videoStream.Width,
             height: videoStream.Height,
             resolution: videoStream.Height >= 2000 ? "4K" : videoStream.Height >= 1000 ? "1080p" : videoStream.Height >= 700 ? "720p" : "SD",
+            bitRate: typeof videoStream.BitRate === "number" ? videoStream.BitRate : undefined,
+            profile: typeof videoStream.Profile === "string" ? videoStream.Profile : undefined,
+            videoRange: typeof videoStream.VideoRangeType === "string"
+              ? videoStream.VideoRangeType
+              : typeof videoStream.VideoRange === "string"
+              ? videoStream.VideoRange
+              : undefined,
+            frameRate: typeof videoStream.RealFrameRate === "number"
+              ? Number(videoStream.RealFrameRate.toFixed(3))
+              : typeof videoStream.AverageFrameRate === "number"
+              ? Number(videoStream.AverageFrameRate.toFixed(3))
+              : undefined,
           }
         : null,
+      container: container ? container.toUpperCase() : undefined,
+      sizeBytes: typeof mediaSource?.Size === "number" ? mediaSource.Size : undefined,
+      bitrate: typeof mediaSource?.Bitrate === "number" ? mediaSource.Bitrate : undefined,
       canDirectPlay,
       directStreamUrl: `/api/jellyfin/stream/${targetItemId}?MediaSourceId=${encodeURIComponent(mediaSourceId)}`,
       hlsBaseUrl: `/api/jellyfin/hls/${targetItemId}/master.m3u8?MediaSourceId=${encodeURIComponent(

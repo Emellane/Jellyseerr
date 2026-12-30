@@ -21,6 +21,7 @@ import {
   ExternalLink,
   Check,
   Languages,
+  Info,
 } from 'lucide-react';
 
 export interface WebVideoPlayerProps {
@@ -75,7 +76,19 @@ interface PlaybackInfo {
   subtitle: string;
   durationSeconds: number;
   resumeSeconds: number;
-  videoInfo: { codec: string; width: number; height: number; resolution: string } | null;
+  videoInfo: {
+    codec: string;
+    width: number;
+    height: number;
+    resolution: string;
+    bitRate?: number;
+    profile?: string;
+    videoRange?: string;
+    frameRate?: number;
+  } | null;
+  container?: string;
+  sizeBytes?: number;
+  bitrate?: number;
   canDirectPlay: boolean;
   directStreamUrl: string;
   hlsBaseUrl: string;
@@ -159,6 +172,7 @@ export function WebVideoPlayer({
   const [openMenu, setOpenMenu] = useState<'audio' | 'subtitles' | 'quality' | null>(null);
   const [showResumeBanner, setShowResumeBanner] = useState(false);
   const [nextEpCountdown, setNextEpCountdown] = useState<number | null>(null);
+  const [showPlaybackInfo, setShowPlaybackInfo] = useState(false);
 
   // Next episode lookup (for TV series auto-play)
   const nextEpisode = useMemo(() => {
@@ -596,6 +610,8 @@ export function WebVideoPlayer({
       } else if (e.key.toLowerCase() === 's' && activeSkipSegment) {
         e.preventDefault();
         handleSkipSegment();
+      } else if (e.key.toLowerCase() === 'i') {
+        setShowPlaybackInfo((prev) => !prev);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -798,8 +814,136 @@ export function WebVideoPlayer({
               <span className="hidden sm:inline">Jellyfin</span>
             </a>
           )}
+          {playback && (
+            <button
+              type="button"
+              onClick={() => setShowPlaybackInfo((prev) => !prev)}
+              className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
+                showPlaybackInfo
+                  ? 'bg-white text-zinc-950 border-white'
+                  : 'bg-[#111113]/90 hover:bg-zinc-800 border-zinc-800 text-zinc-300 hover:text-white'
+              }`}
+              title="Informations de lecture (i)"
+              aria-label="Informations de lecture"
+            >
+              <Info size={14} />
+            </button>
+          )}
         </div>
       </div>
+
+      {/* Toggleable Jellyfin Playback Info Overlay (shortcut: i) */}
+      {showPlaybackInfo && playback && (() => {
+        const formatBitrate = (bps?: number) => {
+          if (!bps || bps <= 0) return null;
+          return bps >= 1_000_000
+            ? `${(bps / 1_000_000).toFixed(1)} Mbps`
+            : `${Math.round(bps / 1_000)} kbps`;
+        };
+        const formatSize = (bytes?: number) => {
+          if (!bytes || bytes <= 0) return null;
+          const gb = bytes / (1024 ** 3);
+          return gb >= 1 ? `${gb.toFixed(2)} Go` : `${(bytes / (1024 ** 2)).toFixed(0)} Mo`;
+        };
+        const activeAudio = playback.audioTracks.find((a) => a.index === selectedAudioIndex) || playback.audioTracks[0];
+        const bufferAhead = Math.max(0, Math.round(buffered - currentTime));
+        const quality = (videoRef.current as (HTMLVideoElement & { getVideoPlaybackQuality?: () => { droppedVideoFrames: number; totalVideoFrames: number } }) | null)?.getVideoPlaybackQuality?.();
+        const modeLabel = useDirectPlay
+          ? 'Direct Play'
+          : isUsingHevcDirectStream
+          ? 'Direct Stream (HEVC)'
+          : selectedBitrate > 0
+          ? `HLS Transcode (${(selectedBitrate / 1_000_000).toFixed(1)} Mbps)`
+          : 'HLS Transcode';
+        return (
+          <div className="absolute top-16 right-5 z-30 w-80 sm:w-96 bg-black/85 backdrop-blur-md border border-zinc-800 rounded-xl shadow-2xl p-3.5 text-[11px] font-mono text-zinc-200 space-y-2 text-left">
+            <div className="flex items-center justify-between border-b border-zinc-800 pb-2">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                Infos Jellyfin
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowPlaybackInfo(false)}
+                className="text-zinc-500 hover:text-white cursor-pointer"
+                aria-label="Fermer les informations"
+              >
+                <X size={12} />
+              </button>
+            </div>
+            <div className="grid grid-cols-[92px_1fr] gap-y-1.5 gap-x-2">
+              <span className="text-zinc-500">Mode</span>
+              <span className="text-white font-semibold">{modeLabel}</span>
+
+              {playback.container && (
+                <>
+                  <span className="text-zinc-500">Conteneur</span>
+                  <span>{playback.container}</span>
+                </>
+              )}
+
+              {playback.videoInfo && (
+                <>
+                  <span className="text-zinc-500">Vidéo</span>
+                  <span>
+                    {playback.videoInfo.width && playback.videoInfo.height
+                      ? `${playback.videoInfo.width}×${playback.videoInfo.height}`
+                      : playback.videoInfo.resolution}
+                    {playback.videoInfo.codec ? ` · ${playback.videoInfo.codec.toUpperCase()}` : ''}
+                    {playback.videoInfo.videoRange ? ` · ${playback.videoInfo.videoRange}` : ''}
+                    {playback.videoInfo.frameRate ? ` · ${playback.videoInfo.frameRate} fps` : ''}
+                  </span>
+                </>
+              )}
+
+              {formatBitrate(playback.videoInfo?.bitRate) && (
+                <>
+                  <span className="text-zinc-500">Débit vidéo</span>
+                  <span>{formatBitrate(playback.videoInfo?.bitRate)}</span>
+                </>
+              )}
+
+              {activeAudio && (
+                <>
+                  <span className="text-zinc-500">Audio</span>
+                  <span className="truncate">
+                    {activeAudio.language}
+                    {activeAudio.codec ? ` · ${activeAudio.codec.toUpperCase()}` : ''}
+                    {activeAudio.channels ? ` · ${activeAudio.channels} ch` : ''}
+                  </span>
+                </>
+              )}
+
+              <span className="text-zinc-500">Sous-titres</span>
+              <span className="truncate">
+                {activeSubtitleTrack
+                  ? `${activeSubtitleTrack.language} (${activeSubtitleTrack.codec.toUpperCase()})`
+                  : 'Désactivés'}
+              </span>
+
+              {(formatSize(playback.sizeBytes) || formatBitrate(playback.bitrate)) && (
+                <>
+                  <span className="text-zinc-500">Fichier</span>
+                  <span>
+                    {[formatSize(playback.sizeBytes), formatBitrate(playback.bitrate)].filter(Boolean).join(' · ')}
+                  </span>
+                </>
+              )}
+
+              <span className="text-zinc-500">Buffer</span>
+              <span>{bufferAhead}s d&apos;avance</span>
+
+              {quality && (
+                <>
+                  <span className="text-zinc-500">Frames</span>
+                  <span>
+                    {quality.droppedVideoFrames} perdues / {quality.totalVideoFrames}
+                  </span>
+                </>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Center Loading / Error / Resume Pill */}
       {(loadingInfo || (isBuffering && !error)) && (
