@@ -1602,7 +1602,7 @@ app.use("/api/person", requireAuth);
 app.use("/api/collection", requireAuth);
 
 // Get Discover / Trending Media list (60s bounded response cache, local SQLite DB primary, TMDB fallback)
-app.get("/api/media/discover", async (req, res) => {
+app.get("/api/media/discover", requireAuth, async (req, res) => {
   const page = Math.min(MAX_DISCOVER_PAGE, Math.max(1, parseInt(req.query.page as string) || 1));
   const limit = 30;
   const offset = (page - 1) * limit;
@@ -1647,7 +1647,7 @@ app.get("/api/media/discover", async (req, res) => {
 });
 
 // Explicit Trending Endpoint (TMDB Trending All Week)
-app.get("/api/media/trending", async (req, res) => {
+app.get("/api/media/trending", requireAuth, async (req, res) => {
   const page = Math.max(1, parseInt(req.query.page as string) || 1);
   try {
     const db = getDB();
@@ -1733,7 +1733,7 @@ async function localizeMediaListFromTMDB(items: MediaItem[], settings: AppSettin
 }
 
 // Lightweight endpoint to localize client-stored media lists (e.g. Watchlist) to active FR/EN language
-app.post("/api/media/localize", async (req, res) => {
+app.post("/api/media/localize", requireAuth, async (req, res) => {
   try {
     const rawItems = Array.isArray(req.body?.items) ? req.body.items.slice(0, 30) : [];
     if (rawItems.length === 0) return res.json({ items: [] });
@@ -1811,7 +1811,7 @@ app.delete("/api/watchlist", requireAuth, async (req, res) => {
   }
 });
 
-app.get("/api/media/recently-added", async (_req, res) => {
+app.get("/api/media/recently-added", requireAuth, async (_req, res) => {
   try {
     const reqLang = getRequestLang();
     const db = getDB();
@@ -1861,7 +1861,7 @@ app.get("/api/media/recently-added", async (_req, res) => {
 });
 
 // Movies - Popular Endpoint
-app.get("/api/media/movies/popular", async (req, res) => {
+app.get("/api/media/movies/popular", requireAuth, async (req, res) => {
   const page = Math.max(1, parseInt(req.query.page as string) || 1);
   try {
     const db = getDB();
@@ -1875,7 +1875,7 @@ app.get("/api/media/movies/popular", async (req, res) => {
 });
 
 // Movies - Upcoming Endpoint
-app.get("/api/media/movies/upcoming", async (req, res) => {
+app.get("/api/media/movies/upcoming", requireAuth, async (req, res) => {
   const page = Math.max(1, parseInt(req.query.page as string) || 1);
   try {
     const db = getDB();
@@ -1889,7 +1889,7 @@ app.get("/api/media/movies/upcoming", async (req, res) => {
 });
 
 // Series - Popular Endpoint
-app.get("/api/media/series/popular", async (req, res) => {
+app.get("/api/media/series/popular", requireAuth, async (req, res) => {
   const page = Math.max(1, parseInt(req.query.page as string) || 1);
   try {
     const db = getDB();
@@ -1903,7 +1903,7 @@ app.get("/api/media/series/popular", async (req, res) => {
 });
 
 // Series - Upcoming Endpoint (On the air)
-app.get("/api/media/series/upcoming", async (req, res) => {
+app.get("/api/media/series/upcoming", requireAuth, async (req, res) => {
   const page = Math.max(1, parseInt(req.query.page as string) || 1);
   try {
     const db = getDB();
@@ -1917,7 +1917,7 @@ app.get("/api/media/series/upcoming", async (req, res) => {
 });
 
 // Discover by Genre
-app.get("/api/media/discover/genre", async (req, res) => {
+app.get("/api/media/discover/genre", requireAuth, async (req, res) => {
   const type = (req.query.type === "tv" ? "tv" : "movie") as "movie" | "tv";
   const genreId = parseInt(req.query.genreId as string) || 28;
   const page = Math.max(1, parseInt(req.query.page as string) || 1);
@@ -1934,7 +1934,7 @@ app.get("/api/media/discover/genre", async (req, res) => {
 });
 
 // Discover by Studio (Company)
-app.get("/api/media/discover/studio/:studioId", async (req, res) => {
+app.get("/api/media/discover/studio/:studioId", requireAuth, async (req, res) => {
   const studioId = parseInt(req.params.studioId) || 2;
   const page = Math.max(1, parseInt(req.query.page as string) || 1);
   try {
@@ -1950,7 +1950,7 @@ app.get("/api/media/discover/studio/:studioId", async (req, res) => {
 });
 
 // Discover by Network (Channel/Platform)
-app.get("/api/media/discover/network/:networkId", async (req, res) => {
+app.get("/api/media/discover/network/:networkId", requireAuth, async (req, res) => {
   const networkId = parseInt(req.params.networkId) || 213;
   const page = Math.max(1, parseInt(req.query.page as string) || 1);
   try {
@@ -1966,7 +1966,7 @@ app.get("/api/media/discover/network/:networkId", async (req, res) => {
 });
 
 // Discover by Keyword / Tag
-app.get("/api/media/discover/keyword/:keywordId", async (req, res) => {
+app.get("/api/media/discover/keyword/:keywordId", requireAuth, async (req, res) => {
   const keywordId = parseInt(req.params.keywordId);
   const type = (req.query.type === "tv" ? "tv" : "movie") as "movie" | "tv";
   const page = Math.max(1, parseInt(req.query.page as string) || 1);
@@ -1988,7 +1988,7 @@ app.get("/api/media/discover/keyword/:keywordId", async (req, res) => {
 });
 
 // Discover Movies or Series by Original Language (ISO 639-1 code e.g. fr, en, ja, ko, es)
-app.get("/api/media/discover/language/:langCode", async (req, res) => {
+app.get("/api/media/discover/language/:langCode", requireAuth, async (req, res) => {
   const langCode = String(req.params.langCode || "").trim().toLowerCase();
   const type = (req.query.type === "tv" ? "tv" : "movie") as "movie" | "tv";
   const page = Math.max(1, parseInt(req.query.page as string) || 1);
@@ -2043,7 +2043,7 @@ app.get("/api/media/discover/language/:langCode", async (req, res) => {
 });
 
 // Resolve Tag Name to Keyword ID
-app.get("/api/media/keyword/resolve", async (req, res) => {
+app.get("/api/media/keyword/resolve", requireAuth, async (req, res) => {
   const name = String(req.query.name || "").trim();
   if (!name) return res.status(400).json({ error: "Nom de tag requis" });
   const db = getDB();
@@ -2060,7 +2060,7 @@ app.get("/api/media/keyword/resolve", async (req, res) => {
 });
 
 // Resolve Studio Name to TMDB Company ID
-app.get("/api/media/studio/resolve", async (req, res) => {
+app.get("/api/media/studio/resolve", requireAuth, async (req, res) => {
   const name = String(req.query.name || "").trim();
   if (!name) return res.status(400).json({ error: "Nom de studio requis" });
   const cacheKey = `studio_resolve_${name.toLowerCase()}`;
@@ -2095,7 +2095,7 @@ function rewriteJellyfinImageUrl(rawUrl?: string): string {
 }
 
 // Proxy Radarr/Sonarr cover images server-side so their API keys never reach clients.
-app.get("/api/media/arr-image", async (req, res) => {
+app.get("/api/media/arr-image", requireAuth, async (req, res) => {
   const rawPath = String(req.query.path || "");
   const requestedSource = String(req.query.source || "");
   if (!isSafeArrCoverPath(rawPath)) {
@@ -2248,7 +2248,7 @@ function normalizeMediaImages(items: MediaItem[]): MediaItem[] {
 }
 
 // Resolve missing poster/backdrop via TMDB with obsidian SVG fallback (never 404)
-app.get("/api/media/poster", async (req, res) => {
+app.get("/api/media/poster", requireAuth, async (req, res) => {
   const mediaType = req.query.type === "tv" ? "tv" : "movie";
   const tmdbId = req.query.tmdbId ? String(req.query.tmdbId) : "";
   const title = req.query.title ? String(req.query.title) : "";
@@ -2769,16 +2769,24 @@ app.get("/api/jellyfin/playback", requireAuth, async (req, res) => {
 app.get("/api/jellyfin/hls/:itemId/*", requireAuth, async (req, res) => {
   const { itemId } = req.params;
   const subpath = String((req.params as any)[0] || "master.m3u8");
+  const rawPathPart = req.originalUrl.split("?")[0] || "";
   if (!/^[a-zA-Z0-9_-]+$/.test(itemId)) {
     return res.status(400).send("Invalid item ID");
   }
   if (
+    /%2e|%2f|%5c/i.test(rawPathPart) ||
     subpath.startsWith("/") ||
     subpath.includes("..") ||
     subpath.includes("\\") ||
+    subpath.split("/").some((seg) => seg === "" || seg === "." || seg === "..") ||
     !/^[a-zA-Z0-9_./-]+$/.test(subpath)
   ) {
     return res.status(400).send("Invalid HLS path");
+  }
+
+  const mediaSourceId = req.query.MediaSourceId ? String(req.query.MediaSourceId).trim() : "";
+  if (mediaSourceId && !/^[a-zA-Z0-9_-]{1,128}$/.test(mediaSourceId)) {
+    return res.status(400).send("Invalid MediaSourceId");
   }
 
   const db = getDB();
@@ -2786,12 +2794,16 @@ app.get("/api/jellyfin/hls/:itemId/*", requireAuth, async (req, res) => {
   const apiKey = (db.settings?.jellyfinApiKey || "").trim();
   if (!baseUrl || !apiKey) return res.status(404).send("Jellyfin not configured");
 
+  // Always strip client-supplied API keys / tokens and attach the server's key exclusively
   const rawQs = req.url.includes("?") ? req.url.slice(req.url.indexOf("?") + 1) : "";
-  const hasApiKey = /(?:^|&)api_key=/i.test(rawQs);
-  const separator = rawQs ? "&" : "";
-  const upstreamUrl = hasApiKey
-    ? `${baseUrl}/Videos/${itemId}/${subpath}?${rawQs}`
-    : `${baseUrl}/Videos/${itemId}/${subpath}?${rawQs}${separator}api_key=${encodeURIComponent(apiKey)}`;
+  const qsParams = new URLSearchParams(rawQs);
+  for (const k of Array.from(qsParams.keys())) {
+    if (/^(api_key|apikey|x-emby-token)$/i.test(k)) {
+      qsParams.delete(k);
+    }
+  }
+  qsParams.set("api_key", apiKey);
+  const upstreamUrl = `${baseUrl}/Videos/${itemId}/${subpath}?${qsParams.toString()}`;
 
   const controller = new AbortController();
   req.on("close", () => {
@@ -2814,14 +2826,15 @@ app.get("/api/jellyfin/hls/:itemId/*", requireAuth, async (req, res) => {
     res.setHeader("Cache-Control", isPlaylist ? "no-cache" : "public, max-age=3600");
 
     if (isPlaylist) {
-      // Strip Jellyfin API key from playlists returned to the browser; proxy re-attaches it server-side
+      // Strip Jellyfin API key / tokens from playlists returned to the browser; proxy re-attaches them server-side
       const rawPlaylist = await upstream.text();
       const sanitizedPlaylist = rawPlaylist
-        .replace(/([?&])(api_key|ApiKey)=[^&\s"'\r\n]+(&?)/gi, (_match, prefix, _key, suffix) => {
+        .replace(/([?&])(api_key|ApiKey|x-emby-token)=[^&\s"'\r\n]+(&?)/gi, (_match, prefix, _key, suffix) => {
           if (prefix === "?" && suffix === "&") return "?";
           if (prefix === "&" && suffix === "&") return "&";
           return "";
-        });
+        })
+        .replaceAll(apiKey, "");
       return res.send(sanitizedPlaylist);
     }
 
@@ -3075,7 +3088,7 @@ function matchesLocalGenre(item: MediaItem, genreFilter: string): boolean {
   });
 }
 
-app.get("/api/media/movies", async (req, res) => {
+app.get("/api/media/movies", requireAuth, async (req, res) => {
   const page = Math.max(1, parseInt(req.query.page as string) || 1);
   const sort = String(req.query.sort || "popular");
   const genre = String(req.query.genre || "").trim().toLowerCase();
@@ -3156,7 +3169,7 @@ app.get("/api/media/movies", async (req, res) => {
 });
 
 // Get TV Series catalog (TMDB /discover/tv with real sort, genre filter & live availability badges)
-app.get("/api/media/series", async (req, res) => {
+app.get("/api/media/series", requireAuth, async (req, res) => {
   const page = Math.max(1, parseInt(req.query.page as string) || 1);
   const sort = String(req.query.sort || "popular");
   const genre = String(req.query.genre || "").trim().toLowerCase();
@@ -3339,7 +3352,7 @@ app.post("/api/media/refresh/:type/:id", requireAdmin, async (req, res) => {
 });
 
 // Search Media endpoint (integrated with TMDB API directly with multi fallback)
-app.get("/api/media/search", async (req, res) => {
+app.get("/api/media/search", requireAuth, async (req, res) => {
   const query = req.query.q ? String(req.query.q).trim() : "";
   if (!query) {
     return res.json({ results: [] });
@@ -3466,7 +3479,7 @@ async function fetchJellyfinEpisodesForSeries(settings: AppSettings, seriesTitle
 }
 
 // Get Media Details from TMDB on-demand endpoint (with automatic credits & cross-checking status)
-app.get("/api/media/details", async (req, res) => {
+app.get("/api/media/details", requireAuth, async (req, res) => {
   const { type, id } = req.query;
   if (!type || !id) {
     return res.status(400).json({ error: "Type et ID requis" });
@@ -3800,11 +3813,19 @@ app.get("/api/media/details", async (req, res) => {
         status = isQueueItemErrored(qMatch) ? "error" : "downloading";
         progress = size > 0 ? Math.round(((size - sizeleft) / size) * 100) : 0;
       } else {
-        // 2. Check live Radarr movie status (hasFile vs monitored)
-        const rMovie = radarrMovies.find((m: any) => {
-          if (!isNaN(cleanTmdbIdNum) && m.tmdbId) return m.tmdbId === cleanTmdbIdNum;
-          return Boolean(m.title && m.title.toLowerCase() === titleLower);
-        });
+        // 2. Check live Radarr movie status (hasFile vs monitored) using strict identity matching
+        const releaseYear = detailsData?.release_date ? Number(String(detailsData.release_date).slice(0, 4)) : undefined;
+        const rMovie = radarrMovies.find((m: any) =>
+          matchesMovieIdentity(
+            {
+              tmdbId: !isNaN(cleanTmdbIdNum) ? cleanTmdbIdNum : undefined,
+              title: title || undefined,
+              originalTitle: detailsData?.original_title || undefined,
+              year: Number.isFinite(releaseYear) ? releaseYear : undefined,
+            },
+            m
+          )
+        );
         if (rMovie) {
           if (rMovie.hasFile) {
             status = "available";
@@ -3835,21 +3856,18 @@ app.get("/api/media/details", async (req, res) => {
 
     jEpCounts = fetchedEpCounts;
     const cleanIdNum = parseInt(cleanId);
-    const sSeries = sonarrSeries.find((s: any) => {
-      if (!isNaN(cleanIdNum) && s.tmdbId) {
-        return s.tmdbId === cleanIdNum;
-      }
-      if (!isNaN(cleanIdNum) && s.tvdbId === cleanIdNum) return true;
-      const tLower = (title || "").toLowerCase();
-      const origLower = String(detailsData?.original_name || "").toLowerCase();
-      const sTitleLower = (s.title || "").toLowerCase();
-      const altMatch = Array.isArray(s.alternateTitles) && s.alternateTitles.some((a: any) => (a.title || "").toLowerCase() === tLower);
-      return Boolean(
-        (sTitleLower && tLower && sTitleLower === tLower) ||
-        (sTitleLower && origLower && sTitleLower === origLower) ||
-        altMatch
-      );
-    });
+    const firstAirYear = detailsData?.first_air_date ? Number(String(detailsData.first_air_date).slice(0, 4)) : undefined;
+    const sSeries = sonarrSeries.find((s: any) =>
+      matchesSeriesIdentity(
+        {
+          tmdbId: !isNaN(cleanIdNum) ? cleanIdNum : undefined,
+          title: title || undefined,
+          originalTitle: detailsData?.original_name || undefined,
+          year: Number.isFinite(firstAirYear) ? firstAirYear : undefined,
+        },
+        s
+      )
+    );
     if (sSeries) {
       matchedSonarrSeries = sSeries;
       sonarrStats = sSeries.statistics;
@@ -4028,7 +4046,7 @@ app.get("/api/media/details", async (req, res) => {
 });
 
 // Get Media Credits (Cast and Crew)
-app.get("/api/media/credits", async (req, res) => {
+app.get("/api/media/credits", requireAuth, async (req, res) => {
   const { type, id } = req.query;
   if (!type || !id) {
     return res.status(400).json({ error: "Type et ID requis" });
@@ -4108,7 +4126,7 @@ app.get("/api/media/credits", async (req, res) => {
 });
 
 // Get Official YouTube Trailers from TMDB (FR preferred, EN fallback)
-app.get("/api/media/trailer", async (req, res) => {
+app.get("/api/media/trailer", requireAuth, async (req, res) => {
   const { type, id, title } = req.query;
   const mediaType = type === "tv" ? "tv" : "movie";
   const rawIdStr = String(id || "");
@@ -4227,7 +4245,7 @@ app.get("/api/media/trailer", async (req, res) => {
 });
 
 // Get Person Details
-app.get("/api/person/:personId", async (req, res) => {
+app.get("/api/person/:personId", requireAuth, async (req, res) => {
   const { personId } = req.params;
   const cleanId = parseInt(personId);
   if (isNaN(cleanId)) return res.status(400).json({ error: "ID personne invalide" });
@@ -4278,7 +4296,7 @@ app.get("/api/person/:personId", async (req, res) => {
 });
 
 // Get Person Combined Credits (Appearances in Movies & Series)
-app.get("/api/person/:personId/combined_credits", async (req, res) => {
+app.get("/api/person/:personId/combined_credits", requireAuth, async (req, res) => {
   const { personId } = req.params;
   const cleanId = parseInt(personId);
   if (isNaN(cleanId)) return res.status(400).json({ error: "ID personne invalide" });
@@ -4352,7 +4370,7 @@ app.get("/api/person/:personId/combined_credits", async (req, res) => {
 });
 
 // Get TMDB Collection / Saga Details
-app.get("/api/collection/:id", async (req, res) => {
+app.get("/api/collection/:id", requireAuth, async (req, res) => {
   const { id } = req.params;
   const db = getDB();
   const collectionId = parseInt(id);
@@ -4486,7 +4504,7 @@ app.get("/api/collection/:id", async (req, res) => {
 });
 
 // Get Season Episodes details for TV series
-app.get("/api/media/tv/:id/season/:seasonNumber", async (req, res) => {
+app.get("/api/media/tv/:id/season/:seasonNumber", requireAuth, async (req, res) => {
   const { id, seasonNumber } = req.params;
   const db = getDB();
   const cleanId = String(id).replace("tv_", "").replace("movie_", "").replace("jellyfin_", "");
@@ -4581,11 +4599,15 @@ app.get("/api/media/tv/:id/season/:seasonNumber", async (req, res) => {
         if (!db.settings.sonarrEnabled) return;
         try {
           const sonarrSeries = await fetchSonarrSeries(db.settings);
-          const sSeries = sonarrSeries.find((s: any) => {
-            if (!isNaN(cleanIdNum) && s.tmdbId) return s.tmdbId === cleanIdNum;
-            if (!isNaN(cleanIdNum) && s.tvdbId === cleanIdNum) return true;
-            return Boolean(s.title && title && s.title.toLowerCase() === title.toLowerCase());
-          });
+          const sSeries = sonarrSeries.find((s: any) =>
+            matchesSeriesIdentity(
+              {
+                tmdbId: !isNaN(cleanIdNum) ? cleanIdNum : undefined,
+                title: title || undefined,
+              },
+              s
+            )
+          );
           if (sSeries && sSeries.id) {
             const epRes = await fetch(`${db.settings.sonarrUrl.replace(/\/$/, '')}/api/v3/episode?seriesId=${sSeries.id}&seasonNumber=${sNum}`, {
               headers: { "X-Api-Key": db.settings.sonarrApiKey || "" },
@@ -4605,8 +4627,13 @@ app.get("/api/media/tv/:id/season/:seasonNumber", async (req, res) => {
           const sqliteDB = await getSQLiteDB();
           const allSeries = dbGetSeries(sqliteDB, 5000, 0);
           const localSeries = allSeries.find((s: any) =>
-            (!isNaN(cleanIdNum) && String(s.tmdbId) === String(cleanIdNum)) ||
-            (title && s.title && s.title.toLowerCase() === title.toLowerCase())
+            matchesSeriesIdentity(
+              {
+                tmdbId: !isNaN(cleanIdNum) ? cleanIdNum : undefined,
+                title: title || undefined,
+              },
+              s
+            )
           );
           const jfSeriesId = (localSeries as any)?.jellyfinId ||
             (localSeries?.id?.startsWith("jellyfin_") ? localSeries.id.replace("jellyfin_", "") : null);
@@ -4662,7 +4689,7 @@ app.get("/api/media/tv/:id/season/:seasonNumber", async (req, res) => {
 });
 
 // Get Similar / Recommended Media for a specific title (with cross-referenced status)
-app.get("/api/media/similar", async (req, res) => {
+app.get("/api/media/similar", requireAuth, async (req, res) => {
   const { type, id, title } = req.query;
   const pageNum = parseInt(String(req.query.page || "1")) || 1;
   const db = getDB();

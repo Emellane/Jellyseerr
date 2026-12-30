@@ -513,6 +513,12 @@ export function WebVideoPlayer({
     }
   }, [isPlaying, openMenu]);
 
+  useEffect(() => {
+    return () => {
+      if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
+    };
+  }, []);
+
   // Fullscreen listener
   useEffect(() => {
     const onFsChange = () => {

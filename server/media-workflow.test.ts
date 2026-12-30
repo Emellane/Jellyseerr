@@ -266,6 +266,12 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
       if (url.pathname.endsWith("/Items") || url.pathname === "/Items") {
         return sendJson(res, 200, { Items: mockState.jellyfin.items, TotalRecordCount: mockState.jellyfin.items.length });
       }
+      if (url.pathname.startsWith("/Videos/") && url.pathname.endsWith(".m3u8")) {
+        res.writeHead(200, { "Content-Type": "application/vnd.apple.mpegurl" });
+        const qKey = url.searchParams.get("api_key") || "missing";
+        res.end(`#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000\nmain.m3u8?api_key=${qKey}&PlaySessionId=abc\n`);
+        return;
+      }
       return sendJson(res, 200, {});
     });
 
@@ -3365,5 +3371,86 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
     assert.equal(byTitle.get("QBit Error")?.stateCategory, "error");
     assert.equal(byTitle.get("QBit Error")?.stateLabel, "Erreur torrent");
     assert.equal(byTitle.get("QBit Error")?.timeleft, "Erreur détectée");
+  });
+
+  // Scenario 61: HLS proxy hardens subpath traversal, MediaSourceId, api_key override, and strips API key from playlists
+  it("61. GET /api/jellyfin/hls rejects traversal & invalid MediaSourceId and strips API key from playlists", async () => {
+    const t1 = await apiFetch("/api/jellyfin/hls/jf-1/%2e%2e%2fUsers");
+    assert.equal(t1.status, 400, "Encoded ../ traversal must be rejected with 400");
+
+    const t2 = await apiFetch("/api/jellyfin/hls/jf-1/sub%2fmain.m3u8");
+    assert.equal(t2.status, 400, "Encoded slash subpath must be rejected with 400");
+
+    const t3 = await apiFetch("/api/jellyfin/hls/jf-1/sub%5cmain.m3u8");
+    assert.equal(t3.status, 400, "Encoded backslash subpath must be rejected with 400");
+
+    const badMs = await apiFetch("/api/jellyfin/hls/jf-1/master.m3u8?MediaSourceId=../admin");
+    assert.equal(badMs.status, 400, "Malformed MediaSourceId on HLS must be rejected with 400");
+
+    const playlist = await apiFetch("/api/jellyfin/hls/jf-1/master.m3u8?MediaSourceId=src_1234&api_key=attacker");
+    assert.equal(playlist.status, 200, "Valid HLS playlist request should succeed");
+    const bodyText = String(playlist.json || "");
+    assert.ok(!/api_key=/i.test(bodyText), "Playlist must NOT expose api_key query param");
+    assert.ok(!bodyText.includes("mock-jf-key"), "Playlist must NOT expose server Jellyfin API key");
+    assert.ok(!bodyText.includes("attacker"), "Client-supplied api_key must be stripped before upstream call");
+  });
+
+  // Scenario 62: Strict identity matching on /api/media/details and /api/media/tv/:id/season/:seasonNumber
+  it("62. /api/media/details and TV season endpoints reject tvdbId==tmdbId collisions", async () => {
+    mockState.sonarr.series = [
+      {
+        id: 701,
+        tvdbId: 32605,
+        tmdbId: 999000,
+        title: "Unrelated Old Series",
+        year: 1995,
+        monitored: true,
+        statistics: { episodeFileCount: 10, totalEpisodeCount: 10, percentOfEpisodes: 100 },
+        seasons: [{ seasonNumber: 1, monitored: true, statistics: { episodeFileCount: 10, totalEpisodeCount: 10 } }],
+      },
+    ];
+
+    const detailRes = await apiFetch("/api/media/details?id=tv_32605&type=tv&title=Looney%20Tunes%20Show");
+    assert.equal(detailRes.status, 200);
+    assert.notEqual(
+      detailRes.json?.status,
+      "available",
+      "tvdbId==tmdbId collision must NOT mark another series available in /api/media/details"
+    );
+
+    const seasonRes = await apiFetch("/api/media/tv/32605/season/1?title=Looney%20Tunes%20Show");
+    assert.ok(seasonRes.status === 200 || seasonRes.status === 404 || seasonRes.status === 502);
+    if (seasonRes.status === 200 && Array.isArray(seasonRes.json?.episodes)) {
+      const anyAvailable = seasonRes.json.episodes.some((ep: any) => ep.status === "available" || ep.available);
+      assert.equal(anyAvailable, false, "Collision series episodes must NOT appear available");
+    }
+  });
+
+  // Scenario 63: Catalog and image proxy routes reject unauthenticated requests with 401
+  it("63. catalog and image proxy routes require authentication (401 without session)", async () => {
+    const publicEndpoints = [
+      "/api/media/discover",
+      "/api/media/trending",
+      "/api/media/recently-added",
+      "/api/media/movies",
+      "/api/media/series",
+      "/api/media/search?q=dune",
+      "/api/media/details?id=movie_438631&type=movie",
+      "/api/media/arr-image?path=/MediaCover/1/poster.jpg&source=radarr",
+      "/api/media/poster?type=movie&tmdbId=438631",
+      "/api/person/123",
+      "/api/collection/726871",
+    ];
+    for (const p of publicEndpoints) {
+      const res = await fetch(`${baseUrl}${p}`);
+      assert.equal(res.status, 401, `Expected 401 without session on ${p}, got ${res.status}`);
+    }
+    // Login & health endpoints must stay reachable without a session
+    const healthRes = await fetch(`${baseUrl}/api/v1/health`);
+    assert.equal(healthRes.status, 200);
+    const authMeRes = await fetch(`${baseUrl}/api/auth/me`);
+    assert.ok(authMeRes.status === 200 || authMeRes.status === 401);
+    const pubSettingsRes = await fetch(`${baseUrl}/api/settings/public`);
+    assert.equal(pubSettingsRes.status, 401, "/api/settings/public intentionally requires auth");
   });
 });
