@@ -239,7 +239,7 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
         return 'border-l-blue-500';
       case 'pending':
       case 'error':
-        return 'border-l-amber-500';
+        return 'border-l-rose-500';
       case 'declined':
         return 'border-l-rose-500';
       default:
@@ -265,8 +265,8 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
         );
       case 'error':
         return (
-          <span className="px-2.5 py-1 rounded-md bg-amber-500/15 border border-amber-500/35 text-amber-300 font-mono font-bold text-[11px] flex items-center gap-1.5">
-            <AlertTriangle size={12} className="text-amber-400 shrink-0" />
+          <span className="px-2.5 py-1 rounded-md bg-rose-500/15 border border-rose-500/35 text-rose-300 font-mono font-bold text-[11px] flex items-center gap-1.5">
+            <AlertTriangle size={12} className="text-rose-400 shrink-0" />
             <span>{t('status.error')} {progress ? `${progress}%` : ''}</span>
           </span>
         );

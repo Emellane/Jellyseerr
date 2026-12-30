@@ -1,5 +1,6 @@
 ﻿import React, { useState } from 'react';
 import { PosterGridSkeleton } from './Skeleton';
+import { StatusDot } from './StatusBadge';
 import { getTmdbPosterSrc, getTmdbPosterSrcSet, POSTER_SIZES } from '../utils/imagePerf';
 import { 
   ArrowLeft, 
@@ -53,6 +54,7 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
 }) => {
   const { t, lang } = useI18n();
   const [selectedGenre, setSelectedGenre] = useState<string | null>(null);
+  const [typeFilter, setTypeFilter] = useState<'all' | 'movie' | 'tv'>('all');
 
   // Helper to cross-reference item status with live user requests
   const getEffectiveStatus = (item: MediaItem) => {
@@ -97,7 +99,9 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
     });
   };
 
-  const filteredResults = searchResults.filter(item => matchesGenre(item, selectedGenre));
+  const filteredResults = searchResults.filter(
+    (item) => (typeFilter === 'all' || item.type === typeFilter) && matchesGenre(item, selectedGenre)
+  );
 
   return (
     <div className="space-y-6 pb-16 text-zinc-100 font-sans text-left">
@@ -121,6 +125,26 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
                 </span>
               )}
             </h1>
+            <div className="flex items-center gap-1.5 mt-2">
+              {([
+                { id: 'all', label: t('common.all') },
+                { id: 'movie', label: t('common.movies') },
+                { id: 'tv', label: t('common.seriesPlural') },
+              ] as const).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setTypeFilter(opt.id)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
+                    typeFilter === opt.id
+                      ? 'bg-white text-zinc-950 border-white'
+                      : 'bg-[#111113] text-zinc-400 border-zinc-800 hover:text-white hover:border-zinc-600'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
@@ -239,34 +263,8 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
                     </span>
                   </div>
 
-                  {/* Top-right Circular Status Dot */}
-                  <div className="absolute top-2.5 right-2.5 z-20">
-                    {isAvailable ? (
-                      <div className="flex items-center justify-center bg-emerald-500 text-slate-950 w-5.5 h-5.5 rounded-full shadow-lg border border-emerald-400/40" title={t('status.available')}>
-                        <Check size={12} strokeWidth={3.5} />
-                      </div>
-                    ) : isPartiallyAvailable ? (
-                      <div className="flex items-center justify-center bg-amber-500 text-zinc-950 w-5.5 h-5.5 rounded-full shadow-lg border border-amber-300/60" title={t('status.partially_available')}>
-                        <Clock size={11} strokeWidth={3} />
-                      </div>
-                    ) : isError ? (
-                      <div className="flex items-center justify-center bg-amber-500 text-zinc-950 w-5.5 h-5.5 rounded-full shadow-lg border border-amber-300/60" title={t('status.error')}>
-                        <AlertTriangle size={11} strokeWidth={3} />
-                      </div>
-                    ) : isDownloading ? (
-                      <div className="flex items-center justify-center bg-blue-500 text-white w-5.5 h-5.5 rounded-full shadow-lg border border-blue-300/50" title={t('status.downloading')}>
-                        <Loader2 size={11} strokeWidth={3} className="animate-spin" />
-                      </div>
-                    ) : isPendingOrApproved ? (
-                      <div className="flex items-center justify-center bg-zinc-900/95 text-zinc-200 w-5.5 h-5.5 rounded-full shadow-lg border border-zinc-700" title={t('status.requested')}>
-                        <Clock size={11} strokeWidth={3} />
-                      </div>
-                    ) : isDeclined ? (
-                      <div className="flex items-center justify-center bg-rose-500 text-white w-5.5 h-5.5 rounded-full shadow-lg border border-rose-400/40" title={t('status.declined')}>
-                        <X size={11} strokeWidth={3} />
-                      </div>
-                    ) : null}
-                  </div>
+                  {/* Unified Top-right Circular Status Dot */}
+                  <StatusDot status={status} className="absolute top-2.5 right-2.5 z-20" />
 
                   {/* Hover Overlay */}
                   <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/20 to-transparent opacity-0 group-hover:opacity-100 transition-opacity p-3 flex flex-col justify-end z-10">
@@ -284,6 +282,14 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
                 <p className="mt-2 text-xs font-semibold text-zinc-200 leading-snug line-clamp-2 group-hover:text-white transition-colors">
                   {item.title}
                 </p>
+                <div className="flex items-center justify-between text-[10px] text-zinc-400 font-mono mt-0.5">
+                  <span>{item.releaseDate ? item.releaseDate.substring(0, 4) : '—'}</span>
+                  {item.rating > 0 && (
+                    <span className="text-amber-400 inline-flex items-center gap-0.5">
+                      <Star size={9} className="fill-amber-400 text-amber-400" /> {item.rating.toFixed(1)}
+                    </span>
+                  )}
+                </div>
               </div>
             );
           })}

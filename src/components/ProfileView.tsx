@@ -41,6 +41,7 @@ import {
   fetchUserFollows,
   removeUserFollow,
 } from '../utils/follows';
+import { StatusPill, StatusDot } from './StatusBadge';
 
 interface ProfileViewProps {
   currentUser: UserType;
@@ -300,59 +301,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     setTimeout(() => setSavedNotice(false), 2000);
   };
 
-  const renderStatusPill = (status: string, progress?: number) => {
-    switch (status) {
-      case 'available':
-        return (
-          <span className="px-2 py-0.5 rounded-md bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 font-mono font-bold text-[10px] inline-flex items-center gap-1">
-            <CheckCircle size={11} className="text-emerald-400" />
-            <span>{t('status.available')}</span>
-          </span>
-        );
-      case 'partially_available':
-        return (
-          <span className="px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/35 text-amber-300 font-mono font-bold text-[10px] inline-flex items-center gap-1">
-            <Clock size={11} className="text-amber-400" />
-            <span>{t('status.partial')}</span>
-          </span>
-        );
-      case 'downloading':
-        return (
-          <span className="px-2 py-0.5 rounded-md bg-blue-500/15 border border-blue-500/35 text-blue-300 font-mono font-bold text-[10px] inline-flex items-center gap-1">
-            <Download size={11} className="text-blue-400" />
-            <span>{t('status.downloading')} {progress ? `${progress}%` : ''}</span>
-          </span>
-        );
-      case 'error':
-        return (
-          <span className="px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/35 text-amber-300 font-mono font-bold text-[10px] inline-flex items-center gap-1">
-            <AlertTriangle size={11} className="text-amber-400" />
-            <span>{t('status.error')}</span>
-          </span>
-        );
-      case 'pending':
-        return (
-          <span className="px-2 py-0.5 rounded-md bg-amber-500/10 border border-amber-500/30 text-amber-300 font-mono font-bold text-[10px] inline-flex items-center gap-1">
-            <Clock size={11} className="text-amber-400" />
-            <span>{t('status.pending')}</span>
-          </span>
-        );
-      case 'declined':
-        return (
-          <span className="px-2 py-0.5 rounded-md bg-rose-500/10 border border-rose-500/30 text-rose-300 font-mono font-bold text-[10px] inline-flex items-center gap-1">
-            <X size={11} className="text-rose-400" />
-            <span>{t('status.declined')}</span>
-          </span>
-        );
-      default:
-        return (
-          <span className="px-2 py-0.5 rounded-md bg-zinc-800 border border-zinc-700 text-zinc-200 font-mono font-bold text-[10px] inline-flex items-center gap-1">
-            <Check size={11} />
-            <span>{t('status.approved')}</span>
-          </span>
-        );
-    }
-  };
+  const renderStatusPill = (status: string, progress?: number) => (
+    <StatusPill status={status} progress={progress} />
+  );
 
   const permissionsList = [
     { key: 'canRequest', label: t('profile.permRequest'), active: Boolean(currentUser.permissions?.canRequest) },
@@ -828,39 +779,26 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </div>
       )}
 
-      {/* TAB 2: WATCHLIST & FOLLOWS */}
+      {/* TAB 2: WATCHLIST & FOLLOWS (no duplicate inner tab bar!) */}
       {subTab === 'watchlist' && (
-        <div className="bg-[#111113] border border-zinc-800 rounded-2xl p-5 space-y-5">
-          {/* Header with View Mode Switch (Films & Séries vs Abonnements) */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-1.5 bg-[#09090b] p-1 rounded-xl border border-zinc-800 w-fit">
-              <button
-                type="button"
-                onClick={() => setWatchlistViewMode('media')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
-                  watchlistViewMode === 'media'
-                    ? 'bg-white text-zinc-950'
-                    : 'text-zinc-400 hover:text-white'
-                }`}
-              >
-                <Bookmark size={13} />
-                <span>{lang === 'en' ? 'Movies & Series' : 'Films & Séries'}</span>
-                <span className="font-mono text-[10px] opacity-75">({watchlist.length})</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setWatchlistViewMode('follows')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
-                  watchlistViewMode === 'follows'
-                    ? 'bg-white text-zinc-950'
-                    : 'text-zinc-400 hover:text-white'
-                }`}
-              >
-                <Bell size={13} />
-                <span>{lang === 'en' ? 'Subscriptions' : 'Abonnements'}</span>
-                <span className="font-mono text-[10px] opacity-75">({follows.length})</span>
-              </button>
-            </div>
+        <div className="bg-[#111113] border border-zinc-800/90 rounded-2xl p-5 space-y-5">
+          {/* Header */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-sm font-bold text-white flex items-center gap-2">
+              {watchlistViewMode === 'media' ? (
+                <>
+                  <Bookmark size={15} className="text-zinc-400" />
+                  <span>{t('profile.watchlistTitle')}</span>
+                  <span className="text-[11px] font-mono text-zinc-500">({watchlist.length})</span>
+                </>
+              ) : (
+                <>
+                  <Bell size={15} className="text-zinc-400" />
+                  <span>{lang === 'en' ? 'My subscriptions' : 'Mes abonnements'}</span>
+                  <span className="text-[11px] font-mono text-zinc-500">({follows.length})</span>
+                </>
+              )}
+            </h2>
 
             {watchlistViewMode === 'media' && watchlist.length > 0 && (
               <button
@@ -972,43 +910,22 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                             {item.type === 'movie' ? t('common.movieUpper') : t('common.seriesUpper')}
                           </span>
 
-                          {/* Status Indicator */}
-                          {item.status === 'available' && (
-                            <span
-                              className="absolute bottom-2 right-2 z-20 w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center shadow-lg border border-emerald-300/40"
-                              title={t('status.available')}
-                            >
-                              <Check size={11} strokeWidth={3} />
-                            </span>
-                          )}
-                          {item.status === 'partially_available' && (
-                            <span
-                              className="absolute bottom-2 right-2 z-20 w-5 h-5 rounded-full bg-amber-500 text-zinc-950 flex items-center justify-center shadow-lg border border-amber-300/60 text-[10px] font-bold"
-                              title={t('status.partial')}
-                            >
-                              ½
-                            </span>
-                          )}
-                          {(item.status === 'pending' || item.status === 'approved' || item.status === 'requested' || item.status === 'downloading') && (
-                            <span
-                              className="absolute bottom-2 right-2 z-20 w-5 h-5 rounded-full bg-zinc-900 text-white flex items-center justify-center shadow-lg border border-zinc-600"
-                              title={t('status.pending')}
-                            >
-                              <Clock size={11} />
-                            </span>
-                          )}
+                          {/* Unified Status Badge (top-right, matching all catalog pages) */}
+                          <StatusDot status={item.status} className="absolute top-2 right-2 z-20" />
 
+                          {/* Remove button (always accessible on touchscreens) */}
                           <button
                             type="button"
                             onClick={(e) => handleRemoveWatchlistItem(e, item)}
                             title={t('profile.removeFromWatchlist')}
-                            className="absolute top-2 right-2 z-30 p-1.5 rounded-lg bg-black/80 hover:bg-rose-500/80 border border-zinc-700 text-zinc-200 hover:text-white opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                            aria-label={t('profile.removeFromWatchlist')}
+                            className="absolute bottom-2 right-2 z-30 p-1.5 rounded-lg bg-black/85 hover:bg-rose-500/90 border border-zinc-700 text-zinc-200 hover:text-white opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity cursor-pointer"
                           >
                             <X size={11} />
                           </button>
 
                           {canQuickRequest && (
-                            <div className="absolute inset-x-0 bottom-0 p-2 bg-gradient-to-t from-black/95 via-black/60 to-transparent opacity-0 group-hover:opacity-100 transition-opacity z-20">
+                            <div className="absolute inset-x-0 bottom-0 p-2 pr-10 bg-gradient-to-t from-black/95 via-black/60 to-transparent opacity-0 group-hover:opacity-100 transition-opacity z-20">
                               <button
                                 type="button"
                                 onClick={(e) => {

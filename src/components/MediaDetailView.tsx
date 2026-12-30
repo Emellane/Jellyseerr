@@ -27,6 +27,7 @@ import { MediaItem, AppSettings, MediaRequest, CollectionItem } from '../types';
 import ManageMediaModal from './ManageMediaModal';
 import { CastSlider } from './CastSlider';
 import { SagaSkeleton, CarouselSkeleton } from './Skeleton';
+import { StatusDot } from './StatusBadge';
 import { InteractiveSearchModal } from './InteractiveSearchModal';
 import { useI18n } from '../i18n';
 import { schedulePlaybackPrefetch, cancelPendingPlaybackPrefetch } from '../lib/playbackPrefetch';
@@ -1429,56 +1430,50 @@ export default function MediaDetailView({
                                   });
                                 }
                               }}
-                              className={`group relative aspect-[2/3] rounded-xl overflow-hidden skeleton-shimmer border transition-colors duration-150 ${
+                              className={`group flex flex-col gap-1.5 ${isCurrent ? '' : 'cursor-pointer'}`}
+                            >
+                              <div className={`relative aspect-[2/3] rounded-xl overflow-hidden bg-[#09090b] border transition-colors duration-150 ${
                                 isCurrent
                                   ? 'border-white/70 shadow-lg shadow-black/50 ring-1 ring-white/30'
-                                  : 'border-zinc-800 hover:border-zinc-500 cursor-pointer'
-                              }`}
-                            >
-                              <img
-                                src={part.posterUrl ? getTmdbPosterSrc(part.posterUrl, 'w342') : 'https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=300&q=75&auto=format'}
-                                srcSet={getTmdbPosterSrcSet(part.posterUrl)}
-                                sizes={POSTER_SIZES}
-                                alt={part.title}
-                                loading="lazy"
-                                decoding="async"
-                                className="w-full h-full object-cover"
-                              />
+                                  : 'border-zinc-800 group-hover:border-zinc-500'
+                              }`}>
+                                {part.posterUrl ? (
+                                  <img
+                                    src={getTmdbPosterSrc(part.posterUrl, 'w342')}
+                                    srcSet={getTmdbPosterSrcSet(part.posterUrl)}
+                                    sizes={POSTER_SIZES}
+                                    alt={part.title}
+                                    loading="lazy"
+                                    decoding="async"
+                                    className="w-full h-full object-cover"
+                                  />
+                                ) : (
+                                  <div className="w-full h-full flex flex-col items-center justify-center text-zinc-600 gap-1.5 p-2 text-center">
+                                    <Plus size={20} className="opacity-40" />
+                                    <span className="text-[10px] font-mono">
+                                      {lang === 'en' ? 'No poster' : 'Affiche indisponible'}
+                                    </span>
+                                  </div>
+                                )}
 
-                              <div className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-black/85 backdrop-blur-md text-[9px] font-black text-zinc-100 font-mono border border-zinc-700 z-20">
-                                #{idx + 1}
-                              </div>
-
-                              <div className="absolute top-2 right-2 z-20">
-                                {isAvailable ? (
-                                  <div className="h-5.5 w-5.5 rounded-full bg-emerald-500 text-zinc-950 flex items-center justify-center shadow-md border border-emerald-300/60" title={t('status.available')}>
-                                    <Check size={12} strokeWidth={3.5} />
-                                  </div>
-                                ) : isDownloading ? (
-                                  <div className="h-5.5 w-5.5 rounded-full bg-blue-500 text-white border border-blue-300/50 flex items-center justify-center shadow-md" title={t('status.downloading')}>
-                                    <Loader2 size={11} className="animate-spin" />
-                                  </div>
-                                ) : isPendingOrApproved ? (
-                                  <div className="h-5.5 w-5.5 rounded-full bg-zinc-900/95 text-white border border-zinc-700 flex items-center justify-center shadow-md" title={t('status.requested')}>
-                                    <Clock size={11} />
-                                  </div>
-                                ) : isDeclined ? (
-                                  <div className="h-5.5 w-5.5 rounded-full bg-rose-500 text-white border border-rose-400/50 flex items-center justify-center shadow-md" title={t('status.declined')}>
-                                    <X size={11} strokeWidth={3} />
-                                  </div>
-                                ) : null}
-                              </div>
-
-                              {isCurrent && (
-                                <div className="absolute inset-x-0 bottom-0 py-1 bg-black/80 backdrop-blur-md text-[9px] font-extrabold text-white text-center uppercase tracking-wider z-20 border-t border-white/15">
-                                  {t('detail.currentMovie')}
+                                <div className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-black/85 backdrop-blur-md text-[9px] font-black text-zinc-100 font-mono border border-zinc-700 z-20">
+                                  #{idx + 1}
                                 </div>
-                              )}
 
-                              {/* Hover Overlay */}
-                              <div className={`absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-transparent opacity-0 group-hover:opacity-100 transition-opacity p-2.5 flex flex-col justify-end z-10 text-left ${isCurrent ? 'pb-7' : ''}`}>
-                                <p className="text-xs font-bold text-white line-clamp-2 leading-tight">{part.title}</p>
-                                <div className="flex items-center justify-between text-[10px] text-zinc-300 font-mono mt-1">
+                                <StatusDot status={effectiveStatus} className="absolute top-2 right-2 z-20" />
+
+                                {isCurrent && (
+                                  <div className="absolute inset-x-0 bottom-0 py-1 bg-black/85 backdrop-blur-md text-[9px] font-extrabold text-white text-center uppercase tracking-wider z-20 border-t border-white/15">
+                                    {t('detail.currentMovie')}
+                                  </div>
+                                )}
+                              </div>
+
+                              <div className="px-0.5 space-y-0.5 text-left">
+                                <p className="text-xs font-semibold text-zinc-100 group-hover:text-white line-clamp-2 leading-tight">
+                                  {part.title}
+                                </p>
+                                <div className="flex items-center justify-between text-[10px] text-zinc-400 font-mono">
                                   <span>{partYear}</span>
                                   {part.rating && part.rating > 0 && (
                                     <span className="text-amber-400 font-bold">★ {part.rating.toFixed(1)}</span>

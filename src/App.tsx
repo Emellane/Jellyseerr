@@ -25,7 +25,7 @@ import {
   UserPlus,
   UserCheck, 
   Lock, 
-  Unlock, 
+  LogOut, 
   Filter, 
   Smile, 
   Orbit, 
@@ -52,7 +52,8 @@ import { useI18n } from './i18n';
 import { getTmdbPosterSrc, getTmdbPosterSrcSet, POSTER_SIZES, prefetchPosters, isPlaceholderPosterUrl } from './utils/imagePerf';
 import { cachedFetchJson, invalidateClientCache } from './utils/clientCache';
 import DiscoverView from './components/DiscoverView';
-import { PageSuspenseSkeleton } from './components/Skeleton';
+import { PageSuspenseSkeleton, ListRowsSkeleton } from './components/Skeleton';
+import { StatusDot } from './components/StatusBadge';
 
 const MediaDetailView = lazy(() => import('./components/MediaDetailView'));
 const RequestModal = lazy(() => import('./components/RequestModal'));
@@ -1511,10 +1512,15 @@ export default function App() {
                   <Hexagon className="text-white fill-white shrink-0" size={20} />
                   <div>
                     <h2 className="text-base font-extrabold text-white tracking-tight">Jellyseerr</h2>
-                    <p className="text-[9px] text-zinc-500 font-mono uppercase tracking-widest">Media Gateway</p>
+                    <p className="text-[9px] text-zinc-400 font-mono uppercase tracking-widest">Media Gateway</p>
                   </div>
                 </div>
-                <button onClick={() => setMobileSidebarOpen(false)} className="text-gray-400 hover:text-white">
+                <button
+                  type="button"
+                  onClick={() => setMobileSidebarOpen(false)}
+                  aria-label="Fermer le menu"
+                  className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-900 transition-colors cursor-pointer"
+                >
                   <X size={18} />
                 </button>
               </div>
@@ -1628,17 +1634,9 @@ export default function App() {
                       </span>
                     </div>
                   </button>
-                  <button
-                    type="button"
-                    onClick={toggleLang}
-                    className="h-8 px-2.5 rounded-lg bg-[#09090b] border border-zinc-800 hover:border-zinc-600 text-[11px] font-mono font-bold text-zinc-200 hover:text-white transition-colors cursor-pointer shrink-0"
-                    title={t('nav.switchLanguage')}
-                  >
-                    {lang.toUpperCase()}
-                  </button>
                 </div>
-                <button onClick={logout} className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-[#111113] border border-zinc-800 hover:bg-rose-950/20 hover:border-rose-900/30 text-rose-400 text-xs font-semibold transition-all">
-                  <Unlock size={14} /> {t('nav.logout')}
+                <button onClick={logout} className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-[#111113] border border-zinc-800 hover:bg-rose-950/20 hover:border-rose-900/30 text-rose-400 text-xs font-semibold transition-all cursor-pointer">
+                  <LogOut size={14} /> {t('nav.logout')}
                 </button>
               </div>
             </motion.div>
@@ -1698,7 +1696,7 @@ export default function App() {
                 const Icon = navItem.icon;
                 const isActive = selectedMedia
                   ? navItem.id === (selectedMedia.type === 'movie' ? 'movies' : 'series')
-                  : activeTab === navItem.id;
+                  : !searchResults && !selectedGenreView && !selectedPersonId && !selectedCollectionId && activeTab === navItem.id;
                 return (
                   <button
                     key={navItem.id}
@@ -1792,9 +1790,10 @@ export default function App() {
                 <button
                   onClick={logout}
                   title={t('nav.logout')}
+                  aria-label={t('nav.logout')}
                   className="p-1.5 rounded-lg bg-[#111113] hover:bg-zinc-800 border border-zinc-800 text-zinc-400 hover:text-rose-400 transition-all cursor-pointer"
                 >
-                  <Unlock size={13} />
+                  <LogOut size={13} />
                 </button>
               </div>
             </div>
@@ -1803,7 +1802,7 @@ export default function App() {
 
         {/* Primary Screen viewport content */}
         <main className="relative z-10 flex-1 max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-6 w-full">
-          <Suspense fallback={<PageSuspenseSkeleton />}>
+          <Suspense fallback={activeTab === 'downloads' || activeTab === 'requests' ? <ListRowsSkeleton count={6} /> : <PageSuspenseSkeleton />}>
           {selectedMedia ? (
             <MediaDetailView
               media={selectedMedia}
@@ -1944,106 +1943,31 @@ export default function App() {
           )}
 
           {(activeTab === 'movies' || activeTab === 'series') && (
-            <div className="space-y-8">
-            
-            {/* Search Frame Section */}
-            <div className="bg-[#111113] border border-zinc-800 p-6 rounded-2xl shadow-xl flex flex-col md:flex-row items-center justify-between gap-6">
-              <div className="space-y-1.5 text-left w-full md:max-w-md">
-                <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest font-mono">{t('catalog.badge')}</span>
-                <h2 className="text-xl font-bold text-white tracking-tight">{t('catalog.headline')}</h2>
-                <p className="text-xs text-zinc-400 leading-relaxed">
-                  {t('catalog.description')}
-                </p>
+            <div className="space-y-4">
+            {/* Compact Header Bar (title + sort + available toggle directly at top!) */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-left">
+              <div className="flex items-center gap-3 min-w-0">
+                <h1 className="text-2xl sm:text-3xl font-extrabold text-white font-sans tracking-tight">
+                  {activeTab === 'movies' ? t('nav.movies') : t('nav.series')}
+                </h1>
+                {selectedGenre && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedGenre(null)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-600 text-[11px] font-semibold text-zinc-100 transition-colors cursor-pointer"
+                  >
+                    <span>{t(`genre.${selectedGenre}`, { defaultValue: selectedGenre })}</span>
+                    <X size={11} />
+                  </button>
+                )}
               </div>
 
-              <form onSubmit={handleSearch} className="w-full md:flex-1 sm:min-w-[260px] relative flex items-center mt-2 md:mt-0">
-                <div className="relative flex-1">
-                  <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none">
-                    {isSearching ? <Loader2 size={16} className="animate-spin text-zinc-300" /> : <Search size={16} />}
-                  </span>
-                  <input
-                    type="text"
-                    placeholder={t('catalog.inputPlaceholder')}
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    className="w-full bg-[#09090b] border border-zinc-800 rounded-xl py-3 pl-10 pr-10 text-sm text-zinc-100 focus:outline-none focus:border-zinc-500 placeholder-zinc-500 transition-all font-sans"
-                  />
-                  {searchQuery && (
-                    <button
-                      type="button"
-                      onClick={clearSearch}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white hover:bg-zinc-800 p-1 rounded-md cursor-pointer"
-                      title={t('nav.clearSearch')}
-                    >
-                      <X size={14} />
-                    </button>
-                  )}
-                </div>
-              </form>
-            </div>
-
-            {/* Genre Filter Bar */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#111113]/60 border border-zinc-800 p-3.5 rounded-xl backdrop-blur-sm text-left">
-              <div className="flex items-center gap-2">
-                <Filter size={14} className="text-zinc-300" />
-                <span className="text-xs font-semibold text-gray-300">{t('catalog.filterByGenre')}</span>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {[
-                  { label: t('common.all'), value: null, icon: Layers },
-                  { label: t('genre.Action'), value: 'Action', icon: Flame },
-                  { label: t('genre.Aventure'), value: 'Aventure', icon: Compass },
-                  { label: t('genre.Animation'), value: 'Animation', icon: Sparkles },
-                  { label: t('genre.Comédie'), value: 'Comédie', icon: Smile },
-                  { label: t('genre.Crime'), value: 'Crime', icon: ShieldAlert },
-                  { label: t('genre.Documentaire'), value: 'Documentaire', icon: BookOpen },
-                  { label: t('genre.Drame'), value: 'Drame', icon: Clapperboard },
-                  { label: t('genre.Famille'), value: 'Famille', icon: Users },
-                  { label: t('genre.Fantastique'), value: 'Fantastique', icon: Wand2 },
-                  { label: t('genre.Guerre'), value: 'Guerre', icon: Swords },
-                  ...(activeTab === 'movies' ? [{ label: t('genre.Histoire'), value: 'Histoire', icon: Landmark }] : []),
-                  { label: t('genre.Horreur'), value: 'Horreur', icon: Ghost },
-                  ...(activeTab === 'movies' ? [{ label: t('genre.Musique'), value: 'Musique', icon: Music }] : []),
-                  { label: t('genre.Mystère'), value: 'Mystère', icon: Search },
-                  { label: t('genre.Romance'), value: 'Romance', icon: Heart },
-                  { label: t('genre.Sci-Fi'), value: 'Sci-Fi', icon: Orbit },
-                  { label: t('genre.Thriller'), value: 'Thriller', icon: Zap },
-                  { label: t('genre.Western'), value: 'Western', icon: Sun },
-                  ...(activeTab === 'movies' ? [{ label: t('genre.Téléfilm'), value: 'Téléfilm', icon: Tv }] : []),
-                  ...(activeTab === 'series' ? [{ label: t('genre.Enfants'), value: 'Enfants', icon: Baby }] : [])
-                ].map((genre) => {
-                  const Icon = genre.icon;
-                  const isActive = selectedGenre === genre.value;
-                  return (
-                    <button
-                      key={genre.label}
-                      onClick={() => setSelectedGenre(genre.value)}
-                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold tracking-wide transition-all cursor-pointer border ${
-                        isActive 
-                          ? 'bg-zinc-800 text-zinc-300 border-zinc-700 shadow-sm shadow-black/40' 
-                          : 'bg-[#111113]/40 text-gray-400 border-gray-850 hover:text-white hover:bg-[#111113]/80 hover:border-zinc-800'
-                      }`}
-                    >
-                      <Icon size={12} className={isActive ? 'text-zinc-300 animate-pulse' : 'text-gray-500'} />
-                      <span>{genre.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Seerr Header Bar for Movies & Series pages */}
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pt-1 pb-3 text-left">
-              <h2 className="text-3xl font-extrabold text-white font-sans tracking-tight">
-                {activeTab === 'movies' ? t('nav.movies') : t('nav.series')}
-              </h2>
-
-              <div className="flex items-center gap-3 self-end sm:self-auto">
+              <div className="flex items-center gap-2 flex-wrap">
                 {/* Sort selector dropdown */}
                 <select
                   value={catalogSort}
                   onChange={(e) => setCatalogSort(e.target.value as 'popular' | 'release_desc' | 'rating_desc' | 'title_asc')}
-                  className="bg-[#111113] border border-zinc-800 text-gray-300 hover:text-white px-3.5 py-2 rounded-xl text-xs font-semibold cursor-pointer focus:outline-none focus:border-zinc-400 transition-all shadow-sm"
+                  className="bg-[#111113] border border-zinc-800 text-zinc-200 hover:text-white px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer focus:outline-none focus:border-zinc-500 transition-colors"
                 >
                   <option value="popular">{t('catalog.sortPopular')}</option>
                   <option value="release_desc">{t('catalog.sortRelease')}</option>
@@ -2055,21 +1979,65 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setAvailableOnly(prev => !prev)}
-                  className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 border transition-all cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 border transition-colors cursor-pointer whitespace-nowrap ${
                     availableOnly
-                      ? 'bg-emerald-500 text-zinc-950 border-emerald-400 shadow-sm font-bold'
-                      : 'bg-[#111113] border-zinc-800 text-gray-300 hover:text-white hover:border-gray-700'
+                      ? 'bg-emerald-500 text-zinc-950 border-emerald-400 font-bold'
+                      : 'bg-[#111113] border-zinc-800 text-zinc-300 hover:text-white hover:border-zinc-600'
                   }`}
                   title={t('catalog.availableOnlyTitle')}
                 >
-                  <CheckCircle size={14} />
+                  <CheckCircle size={13} />
                   <span>{t('catalog.availableOnly')}</span>
                 </button>
               </div>
             </div>
 
-            {/* Genre Filter Bar if active */}
-            {selectedGenre && (
+            {/* Single-line horizontally scrollable Genre Filter Bar (saves ~400px on mobile!) */}
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar -mx-1 px-1">
+              {[
+                { label: t('common.all'), value: null, icon: Layers },
+                { label: t('genre.Action'), value: 'Action', icon: Flame },
+                { label: t('genre.Aventure'), value: 'Aventure', icon: Compass },
+                { label: t('genre.Animation'), value: 'Animation', icon: Sparkles },
+                { label: t('genre.Comédie'), value: 'Comédie', icon: Smile },
+                { label: t('genre.Crime'), value: 'Crime', icon: ShieldAlert },
+                { label: t('genre.Documentaire'), value: 'Documentaire', icon: BookOpen },
+                { label: t('genre.Drame'), value: 'Drame', icon: Clapperboard },
+                { label: t('genre.Famille'), value: 'Famille', icon: Users },
+                { label: t('genre.Fantastique'), value: 'Fantastique', icon: Wand2 },
+                { label: t('genre.Guerre'), value: 'Guerre', icon: Swords },
+                ...(activeTab === 'movies' ? [{ label: t('genre.Histoire'), value: 'Histoire', icon: Landmark }] : []),
+                { label: t('genre.Horreur'), value: 'Horreur', icon: Ghost },
+                ...(activeTab === 'movies' ? [{ label: t('genre.Musique'), value: 'Musique', icon: Music }] : []),
+                { label: t('genre.Mystère'), value: 'Mystère', icon: Search },
+                { label: t('genre.Romance'), value: 'Romance', icon: Heart },
+                { label: t('genre.Sci-Fi'), value: 'Sci-Fi', icon: Orbit },
+                { label: t('genre.Thriller'), value: 'Thriller', icon: Zap },
+                { label: t('genre.Western'), value: 'Western', icon: Sun },
+                ...(activeTab === 'movies' ? [{ label: t('genre.Téléfilm'), value: 'Téléfilm', icon: Tv }] : []),
+                ...(activeTab === 'series' ? [{ label: t('genre.Enfants'), value: 'Enfants', icon: Baby }] : [])
+              ].map((genre) => {
+                const Icon = genre.icon;
+                const isActive = selectedGenre === genre.value;
+                return (
+                  <button
+                    key={genre.label}
+                    onClick={() => setSelectedGenre(genre.value)}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer border whitespace-nowrap shrink-0 ${
+                      isActive 
+                        ? 'bg-white text-zinc-950 border-white shadow-sm' 
+                        : 'bg-[#111113] text-zinc-400 border-zinc-800 hover:text-white hover:border-zinc-600'
+                    }`}
+                  >
+                    <Icon size={12} className={isActive ? 'text-zinc-950' : 'text-zinc-500'} />
+                    <span>{genre.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Active Genre indicator hidden when already rendered as removable chip above */}
+            {false && selectedGenre && (
               <div className="flex items-center justify-between bg-[#111113] border border-zinc-800 p-3 rounded-xl text-left">
                 <span className="text-xs text-gray-300 font-semibold">
                   {t('catalog.activeGenreFilter')} <strong className="text-zinc-300">{selectedGenre ? t(`genre.${selectedGenre}`, { defaultValue: selectedGenre }) : ''}</strong>
@@ -2129,37 +2097,8 @@ export default function App() {
                         </div>
                       )}
 
-                      {/* Top-Left Type Tag matching Seerr */}
-                      <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded text-[9px] uppercase font-mono tracking-wider font-bold shadow-md bg-black/80 backdrop-blur-md text-zinc-100 border border-zinc-700">
-                        {item.type === 'movie' ? t('common.movieUpper') : t('common.seriesUpper')}
-                      </span>
-
-                      {/* Top-Right Status Badge matching Seerr */}
-                      {item.status === 'available' ? (
-                        <div className="absolute top-2 right-2 flex items-center justify-center bg-emerald-500 text-slate-950 w-5.5 h-5.5 rounded-full shadow-lg border border-emerald-400/30" title={t('status.available')}>
-                          <Check size={12} strokeWidth={3.5} />
-                        </div>
-                      ) : item.status === 'partially_available' ? (
-                        <div className="absolute top-2 right-2 flex items-center justify-center bg-amber-500 text-zinc-950 w-5.5 h-5.5 rounded-full shadow-lg border border-amber-300/60" title={t('status.partially_available')}>
-                          <Clock size={11} strokeWidth={3} />
-                        </div>
-                      ) : item.status === 'error' ? (
-                        <div className="absolute top-2 right-2 flex items-center justify-center bg-amber-500 text-zinc-950 w-5.5 h-5.5 rounded-full shadow-lg border border-amber-300/60" title={t('status.error')}>
-                          <AlertTriangle size={11} strokeWidth={3} />
-                        </div>
-                      ) : item.status === 'downloading' ? (
-                        <div className="absolute top-2 right-2 flex items-center justify-center bg-blue-500 text-white w-5.5 h-5.5 rounded-full shadow-lg border border-blue-300/50" title={t('status.downloading')}>
-                          <Loader2 size={11} strokeWidth={3} className="animate-spin" />
-                        </div>
-                      ) : item.status === 'pending' || item.status === 'requested' || item.status === 'approved' ? (
-                        <div className="absolute top-2 right-2 flex items-center justify-center bg-zinc-900/95 text-zinc-200 w-5.5 h-5.5 rounded-full shadow-lg border border-zinc-700" title={t('status.requested')}>
-                          <Clock size={11} strokeWidth={3} />
-                        </div>
-                      ) : item.status === 'declined' ? (
-                        <div className="absolute top-2 right-2 flex items-center justify-center bg-rose-500 text-white w-5.5 h-5.5 rounded-full shadow-lg border border-rose-400/40" title={t('status.declined')}>
-                          <X size={11} strokeWidth={3} />
-                        </div>
-                      ) : null}
+                      {/* Unified Top-Right Status Badge */}
+                      <StatusDot status={item.status} className="absolute top-2 right-2" />
 
                       {/* Gradient Overlay on Hover */}
                       <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex flex-col justify-end p-2.5 text-left">
