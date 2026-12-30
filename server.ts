@@ -6850,7 +6850,6 @@ app.use(
     parseQueueRecord,
     formatBytes,
     parseAndValidateReleaseVideo,
-    forwardRequestToAgent,
   })
 );
 // Statuses that must never be rewritten by a late/retried forward or sync callback

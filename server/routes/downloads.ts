@@ -1,5 +1,5 @@
 import { Router, type RequestHandler } from "express";
-import type { AppSettings, MediaRequest } from "../../src/types";
+import type { AppSettings } from "../../src/types";
 import { createRadarrClient, createSonarrClient } from "../clients/index.js";
 import {
   createQBittorrentClient,
@@ -27,7 +27,6 @@ export interface DownloadsRouterDeps {
   parseQueueRecord: (q: any, type: "movie" | "tv") => any;
   formatBytes: (bytes: number) => string;
   parseAndValidateReleaseVideo: (releaseName: string, files: any[]) => any;
-  forwardRequestToAgent: (request: MediaRequest, settings: AppSettings) => Promise<any>;
 }
 
 const RELEASES_CACHE_TTL_MS = 180_000; // 3 minutes
@@ -42,7 +41,6 @@ export function createDownloadsRouter({
   parseQueueRecord,
   formatBytes,
   parseAndValidateReleaseVideo,
-  forwardRequestToAgent,
 }: DownloadsRouterDeps): Router {
   const router = Router();
   let lastQbitConnectedState: boolean | null = null;
@@ -412,19 +410,6 @@ export function createDownloadsRouter({
           };
 
           movieId = await findInRadarr();
-
-          if (!movieId) {
-            const matchingReq = (db.requests || []).find(
-              (r: MediaRequest) =>
-                r.type === "movie" &&
-                ((tmdbId && Number(String(r.tmdbId).replace(/[^0-9]/g, "")) === tmdbId) ||
-                  (title && r.title && r.title.toLowerCase() === title.toLowerCase()))
-            );
-            if (matchingReq) {
-              await forwardRequestToAgent(matchingReq, db.settings).catch(() => null);
-              movieId = await findInRadarr();
-            }
-          }
         }
 
         if (!movieId) {
@@ -463,19 +448,6 @@ export function createDownloadsRouter({
           };
 
           seriesId = await findInSonarr();
-
-          if (!seriesId) {
-            const matchingReq = (db.requests || []).find(
-              (r: MediaRequest) =>
-                r.type === "tv" &&
-                ((tmdbId && Number(String(r.tmdbId).replace(/[^0-9]/g, "")) === tmdbId) ||
-                  (title && r.title && r.title.toLowerCase() === title.toLowerCase()))
-            );
-            if (matchingReq) {
-              await forwardRequestToAgent(matchingReq, db.settings).catch(() => null);
-              seriesId = await findInSonarr();
-            }
-          }
         }
 
         if (seriesId && seasonNumber !== null && episodeNumber !== null && !episodeId) {

@@ -3146,4 +3146,65 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
     });
     assert.equal(denied.status, 403, "Non-admin user must receive 403 on external-url");
   });
+
+  // Scenario 56: GET /api/releases/search must NEVER call forwardRequestToAgent (pending, declined, approved)
+  it("56. GET /api/releases/search never adds pending, declined, or approved requests to Radarr/Sonarr", async () => {
+    const cases: Array<{ status: "pending" | "declined" | "approved"; type: "movie" | "tv"; tmdbId: number; title: string }> = [
+      { status: "pending", type: "movie", tmdbId: 910101, title: "Pending Search Movie" },
+      { status: "declined", type: "movie", tmdbId: 910102, title: "Declined Search Movie" },
+      { status: "approved", type: "movie", tmdbId: 910103, title: "Approved Search Movie" },
+      { status: "pending", type: "tv", tmdbId: 910201, title: "Pending Search Show" },
+      { status: "declined", type: "tv", tmdbId: 910202, title: "Declined Search Show" },
+      { status: "approved", type: "tv", tmdbId: 910203, title: "Approved Search Show" },
+    ];
+
+    mockState.radarr.movies = [];
+    mockState.sonarr.series = [];
+
+    for (const c of cases) {
+      const created = await apiFetch("/api/requests", {
+        method: "POST",
+        body: JSON.stringify({
+          tmdbId: c.tmdbId,
+          title: c.title,
+          type: c.type,
+          releaseYear: "2024",
+          ...(c.type === "tv" ? { seasons: [{ seasonNumber: 1, episodeCount: 6 }] } : {}),
+        }),
+      });
+      assert.equal(created.status, 201);
+      if (c.status === "declined") {
+        await apiFetch(`/api/requests/${created.json.request.id}`, {
+          method: "PUT",
+          body: JSON.stringify({ status: "declined" }),
+        });
+      } else if (c.status === "approved") {
+        await apiFetch(`/api/requests/${created.json.request.id}`, {
+          method: "PUT",
+          body: JSON.stringify({ status: "approved" }),
+        });
+        await new Promise((r) => setTimeout(r, 800));
+      }
+    }
+
+    // Reset counts after setup
+    mockState.radarr.movies = [];
+    mockState.radarr.postCalls = [];
+    mockState.radarr.addCalls = 0;
+    mockState.sonarr.series = [];
+    mockState.sonarr.postCalls = [];
+    mockState.sonarr.addCalls = 0;
+
+    for (const c of cases) {
+      const service = c.type === "movie" ? "radarr" : "sonarr";
+      const res = await apiFetch(
+        `/api/releases/search?service=${service}&tmdbId=${c.tmdbId}&title=${encodeURIComponent(c.title)}&refresh=1`
+      );
+      assert.equal(res.status, 404, `${c.status} ${c.type} absent from ${service} must return 404`);
+      assert.ok(typeof res.json?.error === "string" && res.json.error.length > 0, "404 must return clear error message");
+    }
+
+    assert.equal(mockState.radarr.addCalls, 0, "GET /api/releases/search must NEVER add movies to Radarr");
+    assert.equal(mockState.sonarr.addCalls, 0, "GET /api/releases/search must NEVER add series to Sonarr");
+  });
 });
