@@ -164,6 +164,39 @@ export function WebVideoPlayer({
   const [rawSubtitleVtt, setRawSubtitleVtt] = useState<string | null>(null);
   const [hlsBandwidthMbps, setHlsBandwidthMbps] = useState<number | null>(null);
   const [loadingSubtitle, setLoadingSubtitle] = useState(false);
+
+  // Lot 1: Real timestamp-based playback diagnostics (reset per playback session, never estimated)
+  const sessionStartRef = useRef<number>(0);
+  const firstFrameRenderedRef = useRef<boolean>(false);
+  const waitingStartRef = useRef<number | null>(null);
+  const seekStartRef = useRef<number | null>(null);
+  const firstFragRecordedRef = useRef<boolean>(false);
+  const manifestStartRef = useRef<number | null>(null);
+  const [diag, setDiag] = useState<{
+    apiMs: number | null;
+    manifestMs: number | null;
+    firstFragMs: number | null;
+    ttffMs: number | null;
+    rebufferCount: number;
+    rebufferTotalMs: number;
+    lastSeekMs: number | null;
+  }>({
+    apiMs: null,
+    manifestMs: null,
+    firstFragMs: null,
+    ttffMs: null,
+    rebufferCount: 0,
+    rebufferTotalMs: 0,
+    lastSeekMs: null,
+  });
+
+  // Lot 2: Real MediaCapabilities.decodingInfo() result (supported + smooth + powerEfficient)
+  const [mediaCap, setMediaCap] = useState<{
+    codecLabel: string;
+    supported: boolean;
+    smooth: boolean;
+    powerEfficient: boolean;
+  } | null>(null);
   const userPausedRef = useRef(false);
   const [selectedBitrate, setSelectedBitrate] = useState<number>(0);
   const [useDirectPlay, setUseDirectPlay] = useState<boolean>(false);
@@ -296,13 +329,30 @@ export function WebVideoPlayer({
     setHevcFallback(false);
   }, [targetSeason, targetEpisode]);
 
-  // Fetch Jellyfin playback metadata
+  // Fetch Jellyfin playback metadata (resets per-session diagnostics)
   useEffect(() => {
     if (!isOpen) return;
     let cancelled = false;
     setLoadingInfo(true);
     setError(null);
     setPlayback(null);
+    setMediaCap(null);
+    const tOpen = performance.now();
+    sessionStartRef.current = tOpen;
+    firstFrameRenderedRef.current = false;
+    waitingStartRef.current = null;
+    seekStartRef.current = null;
+    firstFragRecordedRef.current = false;
+    manifestStartRef.current = null;
+    setDiag({
+      apiMs: null,
+      manifestMs: null,
+      firstFragMs: null,
+      ttffMs: null,
+      rebufferCount: 0,
+      rebufferTotalMs: 0,
+      lastSeekMs: null,
+    });
 
     const params = new URLSearchParams();
     params.set('type', type);
@@ -315,12 +365,14 @@ export function WebVideoPlayer({
 
     fetch(`/api/jellyfin/playback?${params.toString()}`)
       .then(async (res) => {
+        const apiMs = Math.round(performance.now() - tOpen);
         const data = await res.json();
         if (!res.ok) throw new Error(getApiErrorMessage(data, 'Impossible de charger la vidéo.'));
-        return data as PlaybackInfo;
+        return { data: data as PlaybackInfo, apiMs };
       })
-      .then((data) => {
+      .then(({ data, apiMs }) => {
         if (cancelled) return;
+        setDiag((prev) => ({ ...prev, apiMs }));
         setPlayback(data);
         setSelectedAudioIndex(data.defaultAudioIndex);
         setSelectedSubtitleIndex(null);
@@ -341,6 +393,81 @@ export function WebVideoPlayer({
       cancelled = true;
     };
   }, [isOpen, type, title, tmdbId, jellyfinId, targetSeason, targetEpisode]);
+
+  // Lot 2: Evaluate real browser decoding capabilities via navigator.mediaCapabilities.decodingInfo()
+  useEffect(() => {
+    if (!isOpen || !playback?.videoInfo) {
+      setMediaCap(null);
+      return;
+    }
+    const vInfo = playback.videoInfo;
+    const codec = String(vInfo.codec || '').toLowerCase();
+    const contentType =
+      codec === 'hevc' || codec === 'h265'
+        ? 'video/mp4; codecs="hvc1.1.6.L120.90"'
+        : codec === 'h264'
+        ? 'video/mp4; codecs="avc1.640028"'
+        : codec === 'vp9'
+        ? 'video/webm; codecs="vp09.00.10.08"'
+        : codec === 'av1'
+        ? 'video/mp4; codecs="av01.0.08M.08"'
+        : null;
+    if (!contentType || !vInfo.width || !vInfo.height || !navigator?.mediaCapabilities?.decodingInfo) {
+      setMediaCap(null);
+      return;
+    }
+    let cancelled = false;
+    const config: MediaDecodingConfiguration = {
+      type: 'media-source',
+      video: {
+        contentType,
+        width: vInfo.width,
+        height: vInfo.height,
+        bitrate: vInfo.bitRate || playback.bitrate || 5_000_000,
+        framerate: vInfo.frameRate || 24,
+      },
+    };
+    navigator.mediaCapabilities
+      .decodingInfo(config)
+      .then((res) => {
+        if (cancelled || !res) return;
+        setMediaCap({
+          codecLabel: codec.toUpperCase(),
+          supported: Boolean(res.supported),
+          smooth: Boolean(res.smooth),
+          powerEfficient: Boolean(res.powerEfficient),
+        });
+      })
+      .catch(() => {
+        if (!cancelled) setMediaCap(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, playback]);
+
+  // Lot 1: Measure exact Time To First Frame (TTFF) via requestVideoFrameCallback
+  useEffect(() => {
+    if (!isOpen || !playback || !videoRef.current) return;
+    const video = videoRef.current as HTMLVideoElement & {
+      requestVideoFrameCallback?: (cb: () => void) => number;
+      cancelVideoFrameCallback?: (id: number) => void;
+    };
+    if (typeof video.requestVideoFrameCallback !== 'function') return;
+    let cancelled = false;
+    const handle = video.requestVideoFrameCallback(() => {
+      if (cancelled || firstFrameRenderedRef.current) return;
+      firstFrameRenderedRef.current = true;
+      const ttffMs = Math.round(performance.now() - sessionStartRef.current);
+      setDiag((prev) => ({ ...prev, ttffMs }));
+    });
+    return () => {
+      cancelled = true;
+      if (typeof video.cancelVideoFrameCallback === 'function') {
+        video.cancelVideoFrameCallback(handle);
+      }
+    };
+  }, [isOpen, playback]);
 
   // Attach video stream (Direct Play or HLS)
   useEffect(() => {
@@ -422,16 +549,26 @@ export function WebVideoPlayer({
         });
         activeHls = hls;
         hlsRef.current = hls;
+        manifestStartRef.current = performance.now();
         hls.loadSource(hlsUrl);
         hls.attachMedia(video);
 
         let nudgedInitialGap = false;
         hls.on(HlsCtor.Events.MANIFEST_PARSED, () => {
+          if (manifestStartRef.current !== null) {
+            const manifestMs = Math.round(performance.now() - manifestStartRef.current);
+            setDiag((prev) => ({ ...prev, manifestMs }));
+          }
           pendingSeekRef.current = 0;
           video.play().catch(() => {});
         });
 
         hls.on(HlsCtor.Events.FRAG_LOADED, (_evt, data) => {
+          if (!firstFragRecordedRef.current && sessionStartRef.current > 0) {
+            firstFragRecordedRef.current = true;
+            const firstFragMs = Math.round(performance.now() - sessionStartRef.current);
+            setDiag((prev) => ({ ...prev, firstFragMs }));
+          }
           const stats = (data as any)?.frag?.stats;
           const totalBytes = Number(stats?.total || stats?.loaded || 0);
           const durationMs =
@@ -778,9 +915,35 @@ export function WebVideoPlayer({
             setNextEpCountdown(5);
           }
         }}
-        onWaiting={() => setIsBuffering(true)}
-        onPlaying={() => setIsBuffering(false)}
+        onWaiting={() => {
+          setIsBuffering(true);
+          if (firstFrameRenderedRef.current && waitingStartRef.current === null) {
+            waitingStartRef.current = performance.now();
+          }
+        }}
+        onPlaying={() => {
+          setIsBuffering(false);
+          if (waitingStartRef.current !== null) {
+            const delta = Math.round(performance.now() - waitingStartRef.current);
+            waitingStartRef.current = null;
+            setDiag((prev) => ({
+              ...prev,
+              rebufferCount: prev.rebufferCount + 1,
+              rebufferTotalMs: prev.rebufferTotalMs + delta,
+            }));
+          }
+        }}
         onCanPlay={() => setIsBuffering(false)}
+        onSeeking={() => {
+          seekStartRef.current = performance.now();
+        }}
+        onSeeked={() => {
+          if (seekStartRef.current !== null) {
+            const lastSeekMs = Math.round(performance.now() - seekStartRef.current);
+            seekStartRef.current = null;
+            setDiag((prev) => ({ ...prev, lastSeekMs }));
+          }
+        }}
         onCanPlayThrough={() => setIsBuffering(false)}
         onLoadedData={() => setIsBuffering(false)}
         onTimeUpdate={(e) => {
@@ -1061,6 +1224,30 @@ export function WebVideoPlayer({
                     </span>
                   </>
                 )}
+              </div>
+            </div>
+
+            <div className="space-y-1 border-t border-white/5 pt-2">
+              <p className="text-[9px] uppercase tracking-widest text-zinc-500 font-bold">Diagnostics démarrage</p>
+              <div className="grid grid-cols-[96px_1fr] gap-y-1 gap-x-2">
+                <span className="text-zinc-500">API /playback</span>
+                <span>{diag.apiMs !== null ? `${diag.apiMs} ms` : '—'}</span>
+                <span className="text-zinc-500">Manifeste HLS</span>
+                <span>{diag.manifestMs !== null ? `${diag.manifestMs} ms` : '—'}</span>
+                <span className="text-zinc-500">1er fragment</span>
+                <span>{diag.firstFragMs !== null ? `${diag.firstFragMs} ms` : '—'}</span>
+                <span className="text-zinc-500">TTFF</span>
+                <span className="text-white font-semibold">{diag.ttffMs !== null ? `${diag.ttffMs} ms` : '—'}</span>
+                <span className="text-zinc-500">Rebuffering</span>
+                <span>{diag.rebufferCount > 0 ? `${diag.rebufferCount}× (${diag.rebufferTotalMs} ms)` : '0×'}</span>
+                <span className="text-zinc-500">Dernier seek</span>
+                <span>{diag.lastSeekMs !== null ? `${diag.lastSeekMs} ms` : '—'}</span>
+                <span className="text-zinc-500">Décodage</span>
+                <span>
+                  {mediaCap
+                    ? `${mediaCap.codecLabel} · ${mediaCap.supported ? 'OK' : 'Non'}${mediaCap.smooth ? ' · Fluide' : ''}${mediaCap.powerEfficient ? ' · Matériel' : ''}`
+                    : '—'}
+                </span>
               </div>
             </div>
           </div>
