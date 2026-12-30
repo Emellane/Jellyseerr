@@ -9,7 +9,7 @@
 [![Vite](https://img.shields.io/badge/Vite-8.4.6-646CFF?style=for-the-badge&logo=vite&logoColor=white)](https://vite.dev/)
 [![Express](https://img.shields.io/badge/Express-4.21-000000?style=for-the-badge&logo=express&logoColor=white)](https://expressjs.com/)
 [![SQLite](https://img.shields.io/badge/SQLite-sql.js-003B57?style=for-the-badge&logo=sqlite&logoColor=white)](https://www.sqlite.org/)
-[![Tests](https://img.shields.io/badge/Tests-101%20passing-10B981?style=for-the-badge&logo=node.js&logoColor=white)](#testing)
+[![Tests](https://img.shields.io/badge/Tests-105%20passing-10B981?style=for-the-badge&logo=node.js&logoColor=white)](#testing)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow?style=for-the-badge)](LICENSE)
 
 [![GitHub stars](https://img.shields.io/github/stars/Emellane/Jellyseerr?style=flat-square&color=1e293b)](https://github.com/Emellane/Jellyseerr/stargazers)
@@ -136,7 +136,7 @@ flowchart LR
 │   ├── api.test.ts                 # Unit tests: Zod, masks, auth policy, timeouts, helpers
 │   ├── media-match.test.ts         # Unit tests: strict movie/TV matching
 │   ├── scanner.test.ts             # Unit tests: paginated Jellyfin library scan
-│   └── media-workflow.test.ts      # 64 isolated E2E scenarios (mocked services + temp SQLite)
+│   └── media-workflow.test.ts      # 65 isolated E2E scenarios (mocked services + temp SQLite)
 ├── src/
 │   ├── App.tsx                     # Shell, auth lifecycle, routing & modals
 │   ├── types.ts                    # Shared TypeScript interfaces
@@ -222,11 +222,11 @@ All routes are available under `/api/v1/*` (unversioned `/api/*` remains aliased
 
 ## Testing
 
-The repository ships with **101 automated tests** using Node's built-in `node:test` runner — all fully isolated with mocked Jellyfin/Radarr/Sonarr services and temporary SQLite databases (your real services and data are never touched):
+The repository ships with **105 automated tests** using Node's built-in `node:test` runner — all fully isolated with mocked Jellyfin/Radarr/Sonarr services and temporary SQLite databases (your real services and data are never touched):
 
 ```bash
-npm test          # 37 unit tests (api, media-match, scanner)
-npm run test:e2e  # 64 isolated end-to-end scenarios (media-workflow.test.ts)
+npm test          # 40 unit tests (api, media-match, scanner)
+npm run test:e2e  # 65 isolated end-to-end scenarios (media-workflow.test.ts)
 npm run test:all  # Run both suites sequentially
 ```
 

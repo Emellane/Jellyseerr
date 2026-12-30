@@ -289,6 +289,7 @@ function initTables(db: any) {
     CREATE INDEX IF NOT EXISTS idx_movies_release ON movies(release_date DESC);
     CREATE INDEX IF NOT EXISTS idx_movies_status ON movies(status);
     CREATE INDEX IF NOT EXISTS idx_series_tmdb ON series(tmdb_id);
+    CREATE INDEX IF NOT EXISTS idx_series_tvdb ON series(tvdb_id);
     CREATE INDEX IF NOT EXISTS idx_series_release ON series(release_date DESC);
     CREATE INDEX IF NOT EXISTS idx_series_status ON series(status);
     CREATE INDEX IF NOT EXISTS idx_requests_date ON requests(requested_at DESC);
@@ -693,6 +694,27 @@ export function dbGetAvailableMoviesPage(
   );
   const deduped = deduplicateMediaItems(rows.map(mapMovieRow));
   return { items: deduped.slice(offset, offset + limit), total: deduped.length };
+}
+
+export function dbFindMoviesByTmdbId(db: any, tmdbId: string | number): MediaItem[] {
+  const key = String(tmdbId || "").trim();
+  if (!/^\d+$/.test(key)) return [];
+  const rows = queryAll(db, "SELECT * FROM movies WHERE tmdb_id = ?", [key]);
+  return deduplicateMediaItems(rows.map(mapMovieRow));
+}
+
+export function dbFindSeriesByTmdbId(db: any, tmdbId: string | number): (MediaItem & { seasons?: any[] })[] {
+  const key = String(tmdbId || "").trim();
+  if (!/^\d+$/.test(key)) return [];
+  const rows = queryAll(db, "SELECT * FROM series WHERE tmdb_id = ?", [key]);
+  return deduplicateMediaItems(rows.map(mapSeriesRow));
+}
+
+export function dbFindSeriesByTvdbId(db: any, tvdbId: string | number): (MediaItem & { seasons?: any[] })[] {
+  const key = String(tvdbId || "").trim();
+  if (!/^\d+$/.test(key)) return [];
+  const rows = queryAll(db, "SELECT * FROM series WHERE tvdb_id = ?", [key]);
+  return deduplicateMediaItems(rows.map(mapSeriesRow));
 }
 
 export function dbGetMovies(db: any, limit = 50, offset = 0, search = ""): MediaItem[] {
