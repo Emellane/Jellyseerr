@@ -6891,7 +6891,27 @@ function parseQueueRecord(rawQ: any, type: 'movie' | 'tv') {
   }
 
   const movieId = q.movieId || q.movie?.id;
+  const seriesId = q.seriesId || q.series?.id;
   const episodeId = q.episodeId || q.episode?.id;
+  const rawTmdbId = type === 'movie' ? q.movie?.tmdbId : q.series?.tmdbId;
+  const tmdbId = /^\d+$/.test(String(rawTmdbId || '')) ? Number(rawTmdbId) : undefined;
+  const rawTvdbId = type === 'tv' ? q.series?.tvdbId : undefined;
+  const tvdbId = /^\d+$/.test(String(rawTvdbId || '')) ? Number(rawTvdbId) : undefined;
+  const rawTitleSlug = String((type === 'movie' ? q.movie?.titleSlug : q.series?.titleSlug) || '').trim();
+  const titleSlug = /^[a-zA-Z0-9._-]+$/.test(rawTitleSlug) ? rawTitleSlug : undefined;
+  let externalUrl: string | undefined;
+  if (type === 'movie' && settings?.radarrEnabled && settings?.radarrUrl) {
+    const base = cleanUrl(settings.radarrUrl);
+    if (/^https?:\/\//i.test(base)) {
+      const target = titleSlug || (tmdbId ? String(tmdbId) : '');
+      externalUrl = target ? `${base}/movie/${encodeURIComponent(target)}` : `${base}/`;
+    }
+  } else if (type === 'tv' && settings?.sonarrEnabled && settings?.sonarrUrl) {
+    const base = cleanUrl(settings.sonarrUrl);
+    if (/^https?:\/\//i.test(base)) {
+      externalUrl = titleSlug ? `${base}/series/${encodeURIComponent(titleSlug)}` : `${base}/`;
+    }
+  }
   const customFormatScore = q.customFormatScore ?? q.movie?.customFormatScore ?? q.episode?.customFormatScore ?? 0;
   const isCustomFormatBlocked = Boolean(
     errorMessage && (
@@ -6906,7 +6926,12 @@ function parseQueueRecord(rawQ: any, type: 'movie' | 'tv') {
     title,
     subtitle,
     type,
+    tmdbId,
+    tvdbId,
     movieId,
+    seriesId,
+    titleSlug,
+    externalUrl,
     episodeId,
     customFormatScore,
     isCustomFormatBlocked,

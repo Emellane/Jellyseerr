@@ -2251,6 +2251,8 @@ export default function App() {
             onSelectMedia={(mediaItem) => openRequestModal(mediaItem)}
             requestsCount={requests.length}
             onNavigateToRequests={() => handleTabSelect('requests')}
+            radarrBaseUrl={settings.radarrEnabled ? settings.radarrUrl : ''}
+            sonarrBaseUrl={settings.sonarrEnabled ? settings.sonarrUrl : ''}
           />
         )}
 

@@ -277,13 +277,14 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
 
     // 2. Mock Radarr
     radarrMock = await startMockServer(async (req, res, url) => {
+      const normalizedPath = url.pathname.replace(/^\/radarr(?=\/)/, "");
       if (mockState.radarr.failMode === "500") {
         return sendJson(res, 500, { error: "Mock Radarr outage" });
       }
       if (mockState.radarr.failMode === "slow") {
         await new Promise((r) => setTimeout(r, mockState.radarr.slowMs));
       }
-      if (url.pathname === "/api/v3/movie" && req.method === "GET") {
+      if (normalizedPath === "/api/v3/movie" && req.method === "GET") {
         return sendJson(res, 200, mockState.radarr.movies);
       }
       if (url.pathname === "/api/v3/movie" && req.method === "POST") {
@@ -317,7 +318,7 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
         const tmdbId = m ? Number(m[1]) : 0;
         return sendJson(res, 200, [{ tmdbId, title: `Movie ${tmdbId}`, year: 2024 }]);
       }
-      if (url.pathname === "/api/v3/queue") {
+      if (url.pathname === "/api/v3/queue" || url.pathname === "/radarr/api/v3/queue") {
         return sendJson(res, 200, {
           page: 1,
           pageSize: 100,
@@ -386,7 +387,7 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
         const term = url.searchParams.get("term") || "";
         return sendJson(res, 200, [{ tvdbId: 777001, tmdbId: 777001, title: term || "Mock Series", year: 2024 }]);
       }
-      if (url.pathname === "/api/v3/queue") {
+      if (url.pathname === "/api/v3/queue" || url.pathname === "/sonarr/api/v3/queue") {
         return sendJson(res, 200, {
           page: 1,
           pageSize: 100,
@@ -3504,5 +3505,81 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
     assert.equal(res.status, 200);
     assert.equal(res.json?.status, "downloading", "Movie in Radarr queue must report 'downloading' even when absent from SQLite");
     assert.equal(res.json?.progress, 60);
+  });
+
+  // Scenario 66: GET /api/downloads generates safe Radarr & Sonarr deep links (including reverse-proxy subpaths)
+  it("66. GET /api/downloads builds validated Radarr & Sonarr externalUrl preserving subpaths", async () => {
+    const prevSettings = (await apiFetch("/api/settings")).json || {};
+    await apiFetch("/api/settings", {
+      method: "POST",
+      body: JSON.stringify({
+        radarrUrl: `${radarrMock.url}/radarr/`,
+        sonarrUrl: `${sonarrMock.url}/sonarr/`,
+      }),
+    });
+
+    mockState.radarr.queue = [
+      {
+        id: 971,
+        movieId: 42,
+        title: "Subpath.Movie.2025",
+        status: "warning",
+        trackedDownloadStatus: "warning",
+        trackedDownloadState: "downloading",
+        size: 1000,
+        sizeleft: 1000,
+        movie: { id: 42, tmdbId: 539, title: "Psycho", titleSlug: "psycho-1960", images: [] },
+      },
+      {
+        id: 972,
+        movieId: 43,
+        title: "Bad.Slug.Movie",
+        status: "warning",
+        trackedDownloadStatus: "warning",
+        trackedDownloadState: "downloading",
+        size: 1000,
+        sizeleft: 1000,
+        movie: { id: 43, tmdbId: 999, title: "Bad Slug", titleSlug: "../../admin?x=1", images: [] },
+      },
+    ];
+    mockState.sonarr.queue = [
+      {
+        id: 981,
+        seriesId: 77,
+        title: "Subpath.Series.S01E01",
+        status: "warning",
+        trackedDownloadStatus: "warning",
+        trackedDownloadState: "downloading",
+        size: 1000,
+        sizeleft: 1000,
+        series: { id: 77, tvdbId: 73545, title: "Battlestar Galactica", titleSlug: "battlestar-galactica-2004", images: [] },
+      },
+    ];
+
+    try {
+      const res = await apiFetch("/api/downloads");
+      assert.equal(res.status, 200);
+      const list = res.json?.downloads || [];
+      const movieItem = list.find((d: any) => d.title === "Psycho");
+      const badSlugItem = list.find((d: any) => d.title === "Bad Slug");
+      const tvItem = list.find((d: any) => d.title === "Battlestar Galactica");
+
+      assert.equal(movieItem?.externalUrl, `${radarrMock.url}/radarr/movie/psycho-1960`);
+      assert.ok(!movieItem?.externalUrl.includes("//movie"), "Must not emit double slash on subpath");
+
+      assert.equal(badSlugItem?.externalUrl, `${radarrMock.url}/radarr/movie/999`, "Unsafe slug must be rejected and fall back to numeric tmdbId");
+
+      assert.equal(tvItem?.seriesId, 77);
+      assert.equal(tvItem?.externalUrl, `${sonarrMock.url}/sonarr/series/battlestar-galactica-2004`);
+      assert.ok(!tvItem?.externalUrl.includes("//series"), "Must not emit double slash on Sonarr subpath");
+    } finally {
+      await apiFetch("/api/settings", {
+        method: "POST",
+        body: JSON.stringify({
+          radarrUrl: prevSettings.radarrUrl || radarrMock.url,
+          sonarrUrl: prevSettings.sonarrUrl || sonarrMock.url,
+        }),
+      });
+    }
   });
 });

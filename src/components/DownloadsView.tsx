@@ -23,6 +23,7 @@ import {
   ListRestart
 } from 'lucide-react';
 import { InteractiveReleaseSearch } from './InteractiveReleaseSearch';
+import { OpenArrButton } from './OpenArrButton';
 import { MediaItem } from '../types';
 import { useI18n } from '../i18n';
 import { getApiErrorMessage } from '../lib/apiError';
@@ -33,7 +34,11 @@ export interface DownloadItem {
   subtitle?: string;
   type: 'movie' | 'tv';
   tmdbId?: number;
+  tvdbId?: number;
   movieId?: number;
+  seriesId?: number;
+  titleSlug?: string;
+  externalUrl?: string;
   episodeId?: number;
   customFormatScore?: number;
   isCustomFormatBlocked?: boolean;
@@ -86,6 +91,8 @@ interface DownloadsViewProps {
   onSelectMedia?: (media: MediaItem) => void;
   requestsCount?: number;
   onNavigateToRequests?: () => void;
+  radarrBaseUrl?: string;
+  sonarrBaseUrl?: string;
 }
 
 export const DownloadsView: React.FC<DownloadsViewProps> = ({
@@ -95,7 +102,9 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
   onRefresh,
   onSelectMedia,
   requestsCount = 0,
-  onNavigateToRequests
+  onNavigateToRequests,
+  radarrBaseUrl,
+  sonarrBaseUrl,
 }) => {
   const { t } = useI18n();
   const [expandedSearchIds, setExpandedSearchIds] = useState<Record<string, boolean>>({});
@@ -586,9 +595,21 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                           </div>
                         )}
                         {item.source !== 'qbit' && (
-                          <button
-                            type="button"
-                            onClick={() => toggleInteractiveSearch(item.id)}
+                          <>
+                            <OpenArrButton
+                              mediaType={item.type}
+                              radarrId={item.movieId}
+                              sonarrId={item.seriesId}
+                              tmdbId={item.tmdbId}
+                              titleSlug={item.titleSlug}
+                              radarrBaseUrl={radarrBaseUrl}
+                              sonarrBaseUrl={sonarrBaseUrl}
+                              externalUrl={item.externalUrl}
+                              highlight={item.stateCategory === 'blocked_queued' || item.stateCategory === 'error'}
+                            />
+                            <button
+                              type="button"
+                              onClick={() => toggleInteractiveSearch(item.id)}
                             className={`px-2.5 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1 transition-all cursor-pointer border ${
                               isSearchOpen
                                 ? 'bg-white text-zinc-950 border-white'
@@ -597,9 +618,10 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                             title="Rechercher et forcer une autre release"
                           >
                             <Search size={11} />
-                            <span className="hidden sm:inline">Recherche</span>
-                            {isSearchOpen ? <ChevronUp size={11} /> : <ChevronDown size={11} />}
-                          </button>
+                              <span className="hidden sm:inline">Recherche</span>
+                              {isSearchOpen ? <ChevronUp size={11} /> : <ChevronDown size={11} />}
+                            </button>
+                          </>
                         )}
                       </div>
                     </div>
