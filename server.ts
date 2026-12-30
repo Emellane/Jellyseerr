@@ -1875,6 +1875,145 @@ app.delete("/api/follows/:type/:id", requireAuth, async (req, res) => {
   }
 });
 
+// Personalized feed built from the authenticated user's follows (cached via fetchFromTMDB)
+app.get("/api/follows/feed", requireAuth, async (req, res) => {
+  try {
+    const sessionUser = (req as any).sessionUser;
+    const sqliteDB = await getSQLiteDB();
+    const follows = dbGetUserFollows(sqliteDB, sessionUser.id);
+    if (follows.length === 0) {
+      return res.json({ items: [], followCount: 0 });
+    }
+
+    const db = getDB();
+    const langCode = getRequestLang() === "en" ? "en-US" : "fr-FR";
+    // Cap to the 6 most recent follows so the feed stays fast and never bursts TMDB
+    const selectedFollows = follows.slice(0, 6);
+    const todayIso = new Date().toISOString().slice(0, 10);
+
+    const perFollowLists = await Promise.all(
+      selectedFollows.map(async (f) => {
+        const numericId = parseInt(String(f.targetId), 10);
+        if (!Number.isFinite(numericId) || numericId <= 0) return [];
+        const source = { followType: f.followType, targetId: String(f.targetId), name: f.name };
+        try {
+          if (f.followType === "person") {
+            const data = await fetchFromTMDB(`/person/${numericId}/combined_credits`, `&language=${langCode}`, db.settings);
+            const cast = Array.isArray(data?.cast) ? data.cast : [];
+            return cast
+              .filter((c: any) => (c.media_type === "movie" || c.media_type === "tv") && c.id && c.poster_path)
+              .sort((a: any, b: any) => String(b.release_date || b.first_air_date || "").localeCompare(String(a.release_date || a.first_air_date || "")))
+              .slice(0, 6)
+              .map((c: any) => ({
+                id: `${c.media_type}_${c.id}`,
+                tmdbId: String(c.id),
+                title: c.title || c.name || "",
+                type: c.media_type === "tv" ? ("tv" as const) : ("movie" as const),
+                overview: c.overview || "",
+                releaseDate: c.release_date || c.first_air_date || "",
+                rating: Number(c.vote_average || 0),
+                genres: (c.genre_ids || []).map((gid: number) => TMDB_GENRES_MAP[gid]).filter(Boolean),
+                posterUrl: `https://image.tmdb.org/t/p/w500${c.poster_path}`,
+                backdropUrl: c.backdrop_path ? `https://image.tmdb.org/t/p/w1280${c.backdrop_path}` : "",
+                cast: [],
+                creator: "",
+                status: "none" as const,
+                followedSource: source,
+              }));
+          }
+          if (f.followType === "studio") {
+            const list = await fetchTMDBDiscoverStudio(db.settings, numericId, 1);
+            return list
+              .filter((i) => i.posterUrl)
+              .sort((a, b) => String(b.releaseDate || "").localeCompare(String(a.releaseDate || "")))
+              .slice(0, 6)
+              .map((i) => ({ ...i, followedSource: source }));
+          }
+          if (f.followType === "network") {
+            const list = await fetchTMDBDiscoverNetwork(db.settings, numericId, 1);
+            return list
+              .filter((i) => i.posterUrl)
+              .sort((a, b) => String(b.releaseDate || "").localeCompare(String(a.releaseDate || "")))
+              .slice(0, 6)
+              .map((i) => ({ ...i, followedSource: source }));
+          }
+          if (f.followType === "genre") {
+            const mediaType = f.meta?.mediaType === "tv" ? "tv" : "movie";
+            const list = await fetchTMDBDiscoverGenre(db.settings, mediaType, numericId, 1);
+            return list
+              .filter((i) => i.posterUrl)
+              .slice(0, 6)
+              .map((i) => ({ ...i, followedSource: source }));
+          }
+          if (f.followType === "collection") {
+            const data = await fetchFromTMDB(`/collection/${numericId}`, `&language=${langCode}`, db.settings);
+            const parts = Array.isArray(data?.parts) ? data.parts : [];
+            return parts
+              .filter((p: any) => p.id && p.poster_path)
+              .sort((a: any, b: any) => String(b.release_date || "").localeCompare(String(a.release_date || "")))
+              .slice(0, 6)
+              .map((p: any) => ({
+                id: `movie_${p.id}`,
+                tmdbId: String(p.id),
+                title: p.title || "",
+                type: "movie" as const,
+                overview: p.overview || "",
+                releaseDate: p.release_date || "",
+                rating: Number(p.vote_average || 0),
+                genres: [],
+                posterUrl: `https://image.tmdb.org/t/p/w500${p.poster_path}`,
+                backdropUrl: p.backdrop_path ? `https://image.tmdb.org/t/p/w1280${p.backdrop_path}` : "",
+                cast: [],
+                creator: "",
+                status: "none" as const,
+                followedSource: source,
+              }));
+          }
+        } catch (err) {
+          console.warn(`Follow feed lookup failed for ${f.followType}:${f.targetId}:`, (err as Error)?.message || err);
+        }
+        return [];
+      })
+    );
+
+    // Deduplicate by type:tmdbId while keeping the first source attribution
+    const seen = new Set<string>();
+    const combined: Array<MediaItem & { followedSource: { followType: string; targetId: string; name: string } }> = [];
+    for (const list of perFollowLists) {
+      for (const item of list) {
+        const key = `${item.type}:${item.tmdbId || item.id}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        combined.push(item as any);
+      }
+    }
+
+    // Prioritize items with a known release date, newest first (upcoming included near top)
+    combined.sort((a, b) => {
+      const da = String(a.releaseDate || "");
+      const dbDate = String(b.releaseDate || "");
+      const aUpcoming = da > todayIso ? 1 : 0;
+      const bUpcoming = dbDate > todayIso ? 1 : 0;
+      if (aUpcoming !== bUpcoming) return aUpcoming - bUpcoming;
+      return dbDate.localeCompare(da);
+    });
+
+    const sliced = combined.slice(0, 24);
+    const crossReferenced = await crossReferenceWithJellyfinAndRequests(sliced, db.settings, db);
+    // Preserve followedSource after cross-reference
+    const sourceById = new Map(sliced.map((i) => [i.id, i.followedSource]));
+    const enriched = crossReferenced.map((item) => ({
+      ...item,
+      followedSource: sourceById.get(item.id) || (item as any).followedSource,
+    }));
+
+    return res.json({ items: enriched, followCount: follows.length });
+  } catch (err) {
+    console.error("Error in GET /api/follows/feed:", err);
+    return sendApiError(res, 500, "INTERNAL_ERROR", "Erreur lors de la génération du flux d'abonnements.");
+  }
+});
+
 app.get("/api/media/recently-added", requireAuth, async (_req, res) => {
   try {
     const reqLang = getRequestLang();

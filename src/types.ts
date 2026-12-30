@@ -208,5 +208,13 @@ export interface UserFollow {
   addedAt: string;
 }
 
+export interface FollowedFeedItem extends MediaItem {
+  followedSource?: {
+    followType: FollowType;
+    targetId: string;
+    name: string;
+  };
+}
+
 
 

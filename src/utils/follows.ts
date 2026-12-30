@@ -1,4 +1,4 @@
-import { FollowType, UserFollow } from '../types';
+import { FollowedFeedItem, FollowType, UserFollow } from '../types';
 
 export const FOLLOWS_UPDATED_EVENT = 'jellyseerr_follows_updated';
 
@@ -142,4 +142,20 @@ export async function removeUserFollow(
   writeCachedFollows(current, userId);
   window.dispatchEvent(new Event(FOLLOWS_UPDATED_EVENT));
   return { ok: false, items: current };
+}
+
+export async function fetchFollowsFeed(lang: string = 'fr'): Promise<{ items: FollowedFeedItem[]; followCount: number }> {
+  try {
+    const res = await fetch(`/api/follows/feed?lang=${encodeURIComponent(lang)}`, { cache: 'no-store' });
+    if (res.ok) {
+      const data = await res.json();
+      return {
+        items: Array.isArray(data.items) ? data.items : [],
+        followCount: Number(data.followCount || 0),
+      };
+    }
+  } catch {
+    // ignore transient errors
+  }
+  return { items: [], followCount: 0 };
 }

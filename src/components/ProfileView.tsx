@@ -24,7 +24,7 @@ import {
   Tag,
   Plus
 } from 'lucide-react';
-import { FollowType, MediaItem, MediaRequest, User as UserType, UserFollow } from '../types';
+import { FollowedFeedItem, FollowType, MediaItem, MediaRequest, User as UserType, UserFollow } from '../types';
 import { useI18n } from '../i18n';
 import { getTmdbPosterSrc, getTmdbPosterSrcSet, POSTER_SIZES } from '../utils/imagePerf';
 import { cachedFetchJson } from '../utils/clientCache';
@@ -39,6 +39,7 @@ import {
   FOLLOWS_UPDATED_EVENT,
   readCachedFollows,
   fetchUserFollows,
+  fetchFollowsFeed,
   removeUserFollow,
 } from '../utils/follows';
 import { StatusPill, StatusDot } from './StatusBadge';
@@ -91,6 +92,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   }, [initialSubTab]);
   const [watchlist, setWatchlist] = useState<MediaItem[]>([]);
   const [follows, setFollows] = useState<UserFollow[]>([]);
+  const [followsFeed, setFollowsFeed] = useState<FollowedFeedItem[]>([]);
+  const [loadingFeed, setLoadingFeed] = useState(false);
   const [watchlistViewMode, setWatchlistViewMode] = useState<WatchlistViewMode>('media');
   const [watchlistFilter, setWatchlistFilter] = useState<WatchlistFilter>('all');
   const [watchlistSort, setWatchlistSort] = useState<WatchlistSort>('recent');
@@ -165,6 +168,25 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       window.removeEventListener(FOLLOWS_UPDATED_EVENT, onFollowsUpdate);
     };
   }, [currentUser.id]);
+
+  // Load personalized feed when viewing Subscriptions tab and user has follows
+  useEffect(() => {
+    if (subTab !== 'watchlist' || watchlistViewMode !== 'follows' || follows.length === 0) {
+      return;
+    }
+    let cancelled = false;
+    setLoadingFeed(true);
+    fetchFollowsFeed(lang)
+      .then((res) => {
+        if (!cancelled) setFollowsFeed(res.items);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingFeed(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [subTab, watchlistViewMode, follows.length, lang]);
 
   const filteredWatchlist = useMemo(() => {
     const filtered = watchlist.filter((item) => {
@@ -963,9 +985,79 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             </div>
           )}
 
-          {/* VIEW 2B: ENTITY SUBSCRIPTIONS */}
+          {/* VIEW 2B: ENTITY SUBSCRIPTIONS + PERSONALIZED FEED */}
           {watchlistViewMode === 'follows' && (
             <div className="space-y-6">
+              {follows.length > 0 && (loadingFeed || followsFeed.length > 0) && (
+                <div className="space-y-3 pb-5 border-b border-zinc-800/80">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-zinc-300 flex items-center gap-2">
+                      <Bell size={13} className="text-emerald-400" />
+                      <span>{lang === 'en' ? 'From your subscriptions' : 'Nouveautés de vos abonnements'}</span>
+                      {!loadingFeed && (
+                        <span className="text-zinc-500">({Math.min(12, followsFeed.length)})</span>
+                      )}
+                    </h3>
+                  </div>
+
+                  {loadingFeed ? (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3.5">
+                      {Array.from({ length: 6 }).map((_, idx) => (
+                        <div key={idx} className="aspect-[2/3] rounded-xl skeleton-shimmer border border-zinc-800/80" />
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3.5">
+                      {followsFeed.slice(0, 12).map((item) => (
+                        <div
+                          key={`${item.type}:${item.id}`}
+                          onClick={() => onSelectMedia(item)}
+                          className="group flex flex-col gap-1.5 cursor-pointer"
+                        >
+                          <div className="relative aspect-[2/3] rounded-xl overflow-hidden bg-[#09090b] border border-zinc-800 group-hover:border-zinc-500 transition-colors">
+                            {item.posterUrl ? (
+                              <img
+                                src={getTmdbPosterSrc(item.posterUrl, 'w342')}
+                                srcSet={getTmdbPosterSrcSet(item.posterUrl)}
+                                sizes={POSTER_SIZES}
+                                alt={item.title}
+                                loading="lazy"
+                                decoding="async"
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <div className="w-full h-full flex flex-col items-center justify-center text-zinc-600 gap-1 p-2 text-center">
+                                {item.type === 'movie' ? <Film size={20} /> : <Tv size={20} />}
+                              </div>
+                            )}
+                            <StatusDot status={item.status} className="absolute top-2 right-2 z-20" />
+                            {item.followedSource?.name && (
+                              <span className="absolute bottom-2 left-2 right-2 z-20 px-1.5 py-0.5 rounded bg-black/85 backdrop-blur-md border border-zinc-700 text-[9.5px] font-mono font-semibold text-zinc-200 truncate w-fit max-w-[calc(100%-16px)]">
+                                {item.followedSource.name}
+                              </span>
+                            )}
+                          </div>
+                          <div className="px-0.5 space-y-0.5">
+                            <p className="text-xs font-semibold text-zinc-100 group-hover:text-white line-clamp-2 leading-tight">
+                              {item.title}
+                            </p>
+                            <div className="flex items-center justify-between text-[10px] text-zinc-400 font-mono">
+                              <span>{item.releaseDate ? item.releaseDate.slice(0, 4) : '—'}</span>
+                              {item.rating > 0 && (
+                                <span className="text-amber-400 inline-flex items-center gap-0.5">
+                                  <Star size={9} className="fill-amber-400 text-amber-400" />
+                                  {item.rating.toFixed(1)}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
               {follows.length === 0 ? (
                 <div className="py-12 px-4 text-center space-y-2 border border-dashed border-zinc-800 rounded-xl bg-[#09090b]/50">
                   <div className="w-10 h-10 rounded-xl bg-[#111113] border border-zinc-800 text-zinc-400 flex items-center justify-center mx-auto">
