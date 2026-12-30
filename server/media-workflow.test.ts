@@ -3088,4 +3088,62 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
     const jobAfter = (jobsAfter.json.jobs || []).find((j: any) => j.id === "jellyfin_recent_scan");
     assert.equal(jobAfter?.isRunning, false, "the job must not stay marked running after completion");
   });
+
+  // Scenario 55: external-url deep-link resolution (Radarr, Sonarr, Jellyfin) and admin-only 403
+  it("55. GET /api/media/manage/external-url resolves present/absent deep links and rejects non-admin with 403", async () => {
+    mockState.radarr.movies = [
+      { id: 901, tmdbId: 603, title: "The Matrix", year: 1999, titleSlug: "the-matrix-603", hasFile: true },
+    ];
+    mockState.sonarr.series = [
+      { id: 902, tmdbId: 1396, tvdbId: 81189, title: "Breaking Bad", year: 2008, titleSlug: "breaking-bad" },
+    ];
+    mockState.jellyfin.items = [
+      { Id: "jf-matrix-999", Name: "The Matrix", Type: "Movie", ProviderIds: { Tmdb: "603" } },
+    ];
+
+    // Radarr present & absent
+    const rPresent = await apiFetch("/api/media/manage/external-url?type=movie&tmdbId=603&title=The%20Matrix");
+    assert.equal(rPresent.status, 200);
+    assert.equal(rPresent.json.found, true);
+    assert.ok(String(rPresent.json.url).endsWith("/movie/the-matrix-603"), `unexpected Radarr URL: ${rPresent.json.url}`);
+
+    const rAbsent = await apiFetch("/api/media/manage/external-url?type=movie&tmdbId=999999&title=Missing%20Film");
+    assert.equal(rAbsent.status, 200);
+    assert.equal(rAbsent.json.found, false);
+    assert.ok(String(rAbsent.json.url).includes("/add/new?term=tmdb%3A999999"));
+
+    // Sonarr present & absent
+    const sPresent = await apiFetch("/api/media/manage/external-url?type=tv&tmdbId=1396&tvdbId=81189&title=Breaking%20Bad");
+    assert.equal(sPresent.status, 200);
+    assert.equal(sPresent.json.found, true);
+    assert.ok(String(sPresent.json.url).endsWith("/series/breaking-bad"));
+
+    const sAbsent = await apiFetch("/api/media/manage/external-url?type=tv&tmdbId=888888&tvdbId=777777&title=Missing%20Show");
+    assert.equal(sAbsent.status, 200);
+    assert.equal(sAbsent.json.found, false);
+    assert.ok(String(sAbsent.json.url).includes("/add/new?term=tvdb%3A777777"));
+
+    // Jellyfin explicit ID, live search match, and absent fallback
+    const jfExplicit = await apiFetch("/api/media/manage/external-url?service=jellyfin&type=movie&jellyfinId=jf-abc-123");
+    assert.equal(jfExplicit.status, 200);
+    assert.equal(jfExplicit.json.found, true);
+    assert.ok(String(jfExplicit.json.url).endsWith("/web/index.html#!/details?id=jf-abc-123"));
+
+    const jfLive = await apiFetch("/api/media/manage/external-url?service=jellyfin&type=movie&tmdbId=603&title=The%20Matrix");
+    assert.equal(jfLive.status, 200);
+    assert.equal(jfLive.json.found, true);
+    assert.ok(String(jfLive.json.url).endsWith("/web/index.html#!/details?id=jf-matrix-999"));
+
+    const jfAbsent = await apiFetch("/api/media/manage/external-url?service=jellyfin&type=movie&tmdbId=999999&title=Unknown%20Movie");
+    assert.equal(jfAbsent.status, 200);
+    assert.equal(jfAbsent.json.found, false);
+    assert.ok(String(jfAbsent.json.url).includes("/web/index.html#!/search.html?query=Unknown%20Movie"));
+
+    // Non-admin must receive 403
+    const userBCookie = await loginUserB();
+    const denied = await fetch(`${baseUrl}/api/media/manage/external-url?type=movie&tmdbId=603`, {
+      headers: { Cookie: userBCookie },
+    });
+    assert.equal(denied.status, 403, "Non-admin user must receive 403 on external-url");
+  });
 });
