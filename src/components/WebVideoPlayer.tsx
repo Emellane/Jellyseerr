@@ -108,6 +108,28 @@ const QUALITY_OPTIONS = [
   { label: '480p SD', sub: '1.5 Mbps', bitrate: 1500000 },
 ];
 
+// Shift every WebVTT cue timestamp by offsetSeconds (client-side, instant, zero server calls)
+function shiftWebVttTimestamps(vtt: string, offsetSeconds: number): string {
+  if (!offsetSeconds) return vtt;
+  const shiftMs = Math.round(offsetSeconds * 1000);
+  const formatMs = (totalMs: number) => {
+    const clamped = Math.max(0, totalMs);
+    const h = Math.floor(clamped / 3_600_000);
+    const m = Math.floor((clamped % 3_600_000) / 60_000);
+    const s = Math.floor((clamped % 60_000) / 1000);
+    const ms = clamped % 1000;
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(ms).padStart(3, '0')}`;
+  };
+  return vtt.replace(
+    /(\d{2}):(\d{2}):(\d{2})\.(\d{3})\s*-->\s*(\d{2}):(\d{2}):(\d{2})\.(\d{3})/g,
+    (_m, h1, m1, s1, ms1, h2, m2, s2, ms2) => {
+      const start = (+h1 * 3600 + +m1 * 60 + +s1) * 1000 + +ms1 + shiftMs;
+      const end = (+h2 * 3600 + +m2 * 60 + +s2) * 1000 + +ms2 + shiftMs;
+      return `${formatMs(start)} --> ${formatMs(Math.max(start + 100, end))}`;
+    }
+  );
+}
+
 export function WebVideoPlayer({
   isOpen,
   onClose,
@@ -138,6 +160,9 @@ export function WebVideoPlayer({
   const [selectedAudioIndex, setSelectedAudioIndex] = useState<number | null>(null);
   const [selectedSubtitleIndex, setSelectedSubtitleIndex] = useState<number | null>(null);
   const [subtitleBlobUrl, setSubtitleBlobUrl] = useState<string | null>(null);
+  const [subtitleOffsetSec, setSubtitleOffsetSec] = useState<number>(0);
+  const [rawSubtitleVtt, setRawSubtitleVtt] = useState<string | null>(null);
+  const [hlsBandwidthMbps, setHlsBandwidthMbps] = useState<number | null>(null);
   const [loadingSubtitle, setLoadingSubtitle] = useState(false);
   const userPausedRef = useRef(false);
   const [selectedBitrate, setSelectedBitrate] = useState<number>(0);
@@ -406,6 +431,18 @@ export function WebVideoPlayer({
           video.play().catch(() => {});
         });
 
+        hls.on(HlsCtor.Events.FRAG_LOADED, (_evt, data) => {
+          const stats = (data as any)?.frag?.stats;
+          const totalBytes = Number(stats?.total || stats?.loaded || 0);
+          const durationMs =
+            stats?.loading && typeof stats.loading.end === 'number' && typeof stats.loading.start === 'number'
+              ? stats.loading.end - stats.loading.start
+              : 0;
+          if (totalBytes > 0 && durationMs > 0) {
+            setHlsBandwidthMbps((totalBytes * 8) / (durationMs / 1000) / 1_000_000);
+          }
+        });
+
         hls.on(HlsCtor.Events.FRAG_BUFFERED, () => {
           // Jellyfin -copyts can leave a small initial PTS gap (e.g. 0.04s - 0.5s) causing Chrome to stall at 0:00
           if (!nudgedInitialGap && video.buffered.length > 0) {
@@ -481,6 +518,7 @@ export function WebVideoPlayer({
 
     return () => {
       cancelledHls = true;
+      setHlsBandwidthMbps(null);
       video.removeEventListener('loadedmetadata', applySeekAndPlay);
       if (activeHls) {
         activeHls.destroy();
@@ -629,30 +667,23 @@ export function WebVideoPlayer({
       ? playback?.subtitleTracks.find((s) => s.index === selectedSubtitleIndex) || null
       : null;
 
-  // Fetch selected subtitle via AbortController + Blob URL so closing player or switching track cancels extraction cleanly
+  // Fetch selected subtitle via AbortController and store raw VTT so offset changes apply instantaneously
   useEffect(() => {
+    setSubtitleOffsetSec(0);
     if (!isOpen || !activeSubtitleTrack?.vttUrl) {
-      setSubtitleBlobUrl((prev) => {
-        if (prev) URL.revokeObjectURL(prev);
-        return null;
-      });
+      setRawSubtitleVtt(null);
       setLoadingSubtitle(false);
       return;
     }
 
     const controller = new AbortController();
-    let createdUrl: string | null = null;
     setLoadingSubtitle(true);
 
     fetch(activeSubtitleTrack.vttUrl, { signal: controller.signal })
       .then((res) => (res.ok ? res.text() : null))
       .then((vttText) => {
         if (controller.signal.aborted || !vttText) return;
-        createdUrl = URL.createObjectURL(new Blob([vttText], { type: 'text/vtt' }));
-        setSubtitleBlobUrl((prev) => {
-          if (prev) URL.revokeObjectURL(prev);
-          return createdUrl;
-        });
+        setRawSubtitleVtt(vttText);
       })
       .catch(() => {
         // aborted or failed
@@ -663,9 +694,28 @@ export function WebVideoPlayer({
 
     return () => {
       controller.abort();
-      if (createdUrl) URL.revokeObjectURL(createdUrl);
     };
   }, [isOpen, activeSubtitleTrack?.vttUrl]);
+
+  // Build Blob URL from cached VTT + current sync offset
+  useEffect(() => {
+    if (!isOpen || !rawSubtitleVtt) {
+      setSubtitleBlobUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return null;
+      });
+      return;
+    }
+    const shifted = shiftWebVttTimestamps(rawSubtitleVtt, subtitleOffsetSec);
+    const createdUrl = URL.createObjectURL(new Blob([shifted], { type: 'text/vtt' }));
+    setSubtitleBlobUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return createdUrl;
+    });
+    return () => {
+      URL.revokeObjectURL(createdUrl);
+    };
+  }, [isOpen, rawSubtitleVtt, subtitleOffsetSec]);
 
   if (!isOpen) return null;
 
@@ -790,17 +840,59 @@ export function WebVideoPlayer({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          {playback?.videoInfo?.resolution && (
-            <span className="px-2 py-0.5 rounded bg-[#111113]/90 border border-zinc-800 text-[10px] font-mono font-bold text-zinc-200">
-              {playback.videoInfo.resolution}
-            </span>
-          )}
-          {playback && (
-            <span className="hidden sm:inline-block px-2 py-0.5 rounded bg-[#111113]/90 border border-zinc-800 text-[10px] font-mono text-zinc-400">
-              {useDirectPlay ? 'DIRECT PLAY' : isUsingHevcDirectStream ? 'DIRECT STREAM' : 'HLS'}
-            </span>
-          )}
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          {(() => {
+            if (!playback) return null;
+            const rangeRaw = String(playback.videoInfo?.videoRange || '').toUpperCase();
+            const hdrBadge = rangeRaw.includes('DOVI') || rangeRaw.includes('DOLBY')
+              ? 'DV'
+              : rangeRaw.includes('HDR10PLUS') || rangeRaw.includes('HDR10+')
+              ? 'HDR10+'
+              : rangeRaw.includes('HDR')
+              ? 'HDR'
+              : null;
+            const codecUpper = playback.videoInfo?.codec ? playback.videoInfo.codec.toUpperCase() : null;
+            const activeAudio = playback.audioTracks.find((a) => a.index === selectedAudioIndex) || playback.audioTracks[0];
+            const isAtmos = Boolean(activeAudio && /atmos/i.test(`${activeAudio.title} ${activeAudio.codec}`));
+            const modeDotClass = useDirectPlay
+              ? 'bg-emerald-400'
+              : isUsingHevcDirectStream
+              ? 'bg-sky-400'
+              : 'bg-amber-400';
+            const modeText = useDirectPlay
+              ? 'DIRECT PLAY'
+              : isUsingHevcDirectStream
+              ? 'DIRECT STREAM'
+              : 'HLS';
+            return (
+              <>
+                {playback.videoInfo?.resolution && (
+                  <span className="px-2 py-0.5 rounded bg-black/75 backdrop-blur-sm border border-white/10 text-[10px] font-mono font-bold text-zinc-100">
+                    {playback.videoInfo.resolution}
+                  </span>
+                )}
+                {hdrBadge && (
+                  <span className="hidden md:inline-block px-2 py-0.5 rounded bg-amber-500/15 backdrop-blur-sm border border-amber-400/30 text-[10px] font-mono font-bold text-amber-300">
+                    {hdrBadge}
+                  </span>
+                )}
+                {codecUpper && (
+                  <span className="hidden lg:inline-block px-2 py-0.5 rounded bg-black/75 backdrop-blur-sm border border-white/10 text-[10px] font-mono text-zinc-300">
+                    {codecUpper}
+                  </span>
+                )}
+                {isAtmos && (
+                  <span className="hidden md:inline-block px-2 py-0.5 rounded bg-sky-500/15 backdrop-blur-sm border border-sky-400/30 text-[10px] font-mono font-bold text-sky-300">
+                    ATMOS
+                  </span>
+                )}
+                <span className="hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-black/75 backdrop-blur-sm border border-white/10 text-[10px] font-mono text-zinc-200">
+                  <span className={`h-1.5 w-1.5 rounded-full ${modeDotClass}`} />
+                  {modeText}
+                </span>
+              </>
+            );
+          })()}
           {playback?.jellyfinWebUrl && (
             <a
               href={playback.jellyfinWebUrl}
@@ -847,7 +939,13 @@ export function WebVideoPlayer({
         };
         const activeAudio = playback.audioTracks.find((a) => a.index === selectedAudioIndex) || playback.audioTracks[0];
         const bufferAhead = Math.max(0, Math.round(buffered - currentTime));
+        const bufferPct = Math.min(100, Math.round((bufferAhead / 60) * 100));
         const quality = (videoRef.current as (HTMLVideoElement & { getVideoPlaybackQuality?: () => { droppedVideoFrames: number; totalVideoFrames: number } }) | null)?.getVideoPlaybackQuality?.();
+        const modeDotClass = useDirectPlay
+          ? 'bg-emerald-400'
+          : isUsingHevcDirectStream
+          ? 'bg-sky-400'
+          : 'bg-amber-400';
         const modeLabel = useDirectPlay
           ? 'Direct Play'
           : isUsingHevcDirectStream
@@ -856,9 +954,10 @@ export function WebVideoPlayer({
           ? `HLS Transcode (${(selectedBitrate / 1_000_000).toFixed(1)} Mbps)`
           : 'HLS Transcode';
         return (
-          <div className="absolute top-16 right-5 z-30 w-80 sm:w-96 bg-black/85 backdrop-blur-md border border-zinc-800 rounded-xl shadow-2xl p-3.5 text-[11px] font-mono text-zinc-200 space-y-2 text-left">
-            <div className="flex items-center justify-between border-b border-zinc-800 pb-2">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+          <div className="absolute top-16 right-5 z-30 w-80 sm:w-96 bg-black/85 backdrop-blur-md border border-white/10 rounded-2xl shadow-2xl p-4 text-[11px] font-mono text-zinc-200 space-y-3 text-left">
+            <div className="flex items-center justify-between border-b border-white/10 pb-2">
+              <span className="inline-flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-zinc-300">
+                <span className={`h-2 w-2 rounded-full ${modeDotClass}`} />
                 Infos Jellyfin
               </span>
               <button
@@ -870,20 +969,34 @@ export function WebVideoPlayer({
                 <X size={12} />
               </button>
             </div>
-            <div className="grid grid-cols-[92px_1fr] gap-y-1.5 gap-x-2">
-              <span className="text-zinc-500">Mode</span>
-              <span className="text-white font-semibold">{modeLabel}</span>
 
-              {playback.container && (
-                <>
-                  <span className="text-zinc-500">Conteneur</span>
-                  <span>{playback.container}</span>
-                </>
-              )}
+            <div className="space-y-1">
+              <p className="text-[9px] uppercase tracking-widest text-zinc-500 font-bold">Flux</p>
+              <div className="grid grid-cols-[96px_1fr] gap-y-1 gap-x-2">
+                <span className="text-zinc-500">Mode</span>
+                <span className="text-white font-semibold">{modeLabel}</span>
+                {playback.container && (
+                  <>
+                    <span className="text-zinc-500">Conteneur</span>
+                    <span>{playback.container}</span>
+                  </>
+                )}
+                {(formatSize(playback.sizeBytes) || formatBitrate(playback.bitrate)) && (
+                  <>
+                    <span className="text-zinc-500">Fichier</span>
+                    <span>
+                      {[formatSize(playback.sizeBytes), formatBitrate(playback.bitrate)].filter(Boolean).join(' · ')}
+                    </span>
+                  </>
+                )}
+              </div>
+            </div>
 
-              {playback.videoInfo && (
-                <>
-                  <span className="text-zinc-500">Vidéo</span>
+            {playback.videoInfo && (
+              <div className="space-y-1 border-t border-white/5 pt-2">
+                <p className="text-[9px] uppercase tracking-widest text-zinc-500 font-bold">Vidéo</p>
+                <div className="grid grid-cols-[96px_1fr] gap-y-1 gap-x-2">
+                  <span className="text-zinc-500">Format</span>
                   <span>
                     {playback.videoInfo.width && playback.videoInfo.height
                       ? `${playback.videoInfo.width}×${playback.videoInfo.height}`
@@ -892,54 +1005,63 @@ export function WebVideoPlayer({
                     {playback.videoInfo.videoRange ? ` · ${playback.videoInfo.videoRange}` : ''}
                     {playback.videoInfo.frameRate ? ` · ${playback.videoInfo.frameRate} fps` : ''}
                   </span>
-                </>
-              )}
+                  {formatBitrate(playback.videoInfo.bitRate) && (
+                    <>
+                      <span className="text-zinc-500">Débit vidéo</span>
+                      <span>{formatBitrate(playback.videoInfo.bitRate)}</span>
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
 
-              {formatBitrate(playback.videoInfo?.bitRate) && (
-                <>
-                  <span className="text-zinc-500">Débit vidéo</span>
-                  <span>{formatBitrate(playback.videoInfo?.bitRate)}</span>
-                </>
-              )}
+            <div className="space-y-1 border-t border-white/5 pt-2">
+              <p className="text-[9px] uppercase tracking-widest text-zinc-500 font-bold">Audio &amp; sous-titres</p>
+              <div className="grid grid-cols-[96px_1fr] gap-y-1 gap-x-2">
+                {activeAudio && (
+                  <>
+                    <span className="text-zinc-500">Audio</span>
+                    <span className="truncate">
+                      {activeAudio.language}
+                      {activeAudio.codec ? ` · ${activeAudio.codec.toUpperCase()}` : ''}
+                      {activeAudio.channels ? ` · ${activeAudio.channels} ch` : ''}
+                    </span>
+                  </>
+                )}
+                <span className="text-zinc-500">Sous-titres</span>
+                <span className="truncate">
+                  {activeSubtitleTrack
+                    ? `${activeSubtitleTrack.language} (${activeSubtitleTrack.codec.toUpperCase()})${subtitleOffsetSec !== 0 ? ` · ${subtitleOffsetSec > 0 ? '+' : ''}${subtitleOffsetSec.toFixed(1)}s` : ''}`
+                    : 'Désactivés'}
+                </span>
+              </div>
+            </div>
 
-              {activeAudio && (
-                <>
-                  <span className="text-zinc-500">Audio</span>
-                  <span className="truncate">
-                    {activeAudio.language}
-                    {activeAudio.codec ? ` · ${activeAudio.codec.toUpperCase()}` : ''}
-                    {activeAudio.channels ? ` · ${activeAudio.channels} ch` : ''}
-                  </span>
-                </>
-              )}
-
-              <span className="text-zinc-500">Sous-titres</span>
-              <span className="truncate">
-                {activeSubtitleTrack
-                  ? `${activeSubtitleTrack.language} (${activeSubtitleTrack.codec.toUpperCase()})`
-                  : 'Désactivés'}
-              </span>
-
-              {(formatSize(playback.sizeBytes) || formatBitrate(playback.bitrate)) && (
-                <>
-                  <span className="text-zinc-500">Fichier</span>
-                  <span>
-                    {[formatSize(playback.sizeBytes), formatBitrate(playback.bitrate)].filter(Boolean).join(' · ')}
-                  </span>
-                </>
-              )}
-
-              <span className="text-zinc-500">Buffer</span>
-              <span>{bufferAhead}s d&apos;avance</span>
-
-              {quality && (
-                <>
-                  <span className="text-zinc-500">Frames</span>
-                  <span>
-                    {quality.droppedVideoFrames} perdues / {quality.totalVideoFrames}
-                  </span>
-                </>
-              )}
+            <div className="space-y-1.5 border-t border-white/5 pt-2">
+              <p className="text-[9px] uppercase tracking-widest text-zinc-500 font-bold">Réseau &amp; lecture</p>
+              <div className="grid grid-cols-[96px_1fr] gap-y-1 gap-x-2 items-center">
+                {hlsBandwidthMbps !== null && (
+                  <>
+                    <span className="text-zinc-500">Débit réseau</span>
+                    <span className="text-emerald-300 font-semibold">{hlsBandwidthMbps.toFixed(1)} Mbps</span>
+                  </>
+                )}
+                <span className="text-zinc-500">Buffer</span>
+                <div className="flex items-center gap-2">
+                  <div className="flex-1 h-1.5 rounded-full bg-zinc-800 overflow-hidden">
+                    <div className="h-full bg-white/80 rounded-full transition-all duration-300" style={{ width: `${bufferPct}%` }} />
+                  </div>
+                  <span className="shrink-0">{bufferAhead}s</span>
+                </div>
+                {quality && (
+                  <>
+                    <span className="text-zinc-500">Frames</span>
+                    <span>
+                      {quality.droppedVideoFrames} perdues / {quality.totalVideoFrames}
+                    </span>
+                  </>
+                )}
+              </div>
             </div>
           </div>
         );
@@ -1252,7 +1374,7 @@ export function WebVideoPlayer({
                 </button>
 
                 {openMenu === 'subtitles' && (
-                  <div className="absolute bottom-12 right-0 w-64 bg-[#111113] border border-zinc-800 rounded-xl shadow-2xl p-1.5 space-y-0.5 z-30 max-h-64 overflow-y-auto">
+                  <div className="absolute bottom-12 right-0 w-68 bg-[#111113]/95 backdrop-blur-md border border-white/10 rounded-xl shadow-2xl p-1.5 space-y-0.5 z-30 max-h-72 overflow-y-auto">
                     <p className="px-2.5 py-1.5 text-[10px] font-mono uppercase tracking-wider text-zinc-500 font-bold">
                       Sous-titres
                     </p>
@@ -1286,6 +1408,40 @@ export function WebVideoPlayer({
                         </button>
                       );
                     })}
+                    {selectedSubtitleIndex !== null && (
+                      <div className="mt-1 pt-1.5 border-t border-white/10 px-2 pb-1 space-y-1">
+                        <div className="flex items-center justify-between text-[10px] font-mono text-zinc-400">
+                          <span>SYNCHRO</span>
+                          <span className="text-white font-bold">
+                            {subtitleOffsetSec > 0 ? '+' : ''}
+                            {subtitleOffsetSec.toFixed(1)}s
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setSubtitleOffsetSec((v) => Number((v - 0.5).toFixed(1)))}
+                            className="flex-1 py-1 rounded bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-[10px] font-mono text-zinc-200 cursor-pointer"
+                          >
+                            −0.5s
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setSubtitleOffsetSec(0)}
+                            className="px-2 py-1 rounded bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-[10px] font-mono text-zinc-400 hover:text-white cursor-pointer"
+                          >
+                            0s
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setSubtitleOffsetSec((v) => Number((v + 0.5).toFixed(1)))}
+                            className="flex-1 py-1 rounded bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-[10px] font-mono text-zinc-200 cursor-pointer"
+                          >
+                            +0.5s
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
