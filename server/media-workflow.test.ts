@@ -3453,4 +3453,33 @@ describe("Media Requests, Statuses & Downloads (isolated E2E)", () => {
     const pubSettingsRes = await fetch(`${baseUrl}/api/settings/public`);
     assert.equal(pubSettingsRes.status, 401, "/api/settings/public intentionally requires auth");
   });
+
+  // Scenario 64: /api/media/details rejects same-title different-year matches in Jellyfin catalog & Radarr queue
+  it("64. /api/media/details rejects same-title different-year matches in Radarr queue and Jellyfin lookup", async () => {
+    // Radarr queue contains the 1982 version of "The Thing" downloading
+    mockState.radarr.queue = [
+      {
+        id: 951,
+        movieId: 951,
+        title: "The.Thing.1982.1080p.BluRay",
+        status: "downloading",
+        trackedDownloadStatus: "ok",
+        trackedDownloadState: "downloading",
+        size: 1000,
+        sizeleft: 500,
+        downloadClient: "MockClient",
+        protocol: "torrent",
+        movie: { tmdbId: 1091, title: "The Thing", originalTitle: "The Thing", year: 1982 },
+      },
+    ];
+    mockState.radarr.movies = [
+      { id: 951, tmdbId: 1091, title: "The Thing", originalTitle: "The Thing", year: 1982, hasFile: true, monitored: true },
+    ];
+
+    // Querying the 2011 remake (different tmdbId & year) must NOT inherit 'downloading' or 'available'
+    const remakeRes = await apiFetch("/api/media/details?id=movie_60935&type=movie&title=The%20Thing");
+    assert.equal(remakeRes.status, 200);
+    assert.notEqual(remakeRes.json?.status, "downloading", "1982 queue item must NOT match 2011 remake by title");
+    assert.notEqual(remakeRes.json?.status, "available", "1982 movie must NOT match 2011 remake by title");
+  });
 });

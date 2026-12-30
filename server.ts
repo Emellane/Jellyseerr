@@ -3756,12 +3756,27 @@ app.get("/api/media/details", requireAuth, async (req, res) => {
     const sqliteDB = await getSQLiteDB();
     jItems = type === "movie" ? dbGetMovies(sqliteDB, 3000, 0) : dbGetSeries(sqliteDB, 3000, 0);
     const targetTmdbNum = detailsData?.id ? String(detailsData.id) : cleanId;
+    const targetYearRaw = type === "movie" ? detailsData?.release_date : detailsData?.first_air_date;
+    const targetYear = targetYearRaw ? Number(String(targetYearRaw).slice(0, 4)) : undefined;
+    const targetIdentity = {
+      tmdbId: /^\d+$/.test(targetTmdbNum) ? Number(targetTmdbNum) : undefined,
+      title: title || undefined,
+      originalTitle: (type === "movie" ? detailsData?.original_title : detailsData?.original_name) || undefined,
+      year: Number.isFinite(targetYear) ? targetYear : undefined,
+    };
     const matched = jItems.find((j) => {
       if (j.id === mediaId) return true;
-      const jTmdb = String(j.tmdbId || "").trim();
-      const hasBothNumericTmdb = /^\d+$/.test(jTmdb) && /^\d+$/.test(targetTmdbNum);
-      if (hasBothNumericTmdb) return jTmdb === targetTmdbNum;
-      return Boolean(j.title && title && j.title.toLowerCase() === title.toLowerCase());
+      const jYear = j.releaseDate ? Number(String(j.releaseDate).slice(0, 4)) : undefined;
+      const candidate = {
+        tmdbId: j.tmdbId ? Number(j.tmdbId) : undefined,
+        tvdbId: (j as any).tvdbId ? Number((j as any).tvdbId) : undefined,
+        title: j.title,
+        originalTitle: (j as any).originalTitle,
+        year: Number.isFinite(jYear) ? jYear : undefined,
+      };
+      return type === "movie"
+        ? matchesMovieIdentity(targetIdentity, candidate)
+        : matchesSeriesIdentity(targetIdentity, candidate);
     });
     if (matched) {
       const isTrulyAvailable =
@@ -3799,13 +3814,17 @@ app.get("/api/media/details", requireAuth, async (req, res) => {
         fetchRadarrMovies(db.settings).catch(() => [] as any[]),
       ]);
       const cleanTmdbIdNum = parseInt(detailsData?.id ? String(detailsData.id) : cleanId, 10);
-      const titleLower = (title || "").toLowerCase();
+      const releaseYear = detailsData?.release_date ? Number(String(detailsData.release_date).slice(0, 4)) : undefined;
+      const movieIdentity = {
+        tmdbId: !isNaN(cleanTmdbIdNum) ? cleanTmdbIdNum : undefined,
+        title: title || undefined,
+        originalTitle: detailsData?.original_title || undefined,
+        year: Number.isFinite(releaseYear) ? releaseYear : undefined,
+      };
 
-      // 1. Check active/stalled/errored download queue first
+      // 1. Check active/stalled/errored download queue first using strict identity matching
       const qMatch = radarrQueue.find((q: any) =>
-        (!isNaN(cleanTmdbIdNum) && q.movie?.tmdbId === cleanTmdbIdNum) ||
-        (q.movie?.title && q.movie.title.toLowerCase() === titleLower) ||
-        (q.title && titleLower && q.title.toLowerCase().includes(titleLower))
+        q.movie ? matchesMovieIdentity(movieIdentity, q.movie) : false
       );
       if (qMatch && ((qMatch.sizeleft ?? 1) > 0 || isQueueItemErrored(qMatch))) {
         const size = qMatch.size || 0;
@@ -3814,17 +3833,8 @@ app.get("/api/media/details", requireAuth, async (req, res) => {
         progress = size > 0 ? Math.round(((size - sizeleft) / size) * 100) : 0;
       } else {
         // 2. Check live Radarr movie status (hasFile vs monitored) using strict identity matching
-        const releaseYear = detailsData?.release_date ? Number(String(detailsData.release_date).slice(0, 4)) : undefined;
         const rMovie = radarrMovies.find((m: any) =>
-          matchesMovieIdentity(
-            {
-              tmdbId: !isNaN(cleanTmdbIdNum) ? cleanTmdbIdNum : undefined,
-              title: title || undefined,
-              originalTitle: detailsData?.original_title || undefined,
-              year: Number.isFinite(releaseYear) ? releaseYear : undefined,
-            },
-            m
-          )
+          matchesMovieIdentity(movieIdentity, m)
         );
         if (rMovie) {
           if (rMovie.hasFile) {
