@@ -505,12 +505,17 @@ function flushDBSync() {
     jsonSaveTimer = null;
   }
   if (!cachedJsonDB || (!jsonWriteDirty && !hadTimer)) return;
+  const tmpFile = nextJsonTmpFile();
   try {
-    const tmpFile = nextJsonTmpFile();
     fs.writeFileSync(tmpFile, serializeDBForDisk(cachedJsonDB), "utf-8");
     fs.renameSync(tmpFile, DB_FILE);
     jsonWriteDirty = false;
   } catch (err) {
+    try {
+      if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
+    } catch {
+      // ignore cleanup error so the original write/rename error is never masked
+    }
     console.error("Error flushing database file:", err);
   }
 }
@@ -529,6 +534,11 @@ async function flushDBAsync() {
     await fs.promises.writeFile(tmpFile, payload, "utf-8");
     await fs.promises.rename(tmpFile, DB_FILE);
   } catch (err) {
+    try {
+      await fs.promises.unlink(tmpFile);
+    } catch {
+      // ignore cleanup error so the original write/rename error is never masked
+    }
     console.error("Error writing to database file", err);
   } finally {
     jsonWriteInFlight = false;
