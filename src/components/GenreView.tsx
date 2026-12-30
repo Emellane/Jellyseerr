@@ -405,25 +405,32 @@ export const GenreView: React.FC<GenreViewProps> = ({
                   className="group cursor-pointer flex flex-col"
                 >
                   <div className="relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-[#111113] border border-zinc-800 shadow-md group-hover:shadow-black/40 group-hover:border-zinc-500 transition-all">
-                    <img
-                      src={item.posterUrl}
-                      alt={item.title}
-                      loading="lazy"
-                      decoding="async"
-                      width={200}
-                      height={300}
-                      onError={(e) => {
-                        const img = e.currentTarget;
-                        // Never loop when even the fallback fails to load.
-                        if (img.dataset.fallbackApplied === 'true') {
-                          img.onerror = null;
-                          return;
-                        }
-                        img.dataset.fallbackApplied = 'true';
-                        img.src = 'https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=600';
-                      }}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                    />
+                    {item.posterUrl && !item.posterUrl.includes('unsplash.com') ? (
+                      <img
+                        src={item.posterUrl}
+                        alt={item.title}
+                        loading="lazy"
+                        decoding="async"
+                        width={200}
+                        height={300}
+                        onError={(e) => {
+                          const img = e.currentTarget;
+                          if (img.dataset.fallbackApplied === 'true') {
+                            img.onerror = null;
+                            return;
+                          }
+                          img.dataset.fallbackApplied = 'true';
+                          const safeTitle = (item.title || 'Media').slice(0, 26).replace(/[&<>'"]/g, '');
+                          img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='300' height='450' viewBox='0 0 300 450'><rect width='300' height='450' fill='#111113'/><text x='150' y='215' fill='#52525b' font-family='sans-serif' font-size='13' text-anchor='middle'>Affiche indisponible</text><text x='150' y='240' fill='#a1a1aa' font-family='sans-serif' font-size='15' font-weight='bold' text-anchor='middle'>${safeTitle}</text></svg>`)}`;
+                        }}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex flex-col items-center justify-center gap-2 bg-[#111113] text-zinc-500 p-4 text-center pb-14">
+                        {item.type === 'movie' ? <Film size={28} className="text-zinc-600" /> : <Tv size={28} className="text-zinc-600" />}
+                        <span className="text-[11px] font-medium text-zinc-500">Affiche indisponible</span>
+                      </div>
+                    )}
 
                     {/* Top-left TYPE BADGE */}
                     <div className="absolute top-2 left-2 z-20">

@@ -22,6 +22,7 @@ export interface MediaItem {
   productionCountries?: string[];
   studios?: string[];
   networks?: string;
+  networkItems?: Array<{ id: number; name: string }>;
   seasons?: any[];
   autoRequestNewSeasons?: boolean;
   tags?: (string | { id: number; name: string })[];

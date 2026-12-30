@@ -996,7 +996,7 @@ async function fetchTMDBUpcomingMovies(settings: AppSettings, page: number = 1):
         releaseDate: item.release_date || "À venir",
         rating: item.vote_average || 0,
         genres: (item.genre_ids || []).map((gid: number) => TMDB_GENRES_MAP[gid]).filter(Boolean),
-        posterUrl: item.poster_path ? `https://image.tmdb.org/t/p/w500${item.poster_path}` : "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=600",
+        posterUrl: item.poster_path ? `https://image.tmdb.org/t/p/w500${item.poster_path}` : "",
         backdropUrl: item.backdrop_path ? `https://image.tmdb.org/t/p/w1280${item.backdrop_path}` : "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=1200",
         cast: ["Cinéma TMDB"],
         creator: "À venir",
@@ -1013,7 +1013,7 @@ async function fetchTMDBUpcomingMovies(settings: AppSettings, page: number = 1):
         releaseDate: item.release_date || "À venir",
         rating: item.vote_average || 0,
         genres: (item.genre_ids || []).map((gid: number) => TMDB_GENRES_MAP[gid]).filter(Boolean),
-        posterUrl: item.poster_path ? `https://image.tmdb.org/t/p/w500${item.poster_path}` : "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=600",
+        posterUrl: item.poster_path ? `https://image.tmdb.org/t/p/w500${item.poster_path}` : "",
         backdropUrl: item.backdrop_path ? `https://image.tmdb.org/t/p/w1280${item.backdrop_path}` : "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=1200",
         cast: ["Cinéma TMDB"],
         creator: "À venir",
@@ -1043,7 +1043,7 @@ async function fetchTMDBUpcomingSeries(settings: AppSettings, page: number = 1):
         releaseDate: item.first_air_date || "En cours",
         rating: item.vote_average || 0,
         genres: (item.genre_ids || []).map((gid: number) => TMDB_GENRES_MAP[gid]).filter(Boolean),
-        posterUrl: item.poster_path ? `https://image.tmdb.org/t/p/w500${item.poster_path}` : "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=600",
+        posterUrl: item.poster_path ? `https://image.tmdb.org/t/p/w500${item.poster_path}` : "",
         backdropUrl: item.backdrop_path ? `https://image.tmdb.org/t/p/w1280${item.backdrop_path}` : "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=1200",
         cast: ["TMDB Télévision"],
         creator: "Diffuseur",
@@ -1060,7 +1060,7 @@ async function fetchTMDBUpcomingSeries(settings: AppSettings, page: number = 1):
         releaseDate: item.first_air_date || "En cours",
         rating: item.vote_average || 0,
         genres: (item.genre_ids || []).map((gid: number) => TMDB_GENRES_MAP[gid]).filter(Boolean),
-        posterUrl: item.poster_path ? `https://image.tmdb.org/t/p/w500${item.poster_path}` : "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=600",
+        posterUrl: item.poster_path ? `https://image.tmdb.org/t/p/w500${item.poster_path}` : "",
         backdropUrl: item.backdrop_path ? `https://image.tmdb.org/t/p/w1280${item.backdrop_path}` : "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=1200",
         cast: ["TMDB Télévision"],
         creator: "Diffuseur",
@@ -1087,7 +1087,7 @@ async function fetchTMDBDiscoverGenre(settings: AppSettings, type: "movie" | "tv
           releaseDate: isMovie ? item.release_date : item.first_air_date,
           rating: item.vote_average || 0,
           genres: (item.genre_ids || []).map((gid: number) => TMDB_GENRES_MAP[gid]).filter(Boolean),
-          posterUrl: item.poster_path ? `https://image.tmdb.org/t/p/w500${item.poster_path}` : "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=600",
+          posterUrl: item.poster_path ? `https://image.tmdb.org/t/p/w500${item.poster_path}` : "",
           backdropUrl: item.backdrop_path ? `https://image.tmdb.org/t/p/w1280${item.backdrop_path}` : "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=1200",
           cast: [],
           creator: "",
@@ -1113,7 +1113,7 @@ async function fetchTMDBDiscoverStudio(settings: AppSettings, studioId: number, 
         releaseDate: item.release_date,
         rating: item.vote_average || 0,
         genres: (item.genre_ids || []).map((gid: number) => TMDB_GENRES_MAP[gid]).filter(Boolean),
-        posterUrl: item.poster_path ? `https://image.tmdb.org/t/p/w500${item.poster_path}` : "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=600",
+        posterUrl: item.poster_path ? `https://image.tmdb.org/t/p/w500${item.poster_path}` : "",
         backdropUrl: item.backdrop_path ? `https://image.tmdb.org/t/p/w1280${item.backdrop_path}` : "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=1200",
         cast: [],
         creator: "",
@@ -1138,7 +1138,7 @@ async function fetchTMDBDiscoverNetwork(settings: AppSettings, networkId: number
         releaseDate: item.first_air_date,
         rating: item.vote_average || 0,
         genres: (item.genre_ids || []).map((gid: number) => TMDB_GENRES_MAP[gid]).filter(Boolean),
-        posterUrl: item.poster_path ? `https://image.tmdb.org/t/p/w500${item.poster_path}` : "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=600",
+        posterUrl: item.poster_path ? `https://image.tmdb.org/t/p/w500${item.poster_path}` : "",
         backdropUrl: item.backdrop_path ? `https://image.tmdb.org/t/p/w1280${item.backdrop_path}` : "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=1200",
         cast: [],
         creator: "",
@@ -1166,7 +1166,7 @@ async function fetchTMDBDiscoverKeyword(settings: AppSettings, keywordId: number
           releaseDate: isMovie ? (item.release_date || "2024-01-01") : (item.first_air_date || "2024-01-01"),
           rating: item.vote_average || 0,
           genres: (item.genre_ids || []).map((gid: number) => TMDB_GENRES_MAP[gid]).filter(Boolean),
-          posterUrl: item.poster_path ? `https://image.tmdb.org/t/p/w500${item.poster_path}` : "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=600",
+          posterUrl: item.poster_path ? `https://image.tmdb.org/t/p/w500${item.poster_path}` : "",
           backdropUrl: item.backdrop_path ? `https://image.tmdb.org/t/p/w1280${item.backdrop_path}` : "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=1200",
           cast: [],
           creator: "",
@@ -4057,8 +4057,13 @@ app.get("/api/media/details", requireAuth, async (req, res) => {
       detailsData?.last_episode_to_air?.runtime ||
       detailsData?.next_episode_to_air?.runtime ||
       undefined;
-    const networks = Array.isArray(detailsData?.networks) 
-      ? detailsData.networks.map((n: any) => n.name).join(", ") 
+    const networkItems = Array.isArray(detailsData?.networks)
+      ? detailsData.networks
+          .filter((n: any) => n && typeof n.id === "number" && typeof n.name === "string" && n.name.trim())
+          .map((n: any) => ({ id: n.id, name: n.name.trim() }))
+      : undefined;
+    const networks = networkItems && networkItems.length > 0
+      ? networkItems.map((n) => n.name).join(", ")
       : (typeof detailsData?.networks === 'string' ? detailsData.networks : undefined);
 
     const responsePayload = {
@@ -4086,6 +4091,7 @@ app.get("/api/media/details", requireAuth, async (req, res) => {
       productionStatus,
       runtime,
       networks,
+      networkItems: networkItems && networkItems.length > 0 ? networkItems : undefined,
       seasons: seasonsList.length > 0 ? seasonsList : undefined,
       autoRequestNewSeasons: existingReq?.autoRequestNewSeasons || false
     };
@@ -4514,7 +4520,7 @@ app.get("/api/collection/:id", requireAuth, async (req, res) => {
         releaseDate: item.release_date || item.first_air_date || "",
         rating: item.vote_average || 7.0,
         genres: [mType === 'movie' ? 'Film' : 'Série'],
-        posterUrl: item.poster_path ? `https://image.tmdb.org/t/p/w500${item.poster_path}` : "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=600",
+        posterUrl: item.poster_path ? `https://image.tmdb.org/t/p/w500${item.poster_path}` : "",
         backdropUrl: item.backdrop_path ? `https://image.tmdb.org/t/p/w1280${item.backdrop_path}` : "",
         cast: [],
         creator: "",

@@ -980,11 +980,23 @@ export default function MediaDetailView({
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center gap-2">
                   {renderStatusBadge()}
-                  {media.networks && (
+                  {media.networkItems && media.networkItems.length > 0 && onOpenGenreView ? (
+                    media.networkItems.map((net) => (
+                      <button
+                        key={net.id}
+                        type="button"
+                        onClick={() => onOpenGenreView('network', net.id, net.name, 'tv')}
+                        className="px-2.5 py-1 rounded-lg bg-[#111113]/90 hover:bg-zinc-800 border border-zinc-700 hover:border-zinc-500 text-zinc-200 hover:text-white text-xs font-semibold font-mono transition-colors cursor-pointer"
+                        title={`Voir toutes les séries sur ${net.name}`}
+                      >
+                        {net.name}
+                      </button>
+                    ))
+                  ) : media.networks ? (
                     <span className="px-2.5 py-1 rounded-lg bg-[#111113]/90 border border-zinc-700 text-zinc-200 text-xs font-semibold font-mono">
                       {media.networks}
                     </span>
-                  )}
+                  ) : null}
                 </div>
 
                 <h1 className="text-3xl sm:text-4xl md:text-5xl font-black text-white tracking-tight leading-[1.08]">
@@ -1654,9 +1666,25 @@ export default function MediaDetailView({
                       <span className="text-[10px] font-bold text-zinc-500 uppercase tracking-wider font-mono block">
                         {t('detail.originalNetwork')}
                       </span>
-                      <span className="text-zinc-200 font-semibold block mt-0.5">
-                        {media.networks}
-                      </span>
+                      {media.networkItems && media.networkItems.length > 0 && onOpenGenreView ? (
+                        <div className="flex flex-wrap gap-1.5 mt-1.5">
+                          {media.networkItems.map((net) => (
+                            <button
+                              key={net.id}
+                              type="button"
+                              onClick={() => onOpenGenreView('network', net.id, net.name, 'tv')}
+                              className="px-2.5 py-1 rounded-lg bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-800 hover:border-zinc-500 text-[11px] font-medium text-zinc-200 hover:text-white transition-colors cursor-pointer text-left"
+                              title={`Voir toutes les séries sur ${net.name}`}
+                            >
+                              {net.name}
+                            </button>
+                          ))}
+                        </div>
+                      ) : (
+                        <span className="text-zinc-200 font-semibold block mt-0.5">
+                          {media.networks}
+                        </span>
+                      )}
                     </div>
                   )}
                 </div>
