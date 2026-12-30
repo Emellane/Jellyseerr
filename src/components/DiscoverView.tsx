@@ -859,9 +859,9 @@ export default function DiscoverView({
               </motion.div>
             </AnimatePresence>
 
-            {/* Hero Prev/Next Arrows (matching section arrows) */}
+            {/* Hero Prev/Next Arrows + Slide Dots */}
             {effectiveHeroCandidates.length > 1 && (
-              <div className="inline-flex items-center gap-1.5 pt-1">
+              <div className="inline-flex items-center gap-2 pt-1">
                 <button
                   type="button"
                   onClick={() =>
@@ -869,9 +869,30 @@ export default function DiscoverView({
                   }
                   className="w-6 h-6 rounded-lg bg-zinc-800/80 hover:bg-zinc-700/90 text-zinc-200 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
                   title={t('detail.previous')}
+                  aria-label={t('detail.previous')}
                 >
                   <ChevronLeft size={13} strokeWidth={2.5} />
                 </button>
+                <div className="flex items-center gap-1.5" role="tablist" aria-label="Diapositives à la une">
+                  {effectiveHeroCandidates.map((cand, idx) => {
+                    const active = idx === heroIndex % effectiveHeroCandidates.length;
+                    return (
+                      <button
+                        key={cand.id || idx}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        aria-label={`Diapositive ${idx + 1} sur ${effectiveHeroCandidates.length} : ${cand.title}`}
+                        onClick={() => setHeroIndex(idx)}
+                        className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                          active
+                            ? 'w-5 bg-white'
+                            : 'w-1.5 bg-zinc-500/70 hover:bg-zinc-300'
+                        }`}
+                      />
+                    );
+                  })}
+                </div>
                 <button
                   type="button"
                   onClick={() =>
@@ -879,6 +900,7 @@ export default function DiscoverView({
                   }
                   className="w-6 h-6 rounded-lg bg-zinc-800/80 hover:bg-zinc-700/90 text-zinc-200 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
                   title={t('detail.next')}
+                  aria-label={t('detail.next')}
                 >
                   <ChevronRight size={13} strokeWidth={2.5} />
                 </button>

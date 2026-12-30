@@ -448,7 +448,7 @@ export function SettingsView({
                       <button
                         type="button"
                         onClick={() => toggleKeyVisibility('radarr')}
-                        aria-label={showKeys.radarr ? 'Hide Radarr API key' : 'Show Radarr API key'}
+                        aria-label={showKeys.radarr ? 'Masquer la clé API Radarr' : 'Afficher la clé API Radarr'}
                         className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-200 cursor-pointer"
                       >
                         {showKeys.radarr ? <EyeOff size={13} /> : <Eye size={13} />}
@@ -524,7 +524,7 @@ export function SettingsView({
                       <button
                         type="button"
                         onClick={() => toggleKeyVisibility('sonarr')}
-                        aria-label={showKeys.sonarr ? 'Hide Sonarr API key' : 'Show Sonarr API key'}
+                        aria-label={showKeys.sonarr ? 'Masquer la clé API Sonarr' : 'Afficher la clé API Sonarr'}
                         className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-200 cursor-pointer"
                       >
                         {showKeys.sonarr ? <EyeOff size={13} /> : <Eye size={13} />}
@@ -600,7 +600,7 @@ export function SettingsView({
                       <button
                         type="button"
                         onClick={() => toggleKeyVisibility('jellyfin')}
-                        aria-label={showKeys.jellyfin ? 'Hide Jellyfin API key' : 'Show Jellyfin API key'}
+                        aria-label={showKeys.jellyfin ? 'Masquer la clé API Jellyfin' : 'Afficher la clé API Jellyfin'}
                         className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-200 cursor-pointer"
                       >
                         {showKeys.jellyfin ? <EyeOff size={13} /> : <Eye size={13} />}
@@ -722,7 +722,7 @@ export function SettingsView({
                     <button
                       type="button"
                       onClick={() => toggleKeyVisibility('qbit')}
-                      aria-label={showKeys.qbit ? 'Hide qBittorrent API key' : 'Show qBittorrent API key'}
+                      aria-label={showKeys.qbit ? 'Masquer la clé API qBittorrent' : 'Afficher la clé API qBittorrent'}
                       className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-200 cursor-pointer"
                     >
                       {showKeys.qbit ? <EyeOff size={13} /> : <Eye size={13} />}
@@ -771,7 +771,7 @@ export function SettingsView({
                     <button
                       type="button"
                       onClick={() => toggleKeyVisibility('qbit')}
-                      aria-label={showKeys.qbit ? 'Hide qBittorrent password' : 'Show qBittorrent password'}
+                      aria-label={showKeys.qbit ? 'Masquer le mot de passe qBittorrent' : 'Afficher le mot de passe qBittorrent'}
                       className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-200 cursor-pointer"
                     >
                       {showKeys.qbit ? <EyeOff size={13} /> : <Eye size={13} />}
@@ -828,7 +828,7 @@ export function SettingsView({
                 <button
                   type="button"
                   onClick={() => toggleKeyVisibility('tmdb')}
-                  aria-label={showKeys.tmdb ? 'Hide TMDB API key' : 'Show TMDB API key'}
+                  aria-label={showKeys.tmdb ? 'Masquer la clé API TMDB' : 'Afficher la clé API TMDB'}
                   className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-200 cursor-pointer"
                 >
                   {showKeys.tmdb ? <EyeOff size={13} /> : <Eye size={13} />}

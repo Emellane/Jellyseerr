@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { InteractiveReleaseSearch } from './InteractiveReleaseSearch';
 import { OpenArrButton } from './OpenArrButton';
+import { formatStorageGo } from './StatusBadge';
 import { MediaItem } from '../types';
 import { useI18n } from '../i18n';
 import { getApiErrorMessage } from '../lib/apiError';
@@ -638,7 +639,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-zinc-400">
                         <div className="flex items-center gap-3 flex-wrap">
                           <span>
-                            Restant : <strong className="text-zinc-200">{item.sizeleftFormatted}</strong> / {item.sizeFormatted}
+                            Restant : <strong className="text-zinc-200">{formatStorageGo(item.sizeleft) ?? item.sizeleftFormatted}</strong> / {formatStorageGo(item.size) ?? item.sizeFormatted}
                           </span>
                           {item.dlspeedFormatted && (
                             <span className="flex items-center gap-1 text-zinc-200">
