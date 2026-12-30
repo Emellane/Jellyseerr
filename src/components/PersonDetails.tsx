@@ -46,6 +46,7 @@ export const PersonDetails: React.FC<PersonDetailsProps> = ({
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
     let isMounted = true;
+    const controller = new AbortController();
     const fetchPerson = async () => {
       // Drop the previously displayed person so a failed fetch for another
       // personId never keeps showing the old actor's details and filmography.
@@ -55,23 +56,24 @@ export const PersonDetails: React.FC<PersonDetailsProps> = ({
       setLoadingCredits(true);
       try {
         const [resDetails, resCredits] = await Promise.all([
-          fetch(`/api/person/${personId}?lang=${lang}`),
-          fetch(`/api/person/${personId}/combined_credits?lang=${lang}`)
+          fetch(`/api/person/${personId}?lang=${lang}`, { signal: controller.signal }),
+          fetch(`/api/person/${personId}/combined_credits?lang=${lang}`, { signal: controller.signal })
         ]);
 
         if (resDetails.ok) {
           const detailsData = await resDetails.json();
-          if (isMounted) setPerson(detailsData);
+          if (isMounted && !controller.signal.aborted) setPerson(detailsData);
         }
 
         if (resCredits.ok) {
           const creditsData = await resCredits.json();
-          if (isMounted) setAppearances(creditsData.cast || []);
+          if (isMounted && !controller.signal.aborted) setAppearances(creditsData.cast || []);
         }
-      } catch (err) {
+      } catch (err: any) {
+        if (err?.name === "AbortError" || controller.signal.aborted) return;
         console.error("Erreur de chargement de l'acteur:", err);
       } finally {
-        if (isMounted) {
+        if (isMounted && !controller.signal.aborted) {
           setLoading(false);
           setLoadingCredits(false);
         }
@@ -79,7 +81,10 @@ export const PersonDetails: React.FC<PersonDetailsProps> = ({
     };
 
     fetchPerson();
-    return () => { isMounted = false; };
+    return () => {
+      isMounted = false;
+      controller.abort();
+    };
   }, [personId, lang, reloadKey]);
 
   // IntersectionObserver for continuous infinite loading of filmography items (matching Movies page)
