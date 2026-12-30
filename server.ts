@@ -24,6 +24,9 @@ import {
   getSQLiteDB,
   dbGetMovies,
   dbGetSeries,
+  dbFindMoviesByTmdbId,
+  dbFindSeriesByTmdbId,
+  dbFindSeriesByTvdbId,
   dbGetAvailableMoviesPage,
   dbGetAvailableSeriesPage,
   deduplicateMediaItems,
@@ -2403,7 +2406,18 @@ app.get("/api/jellyfin/playback", requireAuth, async (req, res) => {
     // 1. Check local SQLite catalog first
     if (!resolvedId) {
       const sqliteDB = await getSQLiteDB();
-      const catalog = mediaType === "movie" ? dbGetMovies(sqliteDB, 2000, 0) : dbGetSeries(sqliteDB, 2000, 0);
+      let catalog: any[] = [];
+      if (cleanTmdb && /^\d+$/.test(cleanTmdb)) {
+        catalog = mediaType === "movie"
+          ? dbFindMoviesByTmdbId(sqliteDB, cleanTmdb)
+          : dbFindSeriesByTmdbId(sqliteDB, cleanTmdb);
+      }
+      if (catalog.length === 0 && title) {
+        const searchTitle = String(title);
+        catalog = mediaType === "movie"
+          ? dbGetMovies(sqliteDB, 20, 0, searchTitle)
+          : dbGetSeries(sqliteDB, 20, 0, searchTitle);
+      }
       const normTitle = String(title || "").toLowerCase().trim();
       const match = catalog.find(
         (m: any) =>
@@ -2551,15 +2565,43 @@ app.get("/api/jellyfin/playback", requireAuth, async (req, res) => {
       targetItemId = resolvedShow.chosenEp.Id;
     }
 
-    // 4. Fetch full item metadata + MediaSources + Chapters (with live Jellyfin self-healing for stale movie IDs)
+    // 4. Fetch full item metadata + MediaSegments in PARALLEL when targetItemId is already resolved
     const fetchItemMetadata = async (itemIdToFetch: string) => {
       const itemUrl = jfUserId
         ? `${baseUrl}/Users/${jfUserId}/Items/${itemIdToFetch}?Fields=MediaSources,MediaStreams,UserData,Overview,Chapters`
         : `${baseUrl}/Items/${itemIdToFetch}?Fields=MediaSources,MediaStreams,UserData,Overview,Chapters`;
       return fetch(itemUrl, { headers: buildJellyfinHeaders(apiKey), signal: AbortSignal.timeout(12000) });
     };
+    const fetchMediaSegments = async (itemIdToFetch: string): Promise<Array<{ type: string; startSeconds: number; endSeconds: number }>> => {
+      const found: Array<{ type: string; startSeconds: number; endSeconds: number }> = [];
+      try {
+        const segRes = await fetch(
+          `${baseUrl}/MediaSegments/${itemIdToFetch}?api_key=${encodeURIComponent(apiKey)}`,
+          { headers: buildJellyfinHeaders(apiKey), signal: AbortSignal.timeout(4000) }
+        );
+        if (segRes.ok) {
+          const segData: any = await segRes.json();
+          const segItems: any[] = Array.isArray(segData?.Items) ? segData.Items : [];
+          for (const seg of segItems) {
+            const startSeconds = seg?.StartTicks ? seg.StartTicks / 10_000_000 : 0;
+            const endSeconds = seg?.EndTicks ? seg.EndTicks / 10_000_000 : 0;
+            if (seg?.Type && endSeconds > startSeconds + 2) {
+              found.push({ type: String(seg.Type), startSeconds, endSeconds });
+            }
+          }
+        }
+      } catch {
+        // MediaSegments optional — fall back to chapter heuristics below
+      }
+      return found;
+    };
 
-    let itemRes = await fetchItemMetadata(targetItemId);
+    const initialTargetId = targetItemId;
+    const [initialItemRes, initialMediaSegments] = await Promise.all([
+      fetchItemMetadata(targetItemId),
+      fetchMediaSegments(targetItemId),
+    ]);
+    let itemRes = initialItemRes;
     if (!itemRes.ok && mediaType === "movie") {
       if (!liveCandidateIds) {
         liveCandidateIds = await searchLiveJellyfinIds();
@@ -2668,31 +2710,10 @@ app.get("/api/jellyfin/playback", requireAuth, async (req, res) => {
         ? String(itemData.ProductionYear)
         : "";
 
-    // 5. Fetch native Jellyfin MediaSegments (Intro / Recap / Outro) with Chapters fallback
-    const mediaSegments: Array<{ type: string; startSeconds: number; endSeconds: number }> = [];
-    try {
-      const segRes = await fetch(
-        `${baseUrl}/MediaSegments/${targetItemId}?api_key=${encodeURIComponent(apiKey)}`,
-        { headers: buildJellyfinHeaders(apiKey), signal: AbortSignal.timeout(4000) }
-      );
-      if (segRes.ok) {
-        const segData: any = await segRes.json();
-        const segItems: any[] = Array.isArray(segData?.Items) ? segData.Items : [];
-        for (const seg of segItems) {
-          const startSeconds = seg?.StartTicks ? seg.StartTicks / 10_000_000 : 0;
-          const endSeconds = seg?.EndTicks ? seg.EndTicks / 10_000_000 : 0;
-          if (seg?.Type && endSeconds > startSeconds + 2) {
-            mediaSegments.push({
-              type: String(seg.Type),
-              startSeconds,
-              endSeconds,
-            });
-          }
-        }
-      }
-    } catch {
-      // MediaSegments optional — fall back to chapter heuristics below
-    }
+    // 5. Reuse parallel MediaSegments fetch (re-fetch only if movie ID self-healed to a new candidate)
+    const mediaSegments = targetItemId === initialTargetId
+      ? initialMediaSegments
+      : await fetchMediaSegments(targetItemId);
 
     // Fallback: detect Intro / Recap / Outro from embedded MKV Chapters if not already provided by MediaSegments
     const chapters: any[] = Array.isArray(itemData?.Chapters) ? itemData.Chapters : [];
@@ -3752,10 +3773,18 @@ app.get("/api/media/details", requireAuth, async (req, res) => {
   let inJellyfin = false;
   let jItems: MediaItem[] = [];
   try {
-    // Fast local SQLite catalog lookup (< 2ms instead of 7s live Jellyfin scan)
+    // Fast indexed SQLite catalog lookup (< 1ms instead of full-table scan)
     const sqliteDB = await getSQLiteDB();
-    jItems = type === "movie" ? dbGetMovies(sqliteDB, 3000, 0) : dbGetSeries(sqliteDB, 3000, 0);
     const targetTmdbNum = detailsData?.id ? String(detailsData.id) : cleanId;
+    if (/^\d+$/.test(targetTmdbNum)) {
+      jItems = type === "movie"
+        ? dbFindMoviesByTmdbId(sqliteDB, targetTmdbNum)
+        : dbFindSeriesByTmdbId(sqliteDB, targetTmdbNum);
+    } else {
+      jItems = type === "movie"
+        ? dbGetMovies(sqliteDB, 20, 0, title || "")
+        : dbGetSeries(sqliteDB, 20, 0, title || "");
+    }
     const targetYearRaw = type === "movie" ? detailsData?.release_date : detailsData?.first_air_date;
     const targetYear = targetYearRaw ? Number(String(targetYearRaw).slice(0, 4)) : undefined;
     const targetIdentity = {
@@ -4635,7 +4664,9 @@ app.get("/api/media/tv/:id/season/:seasonNumber", requireAuth, async (req, res) 
         if (!db.settings.jellyfinEnabled || !db.settings.jellyfinUrl || !db.settings.jellyfinApiKey) return;
         try {
           const sqliteDB = await getSQLiteDB();
-          const allSeries = dbGetSeries(sqliteDB, 5000, 0);
+          const allSeries = !isNaN(cleanIdNum)
+            ? dbFindSeriesByTmdbId(sqliteDB, cleanIdNum)
+            : dbGetSeries(sqliteDB, 20, 0, title || "");
           const localSeries = allSeries.find((s: any) =>
             matchesSeriesIdentity(
               {
@@ -6270,8 +6301,14 @@ app.get("/api/media/manage/external-url", requireAdmin, async (req, res) => {
     // 1. Check local SQLite catalog by TMDB ID or TVDB ID
     try {
       const sqliteDB = await getSQLiteDB();
-      const catalog = type === "tv" ? dbGetSeries(sqliteDB, 5000, 0) : dbGetMovies(sqliteDB, 5000, 0);
-      const localMatch = catalog.find((item: any) => {
+      const candidates: any[] = [];
+      if (tmdbIdNum > 0) {
+        candidates.push(...(type === "tv" ? dbFindSeriesByTmdbId(sqliteDB, tmdbIdNum) : dbFindMoviesByTmdbId(sqliteDB, tmdbIdNum)));
+      }
+      if (type === "tv" && tvdbIdNum > 0) {
+        candidates.push(...dbFindSeriesByTvdbId(sqliteDB, tvdbIdNum));
+      }
+      const localMatch = candidates.find((item: any) => {
         if (!item?.jellyfinId) return false;
         if (tmdbIdNum > 0 && String(item.tmdbId || "") === String(tmdbIdNum)) return true;
         if (type === "tv" && tvdbIdNum > 0 && String(item.tvdbId || "") === String(tvdbIdNum)) return true;
