@@ -4169,8 +4169,10 @@ app.get("/api/media/details", requireAuth, async (req, res) => {
         seasonStatus = "partially_available";
       }
 
-      // Check if there is an active request in DB for this season
-      if (seasonStatus !== "available" && existingReq && existingReq.type === "tv") {
+      // Check if there is an active request in DB for this season.
+      // Never overwrite real on-disk episode availability ("partially_available")
+      // with a request status like "error", "pending", "approved", or "declined".
+      if (seasonStatus === "none" && existingReq && existingReq.type === "tv") {
         const reqSeason = existingReq.seasons?.find((rs: any) => rs.seasonNumber === sNum);
         if (reqSeason) {
           seasonStatus = reqSeason.status;

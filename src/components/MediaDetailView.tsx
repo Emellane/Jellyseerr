@@ -1729,6 +1729,22 @@ export default function MediaDetailView({
                             <span className="px-2.5 py-0.5 rounded-md text-[10px] font-bold font-mono uppercase bg-amber-500/15 text-amber-300 border border-amber-500/35">
                               {t('status.partial')}
                             </span>
+                          ) : s.status === 'downloading' ? (
+                            <span className="px-2.5 py-0.5 rounded-md text-[10px] font-bold font-mono uppercase bg-blue-500/15 text-blue-300 border border-blue-500/35">
+                              {t('status.downloading')}
+                            </span>
+                          ) : s.status === 'error' ? (
+                            <span className="px-2.5 py-0.5 rounded-md text-[10px] font-bold font-mono uppercase bg-rose-500/15 text-rose-300 border border-rose-500/35">
+                              {t('status.error')}
+                            </span>
+                          ) : s.status === 'pending' || s.status === 'approved' || s.status === 'requested' ? (
+                            <span className="px-2.5 py-0.5 rounded-md text-[10px] font-bold font-mono uppercase bg-zinc-800 text-zinc-200 border border-zinc-700">
+                              {t(`status.${s.status}`)}
+                            </span>
+                          ) : s.status === 'declined' ? (
+                            <span className="px-2.5 py-0.5 rounded-md text-[10px] font-bold font-mono uppercase bg-rose-500/10 text-rose-300 border border-rose-500/30">
+                              {t('status.declined')}
+                            </span>
                           ) : (
                             <span className="px-2.5 py-0.5 rounded-md text-[10px] font-bold font-mono uppercase bg-[#09090b] text-zinc-500 border border-zinc-800">
                               {t('detail.missing')}
