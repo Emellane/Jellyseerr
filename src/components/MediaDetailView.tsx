@@ -29,6 +29,7 @@ import { CastSlider } from './CastSlider';
 import { SagaSkeleton, CarouselSkeleton } from './Skeleton';
 import { InteractiveSearchModal } from './InteractiveSearchModal';
 import { useI18n } from '../i18n';
+import { schedulePlaybackPrefetch, cancelPendingPlaybackPrefetch } from '../lib/playbackPrefetch';
 import { cachedFetchJson } from '../utils/clientCache';
 import { getTmdbPosterSrc, getTmdbPosterSrcSet, getTmdbBackdropSrc, getTmdbBackdropSrcSet, POSTER_SIZES, BACKDROP_SIZES } from '../utils/imagePerf';
 import {
@@ -541,6 +542,13 @@ export default function MediaDetailView({
     fetchSimilar(1, true);
   }, [media?.id, lang]);
 
+  // Cancel any pending playback metadata prefetch when switching media or unmounting
+  useEffect(() => {
+    return () => {
+      cancelPendingPlaybackPrefetch(false);
+    };
+  }, [media?.id]);
+
   // Fetch official TMDB YouTube trailers when trailer modal opens
   useEffect(() => {
     if (!showTrailerModal || !media) return;
@@ -1040,6 +1048,30 @@ export default function MediaDetailView({
                     {settings.jellyfinEnabled ? (
                       <button
                         type="button"
+                        onMouseEnter={() =>
+                          schedulePlaybackPrefetch({
+                            userId: currentUser?.id,
+                            jellyfinUrl: settings?.jellyfinUrl,
+                            type: isMovie ? 'movie' : 'tv',
+                            title: media.title,
+                            originalTitle: media.originalTitle,
+                            tmdbId: media.tmdbId || media.id,
+                            jellyfinId: media.jellyfinId,
+                          })
+                        }
+                        onFocus={() =>
+                          schedulePlaybackPrefetch({
+                            userId: currentUser?.id,
+                            jellyfinUrl: settings?.jellyfinUrl,
+                            type: isMovie ? 'movie' : 'tv',
+                            title: media.title,
+                            originalTitle: media.originalTitle,
+                            tmdbId: media.tmdbId || media.id,
+                            jellyfinId: media.jellyfinId,
+                          })
+                        }
+                        onMouseLeave={() => cancelPendingPlaybackPrefetch(false)}
+                        onBlur={() => cancelPendingPlaybackPrefetch(false)}
                         onClick={() => {
                           setPlayerTargetEpisode(undefined);
                           setShowWebPlayer(true);
@@ -1751,6 +1783,34 @@ export default function MediaDetailView({
                                           ) : canPlayEpisode ? (
                                             <button
                                               type="button"
+                                              onMouseEnter={() =>
+                                                schedulePlaybackPrefetch({
+                                                  userId: currentUser?.id,
+                                                  jellyfinUrl: settings?.jellyfinUrl,
+                                                  type: 'tv',
+                                                  title: media.title,
+                                                  originalTitle: media.originalTitle,
+                                                  tmdbId: media.tmdbId || media.id,
+                                                  jellyfinId: media.jellyfinId,
+                                                  seasonNumber: sNum,
+                                                  episodeNumber: ep.episodeNumber,
+                                                })
+                                              }
+                                              onFocus={() =>
+                                                schedulePlaybackPrefetch({
+                                                  userId: currentUser?.id,
+                                                  jellyfinUrl: settings?.jellyfinUrl,
+                                                  type: 'tv',
+                                                  title: media.title,
+                                                  originalTitle: media.originalTitle,
+                                                  tmdbId: media.tmdbId || media.id,
+                                                  jellyfinId: media.jellyfinId,
+                                                  seasonNumber: sNum,
+                                                  episodeNumber: ep.episodeNumber,
+                                                })
+                                              }
+                                              onMouseLeave={() => cancelPendingPlaybackPrefetch(false)}
+                                              onBlur={() => cancelPendingPlaybackPrefetch(false)}
                                               onClick={(e) => {
                                                 e.stopPropagation();
                                                 setPlayerTargetEpisode({
@@ -2051,6 +2111,8 @@ export default function MediaDetailView({
           <WebVideoPlayer
             isOpen={showWebPlayer}
             onClose={() => setShowWebPlayer(false)}
+            userId={currentUser?.id}
+            jellyfinUrl={settings?.jellyfinUrl}
             type={isMovie ? 'movie' : 'tv'}
             title={media.title}
             originalTitle={media.originalTitle}

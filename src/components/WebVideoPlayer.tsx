@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useI18n } from '../i18n';
 import { getApiErrorMessage } from '../lib/apiError';
+import { fetchPlaybackWithPrefetch } from '../lib/playbackPrefetch';
 import { createPortal } from 'react-dom';
 import type Hls from 'hls.js';
 import {
@@ -27,6 +28,8 @@ import {
 export interface WebVideoPlayerProps {
   isOpen: boolean;
   onClose: () => void;
+  userId?: string;
+  jellyfinUrl?: string;
   type: 'movie' | 'tv';
   title: string;
   originalTitle?: string;
@@ -133,6 +136,8 @@ function shiftWebVttTimestamps(vtt: string, offsetSeconds: number): string {
 export function WebVideoPlayer({
   isOpen,
   onClose,
+  userId,
+  jellyfinUrl,
   type,
   title,
   originalTitle,
@@ -174,6 +179,7 @@ export function WebVideoPlayer({
   const manifestStartRef = useRef<number | null>(null);
   const [diag, setDiag] = useState<{
     apiMs: number | null;
+    apiFromCache: boolean;
     manifestMs: number | null;
     firstFragMs: number | null;
     ttffMs: number | null;
@@ -182,6 +188,7 @@ export function WebVideoPlayer({
     lastSeekMs: number | null;
   }>({
     apiMs: null,
+    apiFromCache: false,
     manifestMs: null,
     firstFragMs: null,
     ttffMs: null,
@@ -346,6 +353,7 @@ export function WebVideoPlayer({
     manifestStartRef.current = null;
     setDiag({
       apiMs: null,
+      apiFromCache: false,
       manifestMs: null,
       firstFragMs: null,
       ttffMs: null,
@@ -354,25 +362,20 @@ export function WebVideoPlayer({
       lastSeekMs: null,
     });
 
-    const params = new URLSearchParams();
-    params.set('type', type);
-    params.set('title', title);
-    if (originalTitle && originalTitle !== title) params.set('originalTitle', originalTitle);
-    if (tmdbId) params.set('tmdbId', tmdbId);
-    if (jellyfinId) params.set('jellyfinId', jellyfinId);
-    if (targetSeason !== undefined) params.set('season', String(targetSeason));
-    if (targetEpisode !== undefined) params.set('episode', String(targetEpisode));
-
-    fetch(`/api/jellyfin/playback?${params.toString()}`)
-      .then(async (res) => {
-        const apiMs = Math.round(performance.now() - tOpen);
-        const data = await res.json();
-        if (!res.ok) throw new Error(getApiErrorMessage(data, 'Impossible de charger la vidéo.'));
-        return { data: data as PlaybackInfo, apiMs };
-      })
-      .then(({ data, apiMs }) => {
+    fetchPlaybackWithPrefetch<PlaybackInfo>({
+      userId,
+      jellyfinUrl,
+      type,
+      title,
+      originalTitle,
+      tmdbId,
+      jellyfinId,
+      seasonNumber: targetSeason,
+      episodeNumber: targetEpisode,
+    })
+      .then(({ data, apiMs, fromCache }) => {
         if (cancelled) return;
-        setDiag((prev) => ({ ...prev, apiMs }));
+        setDiag((prev) => ({ ...prev, apiMs, apiFromCache: fromCache }));
         setPlayback(data);
         setSelectedAudioIndex(data.defaultAudioIndex);
         setSelectedSubtitleIndex(null);
@@ -392,7 +395,7 @@ export function WebVideoPlayer({
     return () => {
       cancelled = true;
     };
-  }, [isOpen, type, title, tmdbId, jellyfinId, targetSeason, targetEpisode]);
+  }, [isOpen, userId, jellyfinUrl, type, title, tmdbId, jellyfinId, targetSeason, targetEpisode]);
 
   // Lot 2: Evaluate real browser decoding capabilities via navigator.mediaCapabilities.decodingInfo()
   useEffect(() => {
@@ -1231,7 +1234,10 @@ export function WebVideoPlayer({
               <p className="text-[9px] uppercase tracking-widest text-zinc-500 font-bold">Diagnostics démarrage</p>
               <div className="grid grid-cols-[96px_1fr] gap-y-1 gap-x-2">
                 <span className="text-zinc-500">API /playback</span>
-                <span>{diag.apiMs !== null ? `${diag.apiMs} ms` : '—'}</span>
+                <span>
+                  {diag.apiMs !== null ? `${diag.apiMs} ms` : '—'}
+                  {diag.apiFromCache && <span className="ml-1.5 text-emerald-400">(cache)</span>}
+                </span>
                 <span className="text-zinc-500">Manifeste HLS</span>
                 <span>{diag.manifestMs !== null ? `${diag.manifestMs} ms` : '—'}</span>
                 <span className="text-zinc-500">1er fragment</span>
