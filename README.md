@@ -9,7 +9,7 @@
 [![Vite](https://img.shields.io/badge/Vite-8.4.6-646CFF?style=for-the-badge&logo=vite&logoColor=white)](https://vite.dev/)
 [![Express](https://img.shields.io/badge/Express-4.21-000000?style=for-the-badge&logo=express&logoColor=white)](https://expressjs.com/)
 [![SQLite](https://img.shields.io/badge/SQLite-sql.js-003B57?style=for-the-badge&logo=sqlite&logoColor=white)](https://www.sqlite.org/)
-[![Tests](https://img.shields.io/badge/Tests-105%20passing-10B981?style=for-the-badge&logo=node.js&logoColor=white)](#testing)
+[![Tests](https://img.shields.io/badge/Tests-108%20passing-10B981?style=for-the-badge&logo=node.js&logoColor=white)](#testing)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow?style=for-the-badge)](LICENSE)
 
 [![GitHub stars](https://img.shields.io/github/stars/Emellane/Jellyseerr?style=flat-square&color=1e293b)](https://github.com/Emellane/Jellyseerr/stargazers)
@@ -44,14 +44,14 @@
 
 | Area | Highlights |
 | :--- | :--- |
-| **Discovery & Sagas** | Trending, popular, upcoming, genre/studio/network/keyword filtering, FR/EN localization via `i18next`, collections/sagas with progress bars and batch requests. |
-| **Requests & Approvals** | Per-season TV requests (Option A merge), root folder picker modal, live availability cross-referencing, server-populated `approvedBy` / `approvedAt` audit trail, explicit `forwardError` banner with one-click retry, and strict safe identity matching (no wrong remake/reboot adds or title-only deletes). |
-| **Watchlist & Profile** | Per-user SQLite watchlist (`/api/watchlist`) with live status cross-referencing against Jellyfin, Radarr, and Sonarr. |
-| **Downloads & Releases** | Live Radarr/Sonarr queue enriched with **qBittorrent v5.3+** speeds/ratios/states, direct torrent controls (`pause` / `resume` / `delete`), and interactive release search & grab. |
-| **Direct Deep Links** | One-click **Open in Radarr / Sonarr / Jellyfin** directly to the exact movie/series page (or pre-filled add/search page when not yet added). |
-| **Integrated Player** | Direct Play & HLS transcoding (`hls.js` lazy-loaded) with cached WebVTT subtitles and clean disconnect abort. |
-| **Auth, Security & RBAC** | Jellyfin login synced with local users (`admin` / `user`), signed `HttpOnly` session cookies, `zod` input validation, `express-rate-limit`, `canRequest` enforcement, masked secrets on settings responses, and strict read-only timeouts. |
-| **Operations** | 8 `node-cron` scheduled jobs (`JobsView`), disk space telemetry, cache inspection/clearing, and structured activity logs (`LogsView`). |
+| **Discovery & Sagas** | Trending, popular, upcoming, genre/studio/network/keyword filtering, clickable broadcasters, compact single-row mobile genre bar, FR/EN localization via `i18next`, collections/sagas with progress bars and batch requests. |
+| **Follows & Feed** | Per-user SQLite subscriptions (`user_follows`) for actors, directors, studios, broadcasters, sagas, and genres with a reusable `FollowButton` and a cached personalized feed (`GET /api/follows/feed`). |
+| **Requests & Approvals** | Per-season TV requests (Option A merge), root folder picker with live free disk space indicators, accurate season-level availability badges, server-populated `approvedBy` / `approvedAt` audit trail, explicit `forwardError` banner with one-click retry, and strict safe identity matching. |
+| **Profile & Watchlist** | Redesigned Obsidian profile hub with clickable KPIs, inline request filters, unified status badges, per-user SQLite watchlist (`/api/watchlist`), and a dedicated Subscriptions tab. |
+| **Downloads & Releases** | Live Radarr/Sonarr queue enriched with **qBittorrent v5.3+** speeds/ratios/states, direct torrent controls (`pause` / `resume` / `delete`), `OpenArrButton` deep links preserving reverse-proxy subpaths, and interactive release search & grab. |
+| **Integrated Player** | Direct Play & HLS transcoding (`hls.js` lazy-loaded), toggleable Jellyfin telemetry panel with real TTFF/manifest/1st-fragment/rebuffer/seek diagnostics, `MediaCapabilities.decodingInfo()`, real `FRAG_LOADED` bandwidth, WebVTT subtitle sync (`±0.5s`), metadata-only badges (`4K`/`HDR`/`HEVC`), and hover/focus playback prefetch. |
+| **Auth, Security & RBAC** | Jellyfin login synced with local users (`admin` / `user`), signed `HttpOnly` session cookies, CSRF origin validation, HLS path-traversal & API-key stripping, `requireAuth` across catalog & image proxies, `zod` input validation, `express-rate-limit`, and masked secrets. |
+| **Performance & Ops** | Indexed SQLite lookups (`tmdb_id`, `tvdb_id`), 8 `node-cron` scheduled jobs (`JobsView`), disk space telemetry, cache inspection/clearing, and structured activity logs (`LogsView`). |
 
 ---
 
@@ -70,13 +70,13 @@
 
 <br />
 
-| Saga / Collection View | Downloads Queue |
+| Profile & Subscriptions | Downloads Queue |
 | :---: | :---: |
-| ![Jellyseerr Saga](docs/screenshot-saga.png) | ![Jellyseerr Downloads](docs/screenshot-downloads.png) |
+| ![Jellyseerr Profile](docs/screenshot-profile.png) | ![Jellyseerr Downloads](docs/screenshot-downloads.png) |
 
-| Jellyfin Sign-In |
-| :---: |
-| ![Jellyseerr Login](docs/screenshot.png) |
+| Saga / Collection View | Jellyfin Sign-In |
+| :---: | :---: |
+| ![Jellyseerr Saga](docs/screenshot-saga.png) | ![Jellyseerr Login](docs/screenshot.png) |
 
 </details>
 
@@ -211,7 +211,7 @@ All routes are available under `/api/v1/*` (unversioned `/api/*` remains aliased
 | **Health** | `GET /api/v1/health` |
 | **Auth** | `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me` |
 | **Discovery & Catalog** | `GET /api/media/discover`, `/trending`, `/recently-added`, `/movies`, `/series`, `/search`, `/details`, `/credits`, `/trailer`, `/similar`, `GET /api/collection/:id`, `GET /api/person/:personId` |
-| **Watchlist** | `GET /api/watchlist`, `POST /api/watchlist`, `DELETE /api/watchlist/:mediaId`, `DELETE /api/watchlist` |
+| **Watchlist & Follows** | `GET/POST/DELETE /api/watchlist`, `GET/POST/DELETE /api/follows`, `GET /api/follows/feed` |
 | **Requests** | `GET /api/requests`, `POST /api/requests`, `PUT /api/requests/:id`, `DELETE /api/requests/:id`, `POST /api/requests/sync`, `POST /api/requests/:id/sync` |
 | **Management** | `GET /api/media/manage/external-url` (Radarr/Sonarr/Jellyfin deep links), `POST /api/media/manage/delete-agent`, `POST /api/media/manage/reset-request` |
 | **Downloads & Releases** | `GET /api/downloads`, `POST /api/downloads/qbit/:action`, `GET /api/releases/search`, `POST /api/releases/validate`, `POST /api/releases/grab` |
@@ -222,11 +222,11 @@ All routes are available under `/api/v1/*` (unversioned `/api/*` remains aliased
 
 ## Testing
 
-The repository ships with **105 automated tests** using Node's built-in `node:test` runner — all fully isolated with mocked Jellyfin/Radarr/Sonarr services and temporary SQLite databases (your real services and data are never touched):
+The repository ships with **108 automated tests** using Node's built-in `node:test` runner — all fully isolated with mocked Jellyfin/Radarr/Sonarr services and temporary SQLite databases (your real services and data are never touched):
 
 ```bash
-npm test          # 40 unit tests (api, media-match, scanner)
-npm run test:e2e  # 65 isolated end-to-end scenarios (media-workflow.test.ts)
+npm test          # 42 unit tests (api, follows, media-match, scanner)
+npm run test:e2e  # 66 isolated end-to-end scenarios (media-workflow.test.ts)
 npm run test:all  # Run both suites sequentially
 ```
 
