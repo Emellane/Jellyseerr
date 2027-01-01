@@ -326,7 +326,7 @@ const defaultSettings: AppSettings = {
   jellyfinEnabled: process.env.JELLYFIN_ENABLED !== undefined ? process.env.JELLYFIN_ENABLED === "true" : false,
   autoApproveMovies: false,
   autoApproveTV: false,
-  tmdbApiKey: process.env.TMDB_API_KEY || "a5064d3737359dd93eb556d29a4162df",
+  tmdbApiKey: process.env.TMDB_API_KEY || "",
 };
 
 const defaultAdminUser: User = {
@@ -390,8 +390,8 @@ function getDB() {
           if (!parsed.settings.jellyfinApiKey && process.env.JELLYFIN_API_KEY) { parsed.settings.jellyfinApiKey = process.env.JELLYFIN_API_KEY; modified = true; }
           if (parsed.settings.jellyfinEnabled === undefined && process.env.JELLYFIN_ENABLED !== undefined) { parsed.settings.jellyfinEnabled = process.env.JELLYFIN_ENABLED === "true"; modified = true; }
           // Update TMDB key if missing or using old keys
-          if (!parsed.settings.tmdbApiKey || parsed.settings.tmdbApiKey === "cbd692d9509df95b3577ad377a06487e") {
-            parsed.settings.tmdbApiKey = "a5064d3737359dd93eb556d29a4162df";
+          if (!parsed.settings.tmdbApiKey) {
+            parsed.settings.tmdbApiKey = process.env.TMDB_API_KEY || "";
             modified = true;
           }
         }
@@ -782,12 +782,6 @@ const TMDB_GENRES_MAP: Record<number, string> = new Proxy(TMDB_GENRES_MAP_FR, {
   }
 });
 
-const FALLBACK_TMDB_KEYS = [
-  "a5064d3737359dd93eb556d29a4162df",
-  "bc50218d91157b1ba4f142ef7baaa6a0",
-  "e9e9d8da18ae29fc430845952232787c"
-];
-
 // TMDB In-Memory Cache for performance & rate limiting (namespaced by active language)
 function getCachedTMDB(key: string): any | null {
   return tmdbCacheStore.get(`${getRequestLang()}:${key}`);
@@ -804,7 +798,7 @@ function getTMDBApiKey(settings: AppSettings): string {
   if (process.env.TMDB_API_KEY && process.env.TMDB_API_KEY.trim()) {
     return process.env.TMDB_API_KEY.trim();
   }
-  return FALLBACK_TMDB_KEYS[0];
+  return "";
 }
 
 async function fetchFromTMDB(endpoint: string, queryParams: string = "", settings?: AppSettings): Promise<any> {
@@ -826,7 +820,6 @@ async function fetchFromTMDB(endpoint: string, queryParams: string = "", setting
   if (process.env.TMDB_API_KEY && process.env.TMDB_API_KEY.trim()) {
     keysToTry.push(process.env.TMDB_API_KEY.trim());
   }
-  keysToTry.push(...FALLBACK_TMDB_KEYS);
 
   const uniqueKeys = Array.from(new Set(keysToTry));
   let lastError: any = null;
